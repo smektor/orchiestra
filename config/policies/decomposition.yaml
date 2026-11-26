@@ -29,6 +29,9 @@
 # ---------------------------------------------------------------------------
 id: decomposition
 inputs: [files-estimate, read-files, est-tokens, context-window, acceptance-count, modules, independent-modules, layers, type, risk, test-first, prior-failures]
+defaults: { read-files: 0, context-window: 200000, independent-modules: 0, layers: 1, type: feature, risk: medium, test-first: false, prior-failures: 0 }
+# Thresholds live ONLY in `limits` and are referenced as limits.<key> — override `limits` in a project layer
+# (replace rule: copy this file with project-override.sh) and every rule follows.
 
 estimate:
   # est-tokens = base + per-changed-file * files-estimate + per-read-file * read-files
@@ -46,9 +49,9 @@ limits:
 
 rules:
   - id: over-context
-    when: "est-tokens > 0.40 * context-window"
+    when: "est-tokens > limits.max-context-fraction * context-window"
     then: { split: yes, by: module }
-    why: "a task that cannot finish inside 40% of the window will be handed off mid-change"
+    why: "a task that cannot finish inside the context fraction will be handed off mid-change"
 
   - id: independent-modules
     when: "independent-modules >= 2"
@@ -56,19 +59,24 @@ rules:
     why: "independent modules can be implemented, reviewed and parallelised separately"
 
   - id: many-layers
-    when: "layers >= 3"
+    when: "layers > limits.max-layers"
     then: { split: yes, by: layer }
     why: "data -> service -> api -> ui is a natural dependency chain with clean interfaces"
 
   - id: too-many-files
-    when: "files-estimate > 8"
+    when: "files-estimate > limits.max-files"
     then: { split: yes, by: module }
-    why: "more than 8 changed files exceeds what one review pass checks reliably"
+    why: "more changed files than max-files exceeds what one review pass checks reliably"
+
+  - id: too-many-modules
+    when: "modules > limits.max-modules"
+    then: { split: yes, by: module }
+    why: "a task spanning many modules is several changes with an interface between them"
 
   - id: too-many-criteria
-    when: "acceptance-count > 7"
+    when: "acceptance-count > limits.max-acceptance"
     then: { split: yes, by: criteria }
-    why: "more than 7 acceptance criteria means more than one behaviour"
+    why: "more acceptance criteria than max-acceptance means more than one behaviour"
 
   - id: risky-and-big
     when: "risk == high and files-estimate > 4"
@@ -104,11 +112,14 @@ merge:
     why: "spawn + review + checks overhead (~30k tokens) dwarfs a one-file change"
 
 parallelism:
+  # Every task runs in its own git worktree (workflows/implementation.yaml header), so checks and
+  # half-edited files no longer interfere. The requirements below remain because each task is merged
+  # into orch/<run> at task-done: disjoint files and no serial paths keep those merges conflict-free.
   require:
     - "no dependency path between the two tasks (transitively, either direction)"
     - "file sets disjoint after glob expansion; a glob counts as all files it can match"
     - "neither task touches a serial path (list below)"
-    - "batch size <= orchiestra.json limits.max-parallel"
+    - "batch size <= config.limits.max-parallel"
   serial-paths:          # touching any of these => task runs alone in its batch
     - "**/package.json"
     - "**/pnpm-lock.yaml"
@@ -129,7 +140,7 @@ parallelism:
     - id: high-risk-alone
       when: "risk == high"
       then: { batch-cap: 1 }
-      why: "a high-risk task must not share the working tree with other changes"
+      why: "a high-risk task is merged alone so a conflict or revert never involves other tasks"
     - id: migrations-alone
       when: "type in [migration, infra]"
       then: { batch-cap: 1 }
@@ -137,6 +148,6 @@ parallelism:
     - id: retry-alone
       when: "prior-failures >= 1"
       then: { batch-cap: 1 }
-      why: "isolate a retried task so its checks are not polluted by others"
-  default: { batch-cap: limits.max-parallel }
+      why: "a retried task runs alone so its cost and logs are attributable"
+  default: { batch-cap: config.limits.max-parallel }
   order: "ready tasks sorted by task id; fill the batch greedily, skipping tasks that violate a requirement"

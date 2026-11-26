@@ -8,7 +8,8 @@ usage:
   orch-state show <run> [--events N]
   orch-state event <run> <type> [--stage S] [--task T] [--agent A] [--terminal ID] [--data JSON|text]
   orch-state set <run> <jq-path> <value>      e.g. set r tasks.T-001.status '"done"'  (value is JSON; bare words become strings)
-  orch-state resume <run>                     prints next stage + pending tasks
+  orch-state incr <run> <path> [n]            increment a numeric counter (real re-entries only; resume never calls this)
+  orch-state resume <run>                     prints run stage, per-task status/stage + pending tasks (never increments)
 run dir: <project>/<paths.state>/<run>   (project = nearest .orchiestra/ ancestor; ORCH_PROJECT overrides)
 types: stage-enter stage-exit spawn report decision hook approval error subagent compaction
 U
@@ -33,9 +34,18 @@ case "$cmd" in
     d="$(rdir "$run")"; [[ ! -e "$d" ]] || die "run exists: $run"
     mkdir -p "$d"/{results,reviews,handoffs}
     entry="$(ORCH_PROJECT="$proj" "$ORCH_REPO/scripts/orch-config" get "workflows/$wf.yaml" 2>/dev/null | awk '/^entry:/{print $2; exit}')"
-    jq -n --arg run "$run" --arg wf "$wf" --arg stage "${entry:-}" --arg epic "$epic" --arg ts "$(now)" --arg tasks "$tasks" '
+    base=""; branch=""
+    if [[ "$wf" == implementation ]]; then
+      if git -C "$proj" rev-parse --git-dir >/dev/null 2>&1 && base="$(git -C "$proj" rev-parse HEAD 2>/dev/null)"; then
+        branch="orch/$run"; git -C "$proj" branch "$branch" "$base" || die "cannot create branch $branch"
+      else echo "warning: $proj is not a git repo with commits; no integration branch / worktrees" >&2; base=""; fi
+    fi
+    lim="$(ORCH_PROJECT="$proj" "$ORCH_REPO/scripts/orch-config" get orchiestra.json | jq -c '.limits // {}')"
+    jq -n --argjson lim "$lim" --arg run "$run" --arg wf "$wf" --arg stage "${entry:-}" --arg epic "$epic" --arg ts "$(now)" --arg tasks "$tasks" --arg base "$base" --arg branch "$branch" '
       {run:$run, workflow:$wf, stage:$stage, epic:$epic, status:"running",
-       tasks:(($tasks|split(",")|map(select(length>0))) | map({key:., value:{status:"pending",cycles:0,tier:null,"agent-terminal":null,result:null}}) | from_entries),
+       "run-base":(if $base=="" then null else $base end), branch:(if $branch=="" then null else $branch end),
+       tasks:(($tasks|split(",")|map(select(length>0))) | map({key:., value:{status:"pending",cycles:0,failures:0,handoffs:0,"fix-limit":($lim["fix-cycles-per-task"] // 1),tier:null,"agent-terminal":null,"base-ref":null,worktree:null,result:null}}) | from_entries),
+       cycles:(if $wf=="implementation" then {validation:0,final:0,"final-fix":0,"final-limit":($lim["final-review-cycles"] // 1)} else {} end), failures:{}, handoffs:{}, escalation:null,
        approvals:{}, updated:$ts}' > "$d/state.json"
     : > "$d/events.jsonl"
     "$0" event "$run" stage-enter --stage "${entry:-}" >/dev/null
@@ -47,19 +57,29 @@ case "$cmd" in
     run="${1:?run}"; type="${2:?type}"; shift 2; need "$run"
     stage=""; task=""; agent=""; term=""; data="null"
     while (( $# )); do case "$1" in --stage) stage="$2";; --task) task="$2";; --agent) agent="$2";; --terminal) term="$2";; --data) data="$2";; *) die "unknown arg $1";; esac; shift 2; done
-    jq -e . <<<"$data" >/dev/null 2>&1 || data="$(jq -Rn --arg s "$data" '$s')"
+    jq . <<<"$data" >/dev/null 2>&1 || data="$(jq -Rn --arg s "$data" '$s')"
     [[ -n "$stage" ]] || stage="$(jq -r .stage "$(rdir "$run")/state.json")"
     jq -nc --arg ts "$(now)" --arg run "$run" --arg type "$type" --arg stage "$stage" --arg task "$task" --arg agent "$agent" --arg term "$term" --argjson data "$data" \
       '{ts:$ts,run:$run,type:$type,stage:$stage,task:(if $task=="" then null else $task end),agent:(if $agent=="" then null else $agent end),terminal:(if $term=="" then null else $term end),data:$data}' >> "$(rdir "$run")/events.jsonl"
-    if [[ "$type" == stage-enter ]]; then upd "$(rdir "$run")/state.json" --arg s "$stage" --arg ts "$(now)" '.stage=$s|.updated=$ts'; fi;;
+    if [[ "$type" == stage-enter && -z "$task" ]]; then upd "$(rdir "$run")/state.json" --arg s "$stage" --arg ts "$(now)" '.stage=$s|.updated=$ts'; fi;;
   set)
     run="${1:?run}"; path="${2:?path}"; val="${3:?value}"; need "$run"
-    jq -e . <<<"$val" >/dev/null 2>&1 || val="$(jq -Rn --arg s "$val" '$s')"
+    jq . <<<"$val" >/dev/null 2>&1 || val="$(jq -Rn --arg s "$val" '$s')"
     path="${path#.}"
     upd "$(rdir "$run")/state.json" --argjson v "$val" --arg p "$path" --arg ts "$(now)" 'setpath(($p|split(".")); $v) | .updated=$ts';;
+  incr)
+    run="${1:?run}"; path="${2:?path}"; n="${3:-1}"; need "$run"; path="${path#.}"
+    upd "$(rdir "$run")/state.json" --argjson n "$n" --arg p "$path" --arg ts "$(now)" 'setpath(($p|split(".")); ((getpath($p|split("."))//0)+$n)) | .updated=$ts'
+    jq -r --arg p "$path" 'getpath($p|split("."))' "$(rdir "$run")/state.json";;
   resume)
-    run="${1:?run}"; need "$run"; f="$(rdir "$run")/state.json"
-    jq -r '"run:      \(.run)\nworkflow: \(.workflow)\nstatus:   \(.status)\nnext stage: \(.stage)\npending tasks: \([.tasks|to_entries[]|select(.value.status|IN("done","passed","skipped")|not)|"\(.key)(\(.value.status),cycles=\(.value.cycles))"]|join(", ")|if .=="" then "none" else . end)"' "$f"
-    echo "last events:"; tail -n 5 "$(rdir "$run")/events.jsonl" | jq -c '{ts,type,stage,task,agent}';;
+    run="${1:?run}"; need "$run"; f="$(rdir "$run")/state.json"; ev="$(rdir "$run")/events.jsonl"
+    jq -r '"run:        \(.run)\nworkflow:   \(.workflow)\nstatus:     \(.status)\nrun stage:  \(.stage)\nrun-base:   \(.["run-base"] // "-")  branch: \(.branch // "-")\ncycles:     \(.cycles // {} | tojson)"' "$f"
+    echo "tasks (status, cycles/failures/handoffs, last stage, terminal, worktree):"
+    jq -r --slurpfile ev <(jq -c 'select(.task!=null and .type=="stage-enter")|{task,stage}' "$ev" 2>/dev/null) '
+      (reduce $ev[] as $e ({}; .[$e.task]=$e.stage)) as $ls
+      | .tasks|to_entries[]
+      | "  \(.key): \(.value.status) c=\(.value.cycles // 0) f=\(.value.failures // 0) h=\(.value.handoffs // 0) stage=\($ls[.key] // "-") term=\(.value["agent-terminal"] // "-") wt=\(.value.worktree // "-")"' "$f"
+    echo "pending: $(jq -r '[.tasks|to_entries[]|select(.value.status|IN("done","passed","skipped")|not)|.key]|join(", ")|if .=="" then "none" else . end' "$f")"
+    echo "last events:"; tail -n 5 "$ev" | jq -c '{ts,type,stage,task,agent}';;
   *) usage; exit 2;;
 esac

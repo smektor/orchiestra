@@ -48,3 +48,27 @@
 - Should a task's changes be committed after `task-done` (cleaner per-task diffs, safer parallelism)?
   Currently nothing commits; parallel tasks rely on disjoint file sets only.
 - Should security review be auto-tiered `deep` for `risk: high` in routing.yaml (I left it to policy)?
+
+## Fix round 1
+- **Decision 1 (worktree per task)**: fixed. The orchestrator has a "Task isolation" section and now:
+  - calls `orch-worktree create` at dispatch,
+  - calls `merge` then `remove` at task-done, and routes merge exit 3 to ask-user (keeping the worktree),
+  - reuses an existing worktree on resume.
+  Implementer, review-orchestrator, reviewers, fix-agent and post-task checks all run with `--cwd <worktree>`, and run-dir paths are passed as absolute paths. final-fix creates a fresh worktree per task from the `orch/<run>` tip, then merges it. Implementer and fix-agent never commit, and the orchestrator never merges `orch/<run>` into the user's branch.
+- **Decision 3 / M4**: fixed. Every agent may send only `done | blocked | question | handoff`. Handoffs are sent as `handoff <path>`, and the orchestrator counts `tasks.<T>.handoffs` against `max-handoffs-per-task`, which leads to `context-exhausted`. The implementer no longer spawns code-researcher: it writes `qa/<n>.q.md` and sends `question <path>`, and the orchestrator routes the researcher and replies `answer <a-path>`. Its `delegate` capability is removed.
+- **Decision 4**: fixed. The orchestrator now has a "Counters" section: `failures, cycles, handoffs, fix-limit`, `cycles.<stage>` and `cycles.final-limit`. Counters start at 0, increment only on a real re-entry and never on resume, and `extra-fix` adds 1 to `fix-limit`.
+- **M6**: fixed. The epic diff is `git diff <run-base>..orch/<run>` in review-orchestrator, final-reviewer and the reviewers.
+- **M7**: fixed. The orchestrator and review-orchestrator pass every routing input, and `role` is the concrete reviewer id. `read-only` now means "does not modify product code". No spawn hard-codes `--tier` any more (log-analyzer is routed too).
+- **M9**: fixed. final-fix output is `results/epic-fix-<n>-<task>.json` in fix-agent and the orchestrator.
+- **M10**: fixed. ask-user offers only the options that retries.yaml's options table lists for the ask/gate **and** that are keys of that gate's `next`.
+- **M14**: fixed. A "Context" section (compact → handoff → `handoff <path>`) is added to log-analyzer, final-reviewer, review-orchestrator and all 5 reviewers.
+- **m4**: fixed (`E-AC-n`). **m5**: fixed. Reviewers get the caller's `--stage` (review / re-review / final-review), and re-review reports go to `reviews/<task>-<reviewer>-r<n>.md` with a `## Revision r<n>` section in the summary.
+- **m12**: fixed (log-analyzer has `shell`). **--output**: every spawn in my agents passes `--output` with the stage's workflow output path. **Reaping**: `orch-reap <run>` runs after every collect (orchestrator and review-orchestrator).
+- **m3**: the pack path is now `packs/task-implementer-<task>.md`, per C's `packs/<role>-<task>.md`.
+- Also: the hook script logs its own `hook` event, so the orchestrator no longer logs it twice (m6). For the hooks themselves, `hooks.json` `run` is authoritative.
+- `scripts/doctor.sh`: 0 failures.
+
+### Requests (to D)
+1. `orch-spawn --output` must accept a glob-style pattern for log-analyzer (`analysis/<task>-*.json`, one spawn writes one JSON per log), or say which form to use instead.
+2. When cwd is a worktree, `orch-state`/`orch-config` must resolve the project and run dir to the **main** tree. The worktree has its own `.orchiestra/` checkout. Suggestion: `orch-spawn` exports `ORCH_PROJECT=<main tree>`.
+3. I assume `orch-worktree create` is idempotent (it reuses an existing worktree on resume) and that `remove` is safe to call after `skip`.

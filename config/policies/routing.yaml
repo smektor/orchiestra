@@ -3,7 +3,8 @@
 # Evaluated by the orchestrator before EVERY `orch-spawn`; the result is passed as --tier.
 # Precedence (§4): explicit --tier from the user/task frontmatter `tier:` > this policy > agent default.
 #
-# Inputs (the orchestrator supplies all of them; unknown -> use the value in brackets):
+# Inputs (the orchestrator supplies ALL of them on every spawn; a missing one takes `defaults`).
+# Spawns without a task (planning stages, Q&A) use the defaults for task fields.
 #   role              agent id being spawned (e.g. task-implementer, review-security)
 #   agent-tier        `tier` from that agent's frontmatter                    [standard]
 #   previous-tier     tier used by the last attempt of this agent on this task/stage [none]
@@ -11,15 +12,19 @@
 #   type              task frontmatter type: feature | bugfix | refactor | test | docs | config | migration | infra [feature]
 #   files-estimate    task frontmatter estimate-files (int)                   [0]
 #   cross-module      true if task `files` span >= 2 top-level modules        [false]
-#   prior-failures    tasks.<T>.failures (+ cycles for fix-agent) on this task [0]
-#   read-only         true if the agent's capabilities lack write and shell   [false]
+#   prior-failures    tasks.<T>.failures (or failures.<stage>); fix-agent: + (tasks.<T>.cycles - 1) [0]
+#   read-only         true if the role does not modify product code, i.e. role NOT in
+#                     [task-implementer, fix-agent]. Writing its own output/state files does not count. [computed]
 #   paths             task `files` list (globs) — for `any-match`              [[]]
 #
 # Expression language (`when`), shared by all policies:
 #   literals   42, true, false, bare ids (low, task-implementer), "strings", [a, b]
 #   compare    == != < <= > >=        bool   and, or, not, ( )
 #   membership x in [a, b]            globs  paths any-match ["src/auth/**"]  (also all-match)
-#   A comparison with an unknown input is false. Never guess a value.
+#   references `limits.<key>` = this policy file's `limits`; `config.<path>` = effective orchiestra.json
+#              (orch-config get orchiestra.json), e.g. config.limits.max-parallel
+#   Missing inputs take the policy's `defaults`; an input with neither value nor default makes
+#   its comparison false. Never guess a value.
 #
 # Evaluation: walk `rules` top to bottom, FIRST match wins; no match -> `default`.
 # `then.tier`:  fast | standard | deep | agent-default
@@ -30,6 +35,8 @@
 # ---------------------------------------------------------------------------
 id: routing
 inputs: [role, agent-tier, previous-tier, risk, type, files-estimate, cross-module, prior-failures, read-only, paths]
+defaults: { agent-tier: standard, previous-tier: none, risk: medium, type: feature, files-estimate: 0, cross-module: false, prior-failures: 0, paths: [] }
+# read-only has no default: always computed from role (see above).
 
 bounds:
   # orchestrators coordinate and run long; deep is never worth it for them

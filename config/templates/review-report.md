@@ -3,10 +3,12 @@ reviewer: review-<id>        # or `summary` for the aggregated report
 run: i-YYYYMMDD-HHMM-slug
 task: T-NNN                  # or `epic`
 scope: task                  # task | fixed-findings | epic
-base-ref: <git sha>
+base-ref: <git sha>            # task: tasks.<T>.base-ref (diff taken in the task worktree); epic: run-base
 verdict: pass                # pass | fail  (fail iff open blocker or major)
 counts: blocker=0, major=0, minor=0, nit=0
 ---
+<!-- File: reviews/<task>-<reviewer>.md; re-review round n: reviews/<task>-<reviewer>-r<n>.md;
+     summary: reviews/<task>-summary.md (epic: reviews/final-summary.md) -->
 # Review: <reviewer> — <task>
 
 ## Summary

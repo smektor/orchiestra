@@ -51,3 +51,50 @@ Checked with PyYAML: all YAML parses; every `agent:` is a §3 id; every `next` t
 ## Open questions
 - Should `approval.final=false` also skip `final-ask-user`? Currently no: escalations always reach the user.
 - Should the token-estimate constants be tuned per runtime (Gemini's window is larger)? They are currently fixed in decomposition.yaml.
+
+## Fix round 1
+Validated with PyYAML: all files parse. Every `agent:` is a §3 id, every `next` target exists (or is `end`/`@return`),
+every `retries:` limit ref exists, every `max-cycles` stage has `exhausted`, every `end-status` key leads to `end`,
+every user gate has an options table, and every option is a key of that gate's `next`. No unreachable stages.
+- **Decision 1 (worktrees): fixed.** In implementation.yaml, dispatch runs `orch-worktree create`. A `cwd: worktree` key is set on
+  implement/review/checks/diagnose/fix/re-review. A new `merge` stage (gate script `orch-worktree merge`; exit 3 → ask-user
+  `merge-conflict`) runs before `task-done`, and task-done runs `orch-worktree remove`. Epic stages use worktree `final`, then
+  `integrate` merges it, and the user merges `orch/<run>`. decomposition.yaml parallelism rationale now says why disjoint files still matter.
+- **M3: fixed.** Every policy has a `defaults:` map, and retries inputs default to 0/none. fix-limit/final-limit fall back to `config.limits.*`.
+- **M5: fixed** by decision 1. **M6: fixed.** The epic diff is `git diff <run-base>..orch/<run>` (after a final-fix, the final worktree vs run-base).
+  The task diff is `git diff <base-ref>` + untracked, run in the worktree (context.yaml packs, review.yaml `paths`).
+- **M7 (routing side): fixed.** `read-only` = role not in [task-implementer, fix-agent]. All inputs have defaults. For fix-agent, prior-failures
+  = failures + cycles−1.
+- **M10: fixed.** One table, `retries.yaml ask-user.options.<workflow>.<gate>.<ask>`, covers all 7 user gates and is a subset of `next`. It adds
+  `tasks.<T>.fix-limit` / `cycles.final-limit` (extra-fix += 1) and `continue` (sets `cycles.<stage>-limit`).
+- **M11: fixed.** Counters follow decision 4, as documented in the planning.yaml header. `max-cycles` = re-entries. `counter:` is used for loop counters
+  (fix, final-fix). task-gate is wired: `approve-tasks` has `max-cycles: retries:task-gate` (counter `cycles.approve-tasks`), and
+  `rejected` → new stage `rework-tasks`, which resets `cycles.revise-tasks`, so gate rejections never consume the validation budget
+  (also covers slice A's request). The planning rule-set with hard-coded 2/3 was removed; limits are now re-entries (task-validation 1 =
+  2 revisions per loop). Agent-failure rules reference `limits.*`, and the `cycles` input was renamed to `fix-cycles`.
+- **M4 (context side) + A's request: fixed.** The context.yaml header uses `handoff <path>`; the parent counts handoffs and decides context-exhausted.
+- **m1: fixed.** blocked/no-report/handoff/question are never graph edges in either workflow (rules are in the planning.yaml header).
+  `retry` = same-stage re-run (not a re-entry). `escalate-tier` was removed, and `implement.blocked` was removed.
+- **m2/m3: fixed.** One handoff name form, `handoffs/<role>[-<task>]-<n>.md`. Packs are `packs/<role>-<task>.md` or `packs/<role>.md`, and
+  Q&A packs are `packs/code-researcher-qa-<n>.md` (matching A).
+- **m4: already `E-AC-n`** in epic.md. B owns final-reviewer.md.
+- **m9: fixed.** In the orchiestra.json `$comment`, hooks.json `run` is authoritative and an unconfigured check exits 0 "skipping". See Requests.
+- **m13: fixed.** decomposition rules reference `limits.*`, and a `too-many-modules` rule was added (max-modules was unused).
+- **m14: fixed.** discovery/architect `exhausted` → ask-user `limit-reached` [continue, abort].
+- **`end-status`: fixed.** It is now a stage key `{outcome: status}`.
+- Templates: state.example.json follows decision 4 + worktree (run-base, branch, per-task worktree/handoffs/fix-limit,
+  cycles.final-fix/final-limit, failures/handoffs maps, escalation). The handoff and review-report templates give their file names (`-r<n>`).
+  task.md lists required vs optional keys (M8 T1).
+- **Not fixed by C:** architecture.md:267 still says `packs/{task}.md`, and §7 doesn't list the new stage keys (slice E/owner).
+
+### Requests
+- D: `orch-state new` should initialise `run-base`, `branch`, `cycles: {final-fix:0, final-limit:<limits.final-review-cycles>}`,
+  `failures:{}`, `handoffs:{}`, `escalation:null`, and per task `{cycles:0,failures:0,handoffs:0,fix-limit:<limits.fix-cycles-per-task>,
+  base-ref:null,worktree:null}`.
+- D: `orch-worktree merge` must be idempotent (already merged → 0), and a merge with no changes (worktree `final`) → 0.
+  It also needs to accept the pseudo-task `final`.
+- D: hooks.json `test-epic` should run `run-project-check.sh test-epic` with a fallback to `checks.test` when `checks.test-epic` is
+  absent. Today it always runs `checks.test`, so a project cannot set an epic-specific test command.
+- D (doctor): accept the stage keys `cwd, counter, resets, end-status, run, scope, join, services, skip-outcome`, the `next` target
+  `@return`, and `retries:<key>` limits. Validate that ask-user options ⊆ `next` (the python check above can serve as the spec).
+- A/B: read gate options only from `retries.yaml ask-user.options`, and set `escalation.ask` to the ask names listed in the workflow comments.

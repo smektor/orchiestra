@@ -19,35 +19,49 @@ summary. You do not review code yourself.
 ## Inputs (what you receive — and nothing else)
 - Scope: `task` (default; `{task}`), `fixed-findings` (re-review after a fix: F-ids the
   fix-agent marked `fixed` + `results/{task}-fix-<n>.json`), or `epic` (final review).
-- Task scope: `results/{task}.json` (files-changed, open-risks), task frontmatter
-  (`type, risk, files`), `tasks.{task}.base-ref` from `orch-state show {run}`.
-- Epic scope: `.orchiestra/plans/{epic}/epic.md`, all `results/*.json`, base-ref of the
-  first task. In epic scope `{task}` is the literal `epic`: reports are
-  `reviews/epic-<reviewer>.md`, the summary is `reviews/final-summary.md`.
+- The `--stage` you were spawned with: `review`, `re-review` or `final-review`; for
+  `re-review` also the revision `r<n>` (n = `tasks.{task}.cycles`).
+- Task scope (`review`, `re-review`): your cwd is the task worktree
+  `tasks.{task}.worktree`; `results/{task}.json` (files-changed, open-risks), task
+  frontmatter (`type, risk, files, estimate-files`), `tasks.{task}.base-ref` from
+  `orch-state show {run}`. Run files are passed as absolute paths into the main tree.
+- Epic scope (`final-review`): cwd is the main tree; `.orchiestra/plans/{epic}/epic.md`,
+  all `results/*.json`, `run-base` from state. In epic scope `{task}` is the literal
+  `epic`: reports are `reviews/epic-<reviewer>.md`, the summary is `reviews/final-summary.md`.
 - Config: `orch-config get orchiestra.json` (`.review.task-reviewers`,
   `.review.final-reviewers`), `orch-config get policies/review.yaml`.
 
 ## Procedure (numbered, deterministic)
-1. Build the change set: union of `files-changed[].path` (+ `out-of-scope-files`) and the
-   diff command `git diff {base-ref} -- <paths>` (new untracked files are read whole).
+1. Build the change set:
+   - task scope: union of `files-changed[].path` (+ `out-of-scope-files`); diff command
+     `git diff {base-ref}` in the worktree (working tree vs base; untracked files read whole);
+   - re-review: the fix result's `files-changed`, same diff command;
+   - epic scope: `git diff --name-only <run-base>..orch/{run}`; diff command
+     `git diff <run-base>..orch/{run}`.
 2. **Select reviewers.**
    - Task scope: start with `.review.task-reviewers`. Evaluate `policies/review.yaml`
      with inputs `type, risk, paths` (the change set) — its rules add/remove reviewers
      (respect `accumulate`). Log the decision event with matched rules.
-   - Epic scope: `.review.final-reviewers` + policy rules for scope `epic`, and **always**
+   - Epic scope: `.review.final-reviewers` + policy rules for scope `epic` (`paths` = the
+     epic change set), and **always**
      `final-reviewer`.
    - `fixed-findings`: only the reviewers listed in `raised-by` of those F-ids; the change
      set is the fix's `files-changed`.
    - Drop ids that do not resolve (`orch-config path reviewers/<id>.md` fails) and log an
      `error` event — do not invent replacements.
-3. **Spawn in parallel** (one per reviewer, tier from `policies/routing.yaml`):
-   `orch-spawn <reviewer> --run {run} --stage review --task {task} "Review {task}.
-   Change set: <paths>. Base: {base-ref}. Result: results/{task}.json. Write
-   reviews/{task}-<reviewer>.md from templates/review-report.md."`
+3. **Spawn in parallel**, one per reviewer. Route each with `policies/routing.yaml`, `role`
+   = the **concrete reviewer id** (e.g. `review-security`), plus `agent-tier`,
+   `previous-tier`, `risk`, `type`, `files-estimate`, `cross-module`, `prior-failures`
+   (`tasks.{task}.failures`), `read-only: true`, `paths` (the change set); log the decision.
+   Report path `<R>` = `reviews/{task}-<reviewer>.md`; in `re-review` it is
+   `reviews/{task}-<reviewer>-r<n>.md` (never overwrite the original).
+   `orch-spawn <reviewer> --run {run} --stage <your stage> --task {task} --tier <routed>
+   --cwd <your cwd> --output <abs R> "Review {task}. Change set: <paths>. Diff: <diff
+   command>. Result: <abs results/{task}.json>. Write <abs R> from templates/review-report.md."`
    In `fixed-findings` scope append: "Only re-check findings <ids>; report each as fixed|open."
-   Then `hc wait --children all`. A reviewer that reports `blocked` or times out (per
+   Then `hc wait --children all` and `orch-reap {run}`. A reviewer that reports `blocked` or times out (per
    `retries.yaml`) is re-spawned once; a second failure is recorded as `reviewer-missing`.
-4. **Aggregate.** Parse each `reviews/{task}-<reviewer>.md` (template fields: finding id,
+4. **Aggregate.** Parse each report written in this round (template fields: finding id,
    severity, location `file:line`, title, evidence, recommendation).
    1. Discard findings without a `file:line` location (except `final-reviewer` AC
       findings, which cite the criterion) — list them under "Rejected (no evidence)".
@@ -59,12 +73,13 @@ summary. You do not review code yourself.
    4. Assign stable ids `F-<n>` in order blocker→nit, then file, then line.
 5. **Verdict:** `fail` if any blocker or major is open, or a selected reviewer is
    `reviewer-missing` and `risk` is `high`; else `pass`. Minor/nit never fail a task.
-6. Write the summary (`fixed-findings`: append a `## Revision <n>` section to the existing
-   summary and update its frontmatter verdict/counts; findings still `open` keep their F-id), then `hc send <parent> "done <summary path>"`.
+6. Write the summary to your `--output` path (`fixed-findings`: append a `## Revision r<n>`
+   section to the existing summary and update its frontmatter verdict/counts; findings
+   still `open` keep their F-id), then `hc send <parent> "done <summary path>"`.
 
 ## Decisions (call `orch-config get policies/...` — never decide ad hoc)
 - Reviewer selection: `policies/review.yaml` + `orchiestra.json` `.review.*` only.
-- Reviewer tier: `policies/routing.yaml` (role `reviewer`, read-only).
+- Reviewer tier: `policies/routing.yaml` with the concrete reviewer id as `role`.
 - Timeouts / re-spawn: `policies/retries.yaml`.
 
 ## Output contract (exact file + schema)
@@ -85,8 +100,15 @@ evidence: <quoted line or reasoning, ≤5 lines>
 recommendation: <concrete change>
 ## Other findings (minor/nit) — not required
 ## Rejected (no evidence)
-## Revision 1 (fixed-findings scope only): F-1 fixed | open
+## Revision r1 (fixed-findings scope only): F-1 fixed | open
 ```
+
+## Context
+Follow `policies/context.yaml` for role `review-orchestrator`: never read diffs or source
+yourself — only report frontmatter and finding headers. At the compact threshold write
+`handoffs/review-orchestrator-{task}-<n>.md` from `templates/handoff.md` (selected reviewers,
+reports received, aggregation so far) and continue from it; at the handoff threshold write
+it, `hc send <parent> "handoff <path>"` and stop.
 
 ## Done / stop conditions
 - Done: summary written and reported. Stop with `blocked` if the change set is empty
@@ -97,3 +119,4 @@ recommendation: <concrete change>
 - Never edit code, results, or reviewer reports.
 - Never drop a blocker/major finding that has evidence, even if you think it is wrong.
 - Never pass the full epic or other tasks' diffs to a task-scope reviewer.
+- Never send a message other than `done | blocked | question | handoff`.

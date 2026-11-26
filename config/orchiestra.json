@@ -52,8 +52,9 @@
     "proposals": ".orchiestra/proposals"
   },
   "$comment": {
-    "checks": "Map of check id -> shell command run from the project root, e.g. {\"lint\": \"pnpm lint\", \"typecheck\": \"pnpm tsc --noEmit\", \"test\": \"pnpm test\", \"build\": \"pnpm build\"}. Filled per project in .orchiestra/orchiestra.json by project-init.sh. Hook ids in .hooks.* that have no entry here are skipped and logged as a hook event with exit null.",
+    "checks": "Map of check name -> shell command run in the task worktree (post-task) or the final worktree (post-epic), e.g. {\"lint\": \"pnpm lint\", \"typecheck\": \"pnpm tsc --noEmit\", \"test\": \"pnpm test\", \"build\": \"pnpm build\", \"test-epic\": \"pnpm test:e2e\"}. Filled per project by project-init.sh. What a hook id runs is decided ONLY by hooks/hooks.json `run` (authoritative): e.g. hook `test-epic` runs `run-project-check.sh <name>` and uses checks.<name>. A check name with no entry here makes run-project-check.sh exit 0 (\"not configured, skipping\") and is logged with that output.",
     "runtime.per-agent": "Map of agent id -> runtime id, e.g. {\"code-researcher\": \"gemini\"}.",
-    "null": "In a project/local layer a null value deletes the key from the merged result (architecture section 1)."
+    "null": "In a project/local layer a null value deletes the key from the merged result (architecture section 1).",
+    "hooks": "Ordered hook ids per workflow event; each id must exist in hooks/hooks.json."
   }
 }

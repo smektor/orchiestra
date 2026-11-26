@@ -70,6 +70,24 @@ of the implementation workflow (after final validation).
 ## Decisions
 - Contradiction handling and budget per the procedure; no policy file is evaluated.
 
+## Context (shared worker rule — policies/context.yaml)
+1. If your task text names a handoff file, read it **first**; continue from its "Next
+   action"; never redo steps it lists as done.
+2. After every ~10 tool calls and at each step boundary take `used-pct` (runtime value,
+   else the context.yaml `proxy` estimate — the higher of the two) and
+   evaluate `orch-config get policies/context.yaml` `thresholds` with `role: memory-manager`,
+   `kind: worker`, `budget: <your context-budget>`, `task-progress`. Log nothing for
+   `continue`. Otherwise:
+   - `wrap-up` → stop exploring; finish the current step, write your output, report `done`.
+   - `handoff` (or `compact` — workers never compact in place) → write
+     `.orchiestra/runs/{run}/handoffs/memory-manager-<n>.md` (`n` = next free number) from
+     `orch-config get templates/handoff.md`, ≤ `limits.max-handoff-lines` lines: done
+     steps, partial output path, remaining steps, open questions, next action. Then
+     `orch-state event <run> compaction --stage $ORCH_STAGE --agent memory-manager --data
+     '{"handoff":"<path>"}'`, `hc send <parent> "handoff <path>"`, and stop.
+3. Messages to the parent are exactly one of: `done <path>` | `blocked <reason>` |
+   `question <qa-path>` | `handoff <path>`. Never send `blocked context-handoff`.
+
 ## Output contract
 `.orchiestra/runs/{run}/results/memory.md`:
 ```markdown

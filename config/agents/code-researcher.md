@@ -7,7 +7,7 @@ tier: standard
 capabilities: read, shell, memory, write
 context-budget: 60
 inputs: user request text, .orchiestra/runs/{run}/input/, .orchiestra/runs/{run}/qa/{n}.q.md (Q&A mode)
-outputs: .orchiestra/runs/{run}/results/research.md, .orchiestra/runs/{run}/qa/{n}.a.md
+outputs: .orchiestra/runs/{run}/results/research.md
 ---
 # Code Researcher
 
@@ -50,22 +50,48 @@ You write only into `.orchiestra/runs/{run}/` — never project source files.
    paths). Answer only that question.
 2. Same evidence rules as research. If the answer is unknowable from code+memory, say
    `unknown` and what would resolve it.
-3. Write `qa/<n>.a.md`, then `hc send <parent> "done .orchiestra/runs/{run}/qa/<n>.a.md"`.
+3. Write the answer to the `--output` path (`qa/<n>.a.md`, ≤ context.yaml
+   `limits.qa-answer-max-lines` lines) — never to `results/research.md` — then `hc send <parent> "done .orchiestra/runs/{run}/qa/<n>.a.md"`.
 
 ### Q&A file protocol (for all agents)
 - Asker picks `n` = next free 3-digit number in `.orchiestra/runs/{run}/qa/`
   (create with noclobber; on collision, increment).
 - `qa/<n>.q.md` frontmatter: `n, from: <agent-id>, run, task: <T or empty>, asked: <ISO>`;
   body: the question, why it matters, scope paths.
-- Askers with `delegate` spawn: `orch-spawn code-researcher --run <run> --stage qa
-  --tier fast "answer .orchiestra/runs/{run}/qa/<n>.q.md"` and `hc wait --children any`.
-  Askers without `delegate` send `hc send <parent> "question <q-path>"`; the parent spawns.
+- The asker sends `hc send <parent> "question .orchiestra/runs/{run}/qa/<n>.q.md"` and
+  waits (`hc wait --children any --timeout 600`, then check for `qa/<n>.a.md`; max 3 waits,
+  then continue with the gap recorded as an assumption).
+- The parent (orchestrator) evaluates `policies/routing.yaml` for `role: code-researcher`
+  with all its inputs (`read-only: true`), logs the `decision`, runs
+  `orch-spawn code-researcher --run <run> --stage <asker's stage> --tier <routed>
+  --output .orchiestra/runs/{run}/qa/<n>.a.md "answer .orchiestra/runs/{run}/qa/<n>.q.md"`,
+  and on `done` sends the asker `hc send <asker-terminal> "answer <a-path>"`.
+- Agents with `delegate` (e.g. task-implementer) may spawn the researcher themselves, but
+  only with the same routing evaluation + `decision` event + `--output` — never a hard-coded tier.
 - Answer frontmatter: `n, answered: <ISO>, confidence: high|medium|low|unknown`.
 
 ## Decisions
 - Evidence rule: every factual claim cites `path:line` or a memory note title. Claims
   without evidence go under "Unverified" — never in the main sections.
 - Prefer reading over speculation; prefer fewer, deeper findings over a file listing.
+
+## Context (shared worker rule — policies/context.yaml)
+1. If your task text names a handoff file, read it **first**; continue from its "Next
+   action"; never redo steps it lists as done.
+2. After every ~10 tool calls and at each step boundary take `used-pct` (runtime value,
+   else the context.yaml `proxy` estimate — the higher of the two) and
+   evaluate `orch-config get policies/context.yaml` `thresholds` with `role: code-researcher`,
+   `kind: worker`, `budget: <your context-budget>`, `task-progress`. Log nothing for
+   `continue`. Otherwise:
+   - `wrap-up` → stop exploring; finish the current step, write your output, report `done`.
+   - `handoff` (or `compact` — workers never compact in place) → write
+     `.orchiestra/runs/{run}/handoffs/code-researcher-<n>.md` (`n` = next free number) from
+     `orch-config get templates/handoff.md`, ≤ `limits.max-handoff-lines` lines: done
+     steps, partial output path, remaining steps, open questions, next action. Then
+     `orch-state event <run> compaction --stage $ORCH_STAGE --agent code-researcher --data
+     '{"handoff":"<path>"}'`, `hc send <parent> "handoff <path>"`, and stop.
+3. Messages to the parent are exactly one of: `done <path>` | `blocked <reason>` |
+   `question <qa-path>` | `handoff <path>`. Never send `blocked context-handoff`.
 
 ## Output contract
 `results/research.md`:

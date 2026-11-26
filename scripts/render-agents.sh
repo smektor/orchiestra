@@ -9,7 +9,7 @@ while (( $# )); do case "$1" in
   --runtime) RT="$2"; shift;; --project) PROJ="$(cd "$2" && pwd)"; shift;;
   --out) OUT="$2"; shift;; --tpl-out) TPL="$2"; shift;; --no-templates) NOTPL=1;;
   --dry-run) DRY=1;; --yes) YES=1;; --check) CHECK=1;; -h|--help) usage; exit 0;; *) die "unknown arg $1";; esac; shift; done
-[[ -n "$PROJ" ]] && export ORCH_PROJECT="$PROJ"
+if [[ -n "$PROJ" ]]; then export ORCH_PROJECT="$PROJ"; else export ORCH_PROJECT=/nonexistent; fi   # system render never sees a project layer
 OC="$ORCH_REPO/scripts/orch-config"
 [[ -n "$RT" ]] || RT="$("$OC" get orchiestra.json | jq -r '.runtime.default // "claude-code"')"
 rjson="$("$OC" get "runtimes/$RT.json")"
@@ -34,7 +34,7 @@ tools_for() { # capabilities csv -> tool csv
     while IFS= read -r t; do out+=("$t"); done < <(jq -r --arg c "$c" '.capabilities[$c][]? // empty' <<<"$rjson"); done
   printf '%s\n' "${out[@]}" | awk '!s[$0]++' | paste -sd, - | sed 's/,/, /g'
 }
-tpl_cmd() { jq -r --arg m "$1" '.command | gsub("\\{model\\}";$m) | gsub("\\s+--[a-z-]+\\s+\\{prompt_file\\}";"")' <<<"$rjson"; }
+tpl_cmd() { jq -r --arg m "$1" '. as $r | .command | gsub("\\{model\\}";$m) | gsub("\\s+--agent\\s+\\S+";"") | gsub("\\s+--[a-z-]+\\s+\\{prompt_file\\}";"") | gsub("\\{permission_mode\\}";($r."permission-mode" // "auto"))' <<<"$rjson"; }
 bad=0; n=0
 emit() { # $1 target $2 content
   local t="$1" c="$2"

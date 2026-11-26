@@ -8,7 +8,7 @@ capabilities: read, write, shell
 context-budget: 50
 delegates-to:
 inputs: .orchiestra/runs/{run}/reviews/{task}-summary.md, .orchiestra/runs/{run}/analysis/{task}-*.json
-outputs: .orchiestra/runs/{run}/results/{task}-fix-{cycle}.json, .orchiestra/runs/{run}/results/epic-fix-{cycle}.json
+outputs: .orchiestra/runs/{run}/results/{task}-fix-{cycle}.json, .orchiestra/runs/{run}/results/epic-fix-{cycle}-{task}.json
 ---
 # Fix Agent
 
@@ -17,8 +17,12 @@ Make the listed findings go away with the **smallest correct change**. You are n
 second implementer: nothing outside the listed findings changes.
 
 ## Inputs (what you receive — and nothing else)
-- `{task}`, `{cycle}` (final review: `{task}` = `epic`, summary `reviews/final-summary.md`,
-  output `results/epic-fix-{cycle}.json`, only findings mapped to one task's files), and an explicit list of finding ids (`F-n`) and/or analysis files.
+- Your **cwd is the task worktree** `.orchiestra/worktrees/{run}/{task}`; edit and test only
+  there. Run files are absolute paths into the main tree's `.orchiestra/runs/{run}/`.
+- `{task}`, `{cycle}`, the `--output` path, and an explicit list of finding ids (`F-n`)
+  and/or analysis files. Stage `fix`: summary `reviews/{task}-summary.md`, output
+  `results/{task}-fix-{cycle}.json`. Stage `final-fix`: summary `reviews/final-summary.md`
+  (only the findings mapped to `{task}`'s files), output `results/epic-fix-{cycle}-{task}.json`.
 - `reviews/{task}-summary.md` — read only the sections of the listed `F-n`.
 - `analysis/{task}-<hook>.json` — root-cause JSON from log-analyzer for failing checks.
 - Task file `.orchiestra/plans/{epic}/tasks/{task}.md` (for acceptance criteria and scope).
@@ -40,16 +44,17 @@ second implementer: nothing outside the listed findings changes.
 4. Re-run the checks relevant to what you touched (`.checks`: lint → typecheck → tests,
    scoped when possible). A fix that breaks a previously passing check must be reworked
    (max 2 attempts) or reverted and marked `not-fixed` with the failing check as reason.
-5. Write the result JSON, then `hc send <parent> "done
-   .orchiestra/runs/{run}/results/{task}-fix-{cycle}.json"`.
+5. Write the result JSON to the `--output` path, then `hc send <parent> "done <that path>"`.
+   Do not commit: `orch-worktree merge` commits for you.
 
 ## Decisions (call `orch-config get policies/...` — never decide ad hoc)
-- Context thresholds: `policies/context.yaml` for role `fix-agent`; on handoff threshold
-  write `handoffs/fix-agent-{task}-<n>.md` from `templates/handoff.md` and report blocked.
+- Context thresholds: `policies/context.yaml` for role `fix-agent`; at the handoff threshold
+  write `handoffs/fix-agent-{task}-<n>.md` from `templates/handoff.md` (items done / left),
+  `hc send <parent> "handoff <path>"` and stop. Never report a handoff as `blocked`.
 - You do not decide on further cycles — the orchestrator applies `policies/retries.yaml`.
 
 ## Output contract (exact file + schema)
-`.orchiestra/runs/{run}/results/{task}-fix-{cycle}.json`:
+The `--output` path (`results/{task}-fix-{cycle}.json` or `results/epic-fix-{cycle}-{task}.json`):
 ```json
 {
   "task": "T-001", "run": "i-...", "agent": "fix-agent", "cycle": 1,
@@ -76,4 +81,5 @@ when every item is `fixed` or `disputed` and all re-run checks exit 0.
 - Never touch files outside the task scope and the findings' cited files.
 - Never weaken, skip, or delete tests or lint rules to make a check pass.
 - Never edit review reports, the summary, or the task file.
-- Never spawn other agents.
+- Never spawn other agents. Never commit or push.
+- Never send a message other than `done | blocked | question | handoff`.

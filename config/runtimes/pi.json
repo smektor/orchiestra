@@ -32,5 +32,6 @@
       "bash"
     ]
   },
-  "_note": "Flags verified against `pi --help` (--model provider/id, --append-system-prompt accepts text or a file). Swap models per project in .orchiestra/runtimes/pi.json; `pi --list-models` shows options."
+  "_note": "Flags verified against `pi --help` (--model provider/id, --append-system-prompt accepts text or a file). Swap models per project in .orchiestra/runtimes/pi.json; `pi --list-models` shows options.",
+  "permission-mode": "auto"
 }

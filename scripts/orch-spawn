@@ -1,68 +1,110 @@
 #!/usr/bin/env bash
-# orch-spawn <agent-id> --run R --stage S [--epic E] [--task T] [--tier fast|standard|deep]
-#            [--runtime RT] [--name N] [--dry-run] "<task text>"      (architecture §4)
+# orch-spawn <agent-id> --run R --stage S [--epic E] [--task T] [--tier fast|standard|deep] [--runtime RT]
+#            [--name N] [--attempt N] [--output PATH] [--cwd DIR] [--no-outlive] [--dry-run] "<task text>"      (architecture §4)
+#  --output PATH  result file the child must write. Required if the agent's `outputs` has a placeholder other than {run},{task},{epic}
+#                 or several paths. PATH may contain `*` (e.g. analysis/T-001-*.json): the child then writes one file per item, `*` = item id.
+#  --cwd DIR      working dir of the child (default: tasks.<T>.worktree from state if --task has one, else the project root)
+#  --attempt N    suffix -N on the herdr name (N>1). Live-name collisions get -2, -3 … automatically.
+#  Children get --outlive-parent (they survive an orchestrator restart/handoff) unless --no-outlive.
+#  Children always get ORCH_PROJECT=<main project tree> (also when cwd is a task worktree) and scripts/ on PATH.
+#  After collecting a child's report, free its terminal with: orch-reap <run> --task T --role R   (hc kill + hc rm)
 set -euo pipefail
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
-usage() { sed -n '2,3p' "$0" | sed 's/^# //'; }
+usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; }
 [[ $# -ge 1 ]] || { usage; exit 2; }
 case "$1" in -h|--help) usage; exit 0;; esac
 agent="$1"; shift
-RUN=""; STAGE=""; EPIC=""; TASK=""; TIER=""; RT=""; NAME=""; DRY=0; TEXT=""
+RUN=""; STAGE=""; EPIC=""; TASK=""; TIER=""; RT=""; NAME=""; DRY=0; TEXT=""; OUTPUT=""; CWD=""; ATT=1; OUTLIVE=1
 while (( $# )); do case "$1" in
   --run) RUN="$2"; shift;; --stage) STAGE="$2"; shift;; --epic) EPIC="$2"; shift;; --task) TASK="$2"; shift;;
-  --tier) TIER="$2"; shift;; --runtime) RT="$2"; shift;; --name) NAME="$2"; shift;; --dry-run) DRY=1;;
+  --tier) TIER="$2"; shift;; --runtime) RT="$2"; shift;; --name) NAME="$2"; shift;; --output) OUTPUT="$2"; shift;;
+  --cwd) CWD="$2"; shift;; --attempt) ATT="$2"; shift;; --no-outlive) OUTLIVE=0;; --dry-run) DRY=1;;
   -h|--help) usage; exit 0;; --) shift; TEXT="$*"; break;; -*) die "unknown arg $1";; *) TEXT="$1";; esac; shift; done
 [[ -n "$RUN" && -n "$STAGE" && -n "$TEXT" ]] || die "need --run, --stage and task text"
 proj="$(find_project)"; [[ -n "$proj" ]] || die "no .orchiestra/ above $PWD"
-export ORCH_PROJECT="$proj"; OC="$ORCH_REPO/scripts/orch-config"
+export ORCH_PROJECT="$proj"; OC="$ORCH_REPO/scripts/orch-config"; ST="$ORCH_REPO/scripts/orch-state"
 sub=agents; [[ "$agent" == review-* ]] && sub=reviewers
 src="$("$OC" path "$sub/$agent.md")" || exit 1
-eff="$(mktemp)"; "$OC" get "$sub/$agent.md" > "$eff"
+eff="$(mktemp)"; trap 'rm -f "$eff"' EXIT; "$OC" get "$sub/$agent.md" > "$eff"
 cfg="$("$OC" get orchiestra.json)"
 [[ -n "$RT" ]] || RT="$(jq -r --arg a "$agent" '.runtime."per-agent"[$a] // .runtime.default // "claude-code"' <<<"$cfg")"
 rjson="$("$OC" get "runtimes/$RT.json")"
-# tier: explicit > policy decision (caller passes --tier) > agent default
 [[ -n "$TIER" ]] || TIER="$(fm_get "$eff" tier)"; TIER="${TIER:-standard}"
 model="$(jq -r --arg t "$TIER" '.models[$t] // empty' <<<"$rjson")"; [[ -n "$model" ]] || die "no model for tier $TIER in runtime $RT"
+pmode="$(fm_get "$eff" permission-mode)"; [[ -n "$pmode" ]] || pmode="$(jq -r '."permission-mode" // empty' <<<"$rjson")"
 wf="$(fm_get "$eff" workflow)"
 if [[ "$wf" == shared || -z "$wf" ]]; then case "$RUN" in p-*) wf=planning;; i-*) wf=implementation;; esac; fi
 pname="$(jq -r '.project.name // empty' <<<"$cfg")"; [[ -n "$pname" ]] || pname="$(basename "$proj")"
 sdir="$(jq -r '.paths.state // ".orchiestra/runs"' <<<"$cfg")"
 rundir="$proj/$sdir/$RUN"
-# prompt file = effective agent body
-pf="$rundir/prompts/$agent.md"
-output="$(fm_get "$eff" outputs)"; output="${output//\{run\}/$RUN}"; output="${output//\{task\}/$TASK}"; output="${output//\{epic\}/$EPIC}"
-[[ -n "$output" ]] || output=".orchiestra/runs/$RUN/results/$agent.json"
-# name: orch-<run>-<agent>[-<task>] -> lowercase a-z0-9-_, max 32 (truncate run-id first)
-if [[ -z "$NAME" ]]; then
-  suffix="-$agent"; [[ -n "$TASK" ]] && suffix+="-$TASK"
+# --- output path (M1)
+if [[ -z "$OUTPUT" ]]; then
+  raw="$(fm_get "$eff" outputs)"
+  if [[ "$raw" == *,* ]] || grep -qE '\{[^}]*\}' <<<"$(sed -E 's/\{(run|task|epic)\}//g' <<<"$raw")"; then
+    die "agent '$agent' outputs ('$raw') needs an explicit --output <path>"; fi
+  OUTPUT="${raw//\{run\}/$RUN}"; OUTPUT="${OUTPUT//\{task\}/$TASK}"; OUTPUT="${OUTPUT//\{epic\}/$EPIC}"
+  [[ -n "$OUTPUT" ]] || OUTPUT="$sdir/$RUN/results/$agent.json"
+fi
+[[ "$OUTPUT" == /* ]] || OUTPUT="$proj/$OUTPUT"   # absolute in the MAIN project (worktrees don't carry gitignored run state)
+if [[ "$OUTPUT" == *'*'* ]]; then
+  donemsg="write one result file per item to $OUTPUT (replace * with the item id), then run: hc send ${HC_TERMINAL_ID:-<parent>} \"done <the directory holding them>\""
+else donemsg="write your result to $OUTPUT, then run: hc send ${HC_TERMINAL_ID:-<parent>} \"done $OUTPUT\""; fi
+# --- cwd
+if [[ -z "$CWD" && -n "$TASK" && -f "$rundir/state.json" ]]; then CWD="$(jq -r --arg t "$TASK" '.tasks[$t].worktree // empty' "$rundir/state.json")"; fi
+CWD="${CWD:-$proj}"
+# --- name (lowercase a-z0-9-_, max 32; unique among live terminals)
+live=""; command -v hc >/dev/null && live="$(hc ls --json 2>/dev/null | jq -r '.terminals[]?.name // empty' 2>/dev/null || true)"
+mkname() { # $1 = attempt suffix ("" or "-N")
+  local suffix="-$agent"; [[ -n "$TASK" ]] && suffix+="-$TASK"; suffix+="$1"
   suffix="$(tr 'A-Z' 'a-z' <<<"$suffix" | tr -c 'a-z0-9_\n-' '-')"
-  runp="$(tr 'A-Z' 'a-z' <<<"$RUN" | tr -c 'a-z0-9_\n-' '-')"
-  runp="${runp#?-????????-}"         # drop "<wf>-YYYYMMDD-": HHMM-slug is the distinctive part (full id is in orch.run label)
-  room=$(( 32 - 5 - ${#suffix} ))   # "orch-" prefix
-  if (( room < 1 )); then NAME="$(cut -c1-32 <<<"orch$suffix")"; else NAME="orch-${runp:0:room}$suffix"; fi
+  local runp room; runp="$(tr 'A-Z' 'a-z' <<<"$RUN" | tr -c 'a-z0-9_\n-' '-')"; runp="${runp#?-????????-}"; room=$(( 32 - 5 - ${#suffix} ))   # drop "<wf>-YYYYMMDD-": HHMM-slug is distinctive; full id is in orch.run
+  if (( room < 1 )); then cut -c1-32 <<<"orch$suffix"; else echo "orch-${runp:0:room}$suffix"; fi
+}
+if [[ -z "$NAME" ]]; then
+  n="$ATT"; while :; do
+    if (( n > 1 )); then NAME="$(mkname "-$n")"; else NAME="$(mkname "")"; fi
+    grep -qxF "$NAME" <<<"$live" || break; n=$((n+1)); (( n < 50 )) || die "too many name collisions"
+  done
 fi
 [[ "$NAME" =~ ^[a-z0-9_-]{1,32}$ ]] || die "bad name: $NAME"
-parent="${HC_TERMINAL_ID:-}"
-reply="${parent:-<parent>}"
-full="Act as the orch-$agent agent (prompt: $pf). Project: $proj. Run: $RUN. Stage: $STAGE${EPIC:+. Epic: $EPIC}${TASK:+. Task: $TASK}.
-Read config only via 'orch-config get <path>'.
+parent="${HC_TERMINAL_ID:-}"; reply="${parent:-<parent>}"
+full="Act as the orch-$agent agent. Project root: $proj. Working dir: $CWD. Run: $RUN. Stage: $STAGE${EPIC:+. Epic: $EPIC}${TASK:+. Task: $TASK}.
+Read config only via 'orch-config get <path>'; write run state only via 'orch-state' (run artifacts live under $proj/$sdir/$RUN/).
 
 TASK: $TEXT
 
-When finished write your result to $output, then run: hc send $reply \"done $output\" (or \"blocked <reason>\" if stuck)."
-cmdline="$(jq -r --arg m "$model" --arg p "$pf" '.command|gsub("\\{model\\}";$m)|gsub("\\{prompt_file\\}";$p)' <<<"$rjson")"
+When finished $donemsg (or \"blocked <reason>\" / \"question <qa-path>\" / \"handoff <path>\" as your instructions say)."
+# --- prompt-mode (M13): agent | file | first-message
+pmode_rt="$(jq -r '."prompt-mode" // empty' <<<"$rjson")"
+[[ -n "$pmode_rt" ]] || { grep -q '{prompt_file}' <<<"$(jq -r .command <<<"$rjson")" && pmode_rt=file || pmode_rt=agent; }
+pf="$rundir/prompts/$agent.md"
+case "$pmode_rt" in
+  first-message) full="$(fm_body "$eff")
+
+---
+$full";;
+  file|agent) ;;
+  *) die "unknown prompt-mode '$pmode_rt' in runtime $RT";;
+esac
+# --- argv as an array: split the TEMPLATE on whitespace, then substitute per token (paths with spaces stay intact)
+read -ra toks <<<"$(jq -r .command <<<"$rjson")"
+cmdv=(); for t in "${toks[@]}"; do
+  t="${t//\{model\}/$model}"; t="${t//\{id\}/$agent}"; t="${t//\{prompt_file\}/$pf}"; t="${t//\{permission_mode\}/$pmode}"; t="${t//\{tier\}/$TIER}"
+  cmdv+=("$t"); done
 labels=(orch=1 "orch.project=$pname" "orch.workflow=$wf" "orch.run=$RUN" "orch.stage=$STAGE" "orch.role=$agent"
         "orch.epic=$EPIC" "orch.task=$TASK" "orch.model=$model" "orch.tier=$TIER" "orch.parent=$parent")
-args=(hc run --bg --name "$NAME" --cwd "$proj")
+args=(hc run --bg --name "$NAME" --cwd "$CWD")
+(( OUTLIVE )) && args+=(--outlive-parent)
 for l in "${labels[@]}"; do [[ "${l#*=}" == "" ]] || args+=(--label "$l"); done
-read -ra cmdv <<<"$cmdline"
-envv=(env "ORCH_RUN=$RUN" "ORCH_STAGE=$STAGE" "ORCH_ROLE=$agent" "ORCH_WORKFLOW=$wf" "ORCH_MODEL=$model" "ORCH_TIER=$TIER" "ORCH_PROJECT_NAME=$pname" "ORCH_PROJECT=$proj")
+envv=(env "PATH=$ORCH_REPO/scripts:$PATH" "ORCH_RUN=$RUN" "ORCH_STAGE=$STAGE" "ORCH_ROLE=$agent" "ORCH_WORKFLOW=$wf" "ORCH_MODEL=$model" "ORCH_TIER=$TIER" "ORCH_PROJECT_NAME=$pname" "ORCH_PROJECT=$proj")
 [[ -z "$EPIC" ]] || envv+=("ORCH_EPIC=$EPIC"); [[ -z "$TASK" ]] || envv+=("ORCH_TASK=$TASK")
 args+=("${envv[@]}" "${cmdv[@]}" "$full")
 if (( DRY )); then
-  printf 'prompt file: %s (from %s)\n' "$pf" "$src"; printf '%q ' "${args[@]}"; echo; rm -f "$eff"; exit 0
+  printf 'runtime: %s  prompt-mode: %s  prompt file: %s (from %s)\n' "$RT" "$pmode_rt" "$pf" "$src"; printf '%q ' "${args[@]}"; echo; exit 0
 fi
-mkdir -p "$(dirname "$pf")"; fm_body "$eff" > "$pf"; rm -f "$eff"
-out="$("${args[@]}")" || die "hc run failed"; echo "$out"
-"$ORCH_REPO/scripts/orch-state" event "$RUN" spawn --stage "$STAGE" --task "$TASK" --agent "$agent" --data "$(jq -nc --arg n "$NAME" --arg m "$model" --arg t "$TIER" '{name:$n,model:$m,tier:$t}')" >/dev/null 2>&1 || true
+[[ "$pmode_rt" != file ]] || { mkdir -p "$(dirname "$pf")"; fm_body "$eff" > "$pf"; }
+"${args[@]}" || die "hc run failed (name $NAME)"
+term="$(hc get "$NAME" --json 2>/dev/null | jq -r '.address // empty' || true)"
+[[ -z "$term" || -z "$TASK" ]] || "$ST" set "$RUN" "tasks.$TASK.agent-terminal" "\"$term\"" >/dev/null 2>&1 || true
+"$ST" event "$RUN" spawn --stage "$STAGE" --task "$TASK" --agent "$agent" --terminal "$term" --data "$(jq -nc --arg n "$NAME" --arg m "$model" --arg t "$TIER" --arg o "$OUTPUT" --arg c "$CWD" '{name:$n,model:$m,tier:$t,output:$o,cwd:$c}')" >/dev/null 2>&1 || true
+echo "spawned $NAME${term:+ ($term)}; collect with hc wait, then: orch-reap $RUN${TASK:+ --task $TASK} --role $agent"

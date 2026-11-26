@@ -8,7 +8,13 @@ die() { echo "error: $*" >&2; exit 1; }
 find_project() {
   local d="${1:-${ORCH_PROJECT:-$PWD}}"; d="$(cd "$d" 2>/dev/null && pwd)" || return 0
   while [[ "$d" != "/" ]]; do
-    [[ -d "$d/.orchiestra" ]] && { echo "$d"; return; }
+    if [[ -d "$d/.orchiestra" ]]; then
+      # inside a linked git worktree? resolve to the MAIN tree (run state lives there)
+      if [[ -f "$d/.git" ]]; then
+        local c; c="$(git -C "$d" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" && [[ -d "$(dirname "$c")/.orchiestra" ]] && d="$(dirname "$c")"
+      fi
+      echo "$d"; return
+    fi
     d="$(dirname "$d")"
   done
 }

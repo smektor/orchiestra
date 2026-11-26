@@ -29,7 +29,7 @@ mkdir -p "$O/local" "$O/plans" "$O/agents" "$O/reviewers"
 [[ -f "$O/orchiestra.json" ]] && echo "keep existing $O/orchiestra.json" || { echo "$cfg" > "$O/orchiestra.json"; echo "wrote $O/orchiestra.json"; }
 touch "$O/local/.gitkeep"
 gi="$DIR/.gitignore"
-for l in ".orchiestra/local/" ".orchiestra/runs/"; do grep -qxF "$l" "$gi" 2>/dev/null || echo "$l" >> "$gi"; done
+for l in ".orchiestra/local/" ".orchiestra/runs/" ".orchiestra/worktrees/"; do grep -qxF "$l" "$gi" 2>/dev/null || echo "$l" >> "$gi"; done
 [[ -f "$O/README.md" ]] || cat > "$O/README.md" <<'R'
 # .orchiestra — project layer of the Orchiestra agent environment
 
@@ -39,7 +39,7 @@ Files here override the system config (`~/.config/orchiestra`). Resolution: loca
 - `agents/<id>.md`, `reviewers/<id>.md` — full replacement of an agent. `agents/<id>.patch.md` — frontmatter keys override, body is appended as "Project-specific instructions".
 - `policies/*.yaml`, `workflows/*.yaml` — replace the system file entirely.
 - `local/` — gitignored personal tweaks, same layout (highest priority).
-- `plans/` — planning artifacts (committed). `runs/` — workflow state (gitignored).
+- `plans/` — planning artifacts (committed). `runs/` — workflow state, `worktrees/` — per-task git worktrees (both gitignored).
 
 Inspect: `orch-config explain <relpath>`. Copy a system file to edit: `project-override.sh <relpath> [--patch]`.
 Render project agents: `apply-system.sh --project .`

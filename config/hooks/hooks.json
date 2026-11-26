@@ -4,12 +4,12 @@
     { "id": "typecheck", "event": "post-task", "run": "hooks/scripts/run-project-check.sh typecheck", "blocking": true, "timeout": 300 },
     { "id": "test", "event": "post-task", "run": "hooks/scripts/run-project-check.sh test", "blocking": true, "timeout": 600 },
     { "id": "build", "event": "post-epic", "run": "hooks/scripts/run-project-check.sh build", "blocking": true, "timeout": 900 },
-    { "id": "test-epic", "event": "post-epic", "run": "hooks/scripts/run-project-check.sh test", "blocking": true, "timeout": 900 },
+    { "id": "test-epic", "event": "post-epic", "run": "hooks/scripts/run-project-check.sh test-epic", "blocking": true, "timeout": 900 },
     { "id": "herdr-label-session", "event": "session-start", "runtime-hook": { "claude-code": "SessionStart" },
       "run": "hooks/scripts/herdr-label-session.sh", "timeout": 10 },
     { "id": "log-session-start", "event": "session-start", "runtime-hook": { "claude-code": "SessionStart" },
       "run": "hooks/scripts/log-event.sh hook session-start", "timeout": 10 },
-    { "id": "log-session-stop", "event": "session-stop", "runtime-hook": { "claude-code": "Stop" },
-      "run": "hooks/scripts/log-event.sh report session-stop", "timeout": 10 }
+    { "id": "log-session-stop", "event": "session-end", "runtime-hook": { "claude-code": "SessionEnd" },
+      "run": "hooks/scripts/log-event.sh hook session-end", "timeout": 10 }
   ]
 }

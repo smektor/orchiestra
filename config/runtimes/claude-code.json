@@ -1,16 +1,41 @@
 {
   "id": "claude-code",
-  "command": "claude --model {model} --append-system-prompt-file {prompt_file}",
-  "agent-dir": { "system": "~/.claude/agents", "project": ".claude/agents" },
+  "command": "claude --agent orch-{id} --model {model} --permission-mode {permission_mode}",
+  "agent-dir": {
+    "system": "~/.claude/agents",
+    "project": ".claude/agents"
+  },
   "render-agents": true,
   "settings-file": "~/.claude/settings.json",
-  "models": { "fast": "haiku", "standard": "sonnet", "deep": "opus" },
+  "models": {
+    "fast": "haiku",
+    "standard": "sonnet",
+    "deep": "opus"
+  },
   "capabilities": {
-    "read": ["Read", "Grep", "Glob"],
-    "write": ["Edit", "Write"],
-    "shell": ["Bash"],
-    "web": ["WebFetch", "WebSearch"],
-    "memory": ["mcp__basic-memory"],
-    "delegate": ["Bash"]
-  }
+    "read": [
+      "Read",
+      "Grep",
+      "Glob"
+    ],
+    "write": [
+      "Edit",
+      "Write"
+    ],
+    "shell": [
+      "Bash"
+    ],
+    "web": [
+      "WebFetch",
+      "WebSearch"
+    ],
+    "memory": [
+      "mcp__basic-memory"
+    ],
+    "delegate": [
+      "Bash"
+    ]
+  },
+  "permission-mode": "auto",
+  "prompt-mode": "agent"
 }

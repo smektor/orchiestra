@@ -60,3 +60,40 @@
 - Who triggers flow-improver (skill command, post-epic hook, manual)? Not in any workflow yet.
 - Not referenced yet: templates/handoff.md, epic.md, task.md (slice C, not on disk when I
   finished) — task-designer/validator read them via `orch-config get` and use their keys verbatim.
+
+## Fix round 1
+- **Decision 3 / M4 (planning side) — fixed.** Child→parent vocabulary is exactly `done | blocked |
+  question | handoff` in every slice-A agent (shared Context section + orchestrator §4.5). The orchestrator
+  counts `handoffs.<stage>`; above context.yaml `max-handoffs-per-task` it is `context-exhausted` →
+  retries.yaml `agent-failure`. Nothing sends `blocked context-handoff`.
+- **M7 — fixed.** The orchestrator supplies every routing input (role, agent-tier, previous-tier, risk, type,
+  files-estimate, cross-module, prior-failures, read-only, paths). `read-only: true` for all planning
+  agents (they don't modify product code). No hard-coded `--tier fast` remains. Q&A goes
+  `question <qa-path>` → orchestrator routes and spawns code-researcher → `answer <a-path>` to the asker.
+  Architect/designer lost `delegate` (no longer needed); delegating agents (slice B) must route too.
+- **M8 — fixed.** T9 overlap → `fail`. T3 checks each AC's `verify:` + `## Checks`. T1 exempts optional
+  keys (depends-on, read-files, Checks, test-first, reviewers/tier default). task-designer now follows
+  `templates/task.md`/`epic.md` exactly (sections, keys, enums, `E-AC-n`, disjoint files or a dep edge).
+- **M11 — fixed (agent side).** Counters `cycles.<stage>`, `failures.<stage>`, `handoffs.<stage>` live in state,
+  are initialised to 0 before being read, are never incremented on resume or on a same-stage retry, and
+  `max-cycles` = max re-entries. Gate budgets come from the re-entered stage's `max-cycles` (C wires task-gate).
+- **M14 — fixed.** Identical "Context" section (wrap-up / handoff per context.yaml, read handoff first) in
+  requirements-analyst, code-researcher, planning-architect, task-designer, task-validator,
+  memory-manager, flow-improver.
+- **m1 — fixed.** `blocked`/no-report/crash are never routed through the graph. retries.yaml `agent-failure`
+  `then.action` (`retry` with `tier: same|escalate`, or `ask-user`) is applied as a same-stage re-run (not a
+  re-entry). The term `escalate-tier` was removed.
+- **m2/m3 — fixed.** Handoffs are `handoffs/<role>-<n>.md` (orchestrator: `planning-orchestrator-<n>.md`). Packs are
+  `packs/<role>.md` for stage-scoped planning agents, and `packs/code-researcher-qa-<n>.md` for Q&A.
+- **--output — fixed.** Every spawn passes `--output` (stage `outputs` substituted; the primary file for
+  multi-output stages; Q&A → `qa/<n>.a.md`, so `research.md` is never overwritten). Removed inline `#`
+  comments from frontmatter `outputs`. Children are reaped (`hc rm`/`orch-reap`) after collection.
+- doctor.sh: all 8 slice-A agents `ok`.
+
+### Requests (other slices)
+- C: `planning.yaml`: put `max-cycles: retries:task-gate` on the stage that `approve-tasks.rejected` re-enters,
+  using a counter distinct from `task-validation` (e.g. route rejected → a `revise-after-gate` stage, or
+  document `cycles.approve-tasks`). Also give each gate its options table, and fix context.yaml's header, which still says
+  `blocked context-handoff` (line 20).
+- D: `orch-state new planning` should initialise `cycles:{}`, `failures:{}`, `handoffs:{}`. The orchestrator
+  sets missing keys to 0 itself, but defaults in state are safer.

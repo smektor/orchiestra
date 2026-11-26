@@ -5,7 +5,9 @@
 # Inputs:
 #   scope           task | fixed-findings | epic
 #   type, risk      task frontmatter (epic scope: highest risk among tasks; type = epic)
-#   paths           changed files: `git diff --name-only <base-ref>` (epic: first base-ref..HEAD)
+#   paths           changed files. task / fixed-findings: in the task worktree, `git diff --name-only <base-ref>`
+#                   + `git ls-files --others --exclude-standard`. epic: `git diff --name-only <run-base>..orch/<run>`
+#                   (after a final-fix: `git -C <final worktree> diff --name-only <run-base>` + untracked)
 #   lines-changed   added+deleted lines in that diff (excluding lockfiles and generated files)
 #   modules         distinct top-level modules (first 2 path segments) in paths
 #   reviewers-override  task frontmatter `reviewers` (comma list) [none]
@@ -22,6 +24,7 @@
 # ---------------------------------------------------------------------------
 id: review
 inputs: [scope, type, risk, paths, lines-changed, modules, reviewers-override]
+defaults: { type: feature, risk: medium, paths: [], lines-changed: 0, modules: 1, reviewers-override: none }
 accumulate: true
 
 priority: [final-reviewer, review-security, review-architecture, review-tests, review-code-quality, review-performance]

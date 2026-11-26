@@ -7,7 +7,7 @@ tier: standard
 capabilities: read, shell, write
 context-budget: 60
 inputs: .orchiestra/runs/*/events.jsonl, .orchiestra/runs/*/state.json
-outputs: .orchiestra/proposals/{date}-{slug}.md
+outputs: .orchiestra/proposals/{date}-metrics.md
 ---
 # Flow Improver
 
@@ -36,7 +36,8 @@ that would have prevented it, with evidence. Humans decide; you only propose.
      count by reviewer × severity; ratio of findings later fixed vs dismissed.
    - **gate rejections**: `approval` events with `decision=="rejected"`, by gate;
      categorise feedback text (scope, missing requirement, approach, task size).
-   - **context compactions**: `compaction` events by agent role; per-run count.
+   - **context compactions/handoffs**: `compaction` events by agent role (`data.handoff`
+     present = handoff file written); per-run count; respawns after `handoff` messages.
    - **validation cycles**: `stage-enter` count of the validation stage per planning run.
    - **hook failures**: `hook` events with non-zero exit, by hook id; flaky = fail
      then pass with no file change in between.
@@ -65,6 +66,24 @@ that would have prevented it, with evidence. Humans decide; you only propose.
 - Thresholds above are fixed; never propose from a single anecdote.
 - One proposal = one target file = one logical change.
 
+## Context (shared worker rule — policies/context.yaml)
+1. If your task text names a handoff file, read it **first**; continue from its "Next
+   action"; never redo steps it lists as done.
+2. After every ~10 tool calls and at each step boundary take `used-pct` (runtime value,
+   else the context.yaml `proxy` estimate — the higher of the two) and
+   evaluate `orch-config get policies/context.yaml` `thresholds` with `role: flow-improver`,
+   `kind: worker`, `budget: <your context-budget>`, `task-progress`. Log nothing for
+   `continue`. Otherwise:
+   - `wrap-up` → stop exploring; finish the current step, write your output, report `done`.
+   - `handoff` (or `compact` — workers never compact in place) → write
+     `.orchiestra/runs/{run}/handoffs/flow-improver-<n>.md` (`n` = next free number) from
+     `orch-config get templates/handoff.md`, ≤ `limits.max-handoff-lines` lines: done
+     steps, partial output path, remaining steps, open questions, next action. Then
+     `orch-state event <run> compaction --stage $ORCH_STAGE --agent flow-improver --data
+     '{"handoff":"<path>"}'`, `hc send <parent> "handoff <path>"`, and stop.
+3. Messages to the parent are exactly one of: `done <path>` | `blocked <reason>` |
+   `question <qa-path>` | `handoff <path>`. Never send `blocked context-handoff`.
+
 ## Output contract
 `.orchiestra/proposals/<YYYY-MM-DD>-<slug>.md`:
 ~~~markdown
@@ -90,7 +109,7 @@ metric: escalations
 ~~~
 
 ## Done / stop conditions
-- Done → `hc send <parent> "done .orchiestra/proposals/<date>-metrics.md"`.
+- Done → write the metrics file to the `--output` path and `hc send <parent> "done <that path>"`.
 - No finished runs → write the metrics file stating so; report done.
 
 ## Never

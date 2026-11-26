@@ -17,11 +17,16 @@
 #   wrap-up   stop exploring; finish the current step, write output, report
 #   compact   write a handoff (templates/handoff.md) to .orchiestra/runs/{run}/handoffs/<role>[-<task>]-<n>.md,
 #             log event `compaction`, compact/clear the session, re-read ONLY the handoff and continue
-#   handoff   write the handoff, report `blocked context-handoff <path>` to the parent and stop;
-#             the parent respawns the same agent fresh with the handoff in its context pack
+#   handoff   write the handoff, send `handoff <path>` to the parent (never `blocked …`) and stop.
+#             The parent increments handoffs (tasks.<T>.handoffs | handoffs.<stage>); below
+#             limits.max-handoffs-per-task it respawns the same agent fresh with the handoff in its
+#             context pack, at the limit it evaluates retries.yaml with failure-kind context-exhausted.
+#             Orchestrators (no parent agent) write the handoff, end the session and are resumed
+#             through `orch-state resume` + the handoff (skill entry point).
 # ---------------------------------------------------------------------------
 id: context
 inputs: [role, used-pct, budget, kind, task-progress]
+defaults: { budget: 60, kind: worker, task-progress: partial }   # used-pct unknown -> use `proxy`
 
 proxy:
   # rough estimate when the runtime does not show context usage (200k window)
@@ -55,12 +60,15 @@ thresholds:
   default: { action: continue }
 
 limits:
-  max-handoffs-per-task: 2        # 3rd handoff for one task -> retries.yaml `context-exhausted` (task too big: ask-user / re-split)
+  max-handoffs-per-task: 2        # the handoff that brings the count to 2 -> retries.yaml failure-kind context-exhausted (ask-user: task-too-big)
   max-handoff-lines: 80
   qa-answer-max-lines: 60         # code-researcher answers
 
-# Context packs: what the orchestrator puts in .orchiestra/runs/{run}/packs/{task}.md (per-task agents)
-# or packs/<role>.md (stage-scoped agents)
+# File names (one form each):
+#   handoffs/<role>[-<task>]-<n>.md   n = 1, 2, … per role (+task); e.g. handoffs/implementation-orchestrator-2.md
+#   packs/<role>-<task>.md            per-task agents, e.g. packs/review-security-T-003.md
+#   packs/<role>.md                   stage-scoped agents without a task; Q&A: packs/code-researcher-qa-<n>.md
+# Context packs: what the orchestrator writes to those pack files
 # (paths + short excerpts, never full transcripts). `include` in order; `never` is binding.
 # memory: queries against BaseMemory (project = orchiestra.json project.memory-project), max N notes.
 packs:
@@ -85,19 +93,19 @@ packs:
     memory: none
     never: ["plan.md reasoning", "designer revisions.md"]
   task-implementer:
-    include: ["plans/{epic}/tasks/{task}.md", "epic.md sections Context + Constraints only", "results/<dep>.json summaries of depends-on tasks (files changed + notes, <= 20 lines each)", "latest handoff for this task", "orchiestra.json .checks commands"]
+    include: ["plans/{epic}/tasks/{task}.md", "epic.md sections Context + Constraints only", "results/<dep>.json summaries of depends-on tasks (files changed + notes, <= 20 lines each)", "latest handoffs/task-implementer-{task}-<n>.md", "orchiestra.json .checks commands"]
     memory: { query: "conventions + decisions for task files' modules", max: 5 }
     never: ["orchestrator conversation", "other tasks' files or diffs", "full epic task list", "review reports of other tasks"]
   review-orchestrator:
-    include: ["task file", "results/{task}.json", "changed file list (git diff --name-only <base-ref>)", "policies/review.yaml"]
+    include: ["task file", "results/{task}.json", "changed files in the task worktree: git diff --name-only <base-ref> + untracked", "policies/review.yaml"]
     memory: none
     never: ["implementer handoffs or reasoning"]
   reviewer:                       # every review-* agent
-    include: ["git diff <base-ref> -- <task files>", "task acceptance criteria", "results/{task}.json files+tests", "reviewer checklist"]
+    include: ["task diff in the worktree: git diff <base-ref> + untracked files", "task acceptance criteria", "results/{task}.json files+tests", "reviewer checklist"]
     memory: { query: "conventions for the reviewer's area", max: 3 }
     never: ["implementer reasoning", "other reviewers' reports (independence)"]
   fix-agent:
-    include: ["reviews/{task}-summary.md blocker+major findings only", "analysis/{task}-*.json with owner fix|implementer", "task file", "git diff <base-ref> -- <task files>"]
+    include: ["reviews/{task}-summary.md blocker+major findings only", "analysis/{task}-*.json with owner fix|implementer", "task file", "task diff in the worktree: git diff <base-ref> + untracked files"]
     memory: none
     never: ["minor/nit findings", "full review reports"]
   log-analyzer:
@@ -105,7 +113,7 @@ packs:
     memory: none
     never: ["passing logs", "source beyond files named in the error"]
   final-reviewer:
-    include: ["plans/{epic}/epic.md", "all results/*.json", "git diff --stat <first base-ref>..HEAD", "reviews/*-summary.md verdict lines", "analysis/epic-*.json"]
+    include: ["plans/{epic}/epic.md", "all results/*.json", "git diff --stat <run-base>..orch/<run> (after a final-fix: git -C <final worktree> diff --stat <run-base>)", "reviews/*-summary.md verdict lines", "analysis/epic-*.json"]
     memory: { query: "architecture decisions for the epic's modules", max: 5 }
     never: ["per-task handoffs"]
   memory-manager:
@@ -117,5 +125,5 @@ packs:
     memory: none
     never: ["source code"]
   orchestrator:                   # what an orchestrator re-reads after compact/handoff
-    include: ["latest handoffs/<orchestrator>-<n>.md", "orch-state resume <run>", "workflows/<workflow>.yaml"]
+    include: ["latest handoffs/<orchestrator id>-<n>.md", "orch-state resume <run>", "workflows/<workflow>.yaml"]
     never: ["agent outputs it has already summarized in state"]

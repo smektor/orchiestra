@@ -1,62 +1,86 @@
 # ---------------------------------------------------------------------------
 # Planning workflow — stage graph (architecture §7). Driven by planning-orchestrator.
+# This header defines the execution rules for BOTH workflows (implementation.yaml refers here).
 #
-# How to execute this file (the orchestrator does this literally):
-#   1. Start at `entry` (or at the stage `orch-state resume <run>` prints).
-#   2. For each stage: log `stage-enter`, run it, map the stage outcome to `next.<outcome>`,
-#      log `stage-exit` with the outcome, `orch-state set <run> .stage '"<next>"'`.
-#   3. `end` terminates the run (status from the `end-status` of the edge, default `done`).
+# How to execute (literally):
+#   1. Start at `entry` (or where `orch-state resume <run>` says).
+#   2. Per stage: log `stage-enter` (+ counter update, see "Counters"), run it, map the
+#      outcome to `next.<outcome>`, log `stage-exit {outcome}`, `orch-state set <run> stage '"<next>"'`.
+#   3. Target `end` terminates the run with status `end-status.<outcome>` (default `done`).
 #
 # Stage keys:
-#   id            unique stage id (used in events, state.stage and orch-spawn --stage)
-#   agent         agent id from architecture §3, spawned with `orch-spawn`
-#   gate          user  -> ask the user, outcome = their decision
-#                 script -> run `run`, outcome = ok (exit 0) | fail (non-zero)
-#   parallel      list of stage ids launched concurrently; this stage is the JOIN:
-#                 its outcome is `ok` when every child reported ok, otherwise the first
-#                 non-ok child outcome (in list order). Children have `join: <this id>`.
-#   per           `task` -> stage runs once per task (implementation only)
-#   max-cycles    how often this stage may be (re-)entered in one run; the value is a
-#                 number, `limits.<key>` (from orchiestra.json) or `retries:<limit-id>`
-#                 (look the number up in policies/retries.yaml `limits`).
-#                 Entering it once more than allowed takes `next.exhausted` instead.
-#   skip-if       expression over orchiestra.json (`approval.plan` …); when true the
-#                 stage is not run and outcome `skip-outcome` is taken (logged as approval by=config).
-#   inputs/outputs  paths ({run} {epic} {n} substituted); outputs are what the agent must write.
-#   resume        what to do when a run is resumed while state.stage == this stage:
-#                 rerun (spawn again; partial output discarded) | collect (wait for the
-#                 recorded agent-terminal; if gone -> rerun) | ask (re-ask the gate question)
+#   id            unique stage id (events, state.stage, orch-spawn --stage)
+#   agent         agent id (architecture §3), spawned with `orch-spawn`; orchestrator ids = inline work
+#   gate          user   -> ask the user; offer exactly the options of policies/retries.yaml
+#                           `ask-user.options.<workflow>.<gate id>` (always a subset of `next`)
+#                 script -> run `run` (cwd per `cwd`); outcome ok (exit 0) | conflict (exit 3) | fail
+#   parallel      [stage ids] launched together; this stage is the JOIN: outcome `ok` when all
+#                 children reported ok, else the first non-ok child outcome (list order).
+#                 Children carry `join: <this id>`.
+#   per           `task` -> one instance per task (implementation only)
+#   cwd           project (default) | worktree (= state tasks.<T>.worktree) | final (worktree of
+#                 pseudo-task `final`); passed as orch-spawn --cwd and used as cwd for hooks/scripts
+#   max-cycles    max number of RE-entries of this stage in one run (first entry is free).
+#                 Value: number | `limits.<key>` (orchiestra.json) | `retries:<key>` (retries.yaml `limits`).
+#                 A re-entry beyond the bound takes `next.exhausted` instead (counter unchanged).
+#   counter       state path incremented on EVERY entry (loop counters such as fix cycles);
+#                 the bound is enforced by a retries.yaml rule, not by the graph.
+#   resets        [state paths] set to 0 when this stage is entered
+#   skip-if       expression over orchiestra.json; true -> stage not run, outcome `skip-outcome`
+#                 (logged as `approval` with by=config)
+#   end-status    { outcome: status } for edges to `end`: done | aborted | replan | failed
+#   inputs/outputs paths ({run} {epic} {task} {n} substituted). The orchestrator passes the
+#                 concrete output path with `orch-spawn --output <path>`.
+#   resume        rerun (spawn again, discard partial output) | collect (wait for the recorded
+#                 agent-terminal; gone -> rerun) | ask (re-ask the gate question)
 #
-# Outcomes produced by agents: ok | fail | blocked (agent wrote "blocked <reason>").
-# `blocked` and missing output are never routed here: they go to policies/retries.yaml
-# (rule-set `agent-failure`), which returns retry | escalate-tier | ask-user.
-# Reuse of an existing epic ("planning session reuse"): intake sets mode=reuse; every
-# stage then also receives .orchiestra/plans/{epic}/ as input and the architect/designer
-# produce a changelog. The graph itself is identical.
+# Counters (decision 4; all live in state.json and start at 0 / absent = 0):
+#   cycles.<stage>        re-entries of a stage with max-cycles. `cycles.<stage>-limit`, when set,
+#                         overrides the configured bound (the user's `continue` sets it to count+1).
+#   failures.<stage> / tasks.<T>.failures    agent failures (blocked, crash, no report)
+#   handoffs.<stage> / tasks.<T>.handoffs    `handoff <path>` messages received
+#   Resume NEVER increments a counter: re-entering the stage recorded in state.stage after
+#   `orch-state resume` is not a re-entry.
+#
+# Child -> parent messages (decision 3) and how they are handled — never graph edges:
+#   done <path>        read the output, outcome = its status/verdict (ok | fail | pass | questions …)
+#   question <qa-path> spawn the `services` agent (code-researcher) with that question; send the
+#                      answer path back to the child: `hc send <child> "answer <a-path>"`
+#   handoff <path>     handoffs counter += 1; if it reaches context.yaml limits.max-handoffs-per-task
+#                      -> failure-kind context-exhausted, else re-spawn the same agent (same stage)
+#                      with the handoff in its context pack
+#   blocked <reason> / no report within retries.yaml limits.report-timeout-min
+#                      -> failures counter += 1 and evaluate retries.yaml `agent-failure`:
+#                         {action: retry, tier: same|escalate} -> re-spawn this stage
+#                         {action: ask-user, ask: …}           -> go to this workflow's `ask-user`
+#   Before going to `ask-user` set state `escalation: {stage, task, ask}`; target `@return`
+#   means "re-enter escalation.stage" (planning only).
+#
+# Planning session reuse: intake outcome `reuse` -> every stage also gets .orchiestra/plans/{epic}/
+# as input; architect and designer produce a changelog. The graph is identical.
 # ---------------------------------------------------------------------------
 id: planning
 entry: intake
 
 services:
-  # Agents that may be spawned at any stage to answer questions (Q&A file protocol:
-  # .orchiestra/runs/{run}/qa/<n>.q.md -> <n>.a.md). Not stages; logged as `spawn` events.
-  - agent: code-researcher
-    for-stages: [architect, design-tasks, revise-tasks, validate-tasks]
-    max-per-stage: 3
+  - agent: code-researcher        # answers `question <qa-path>` (qa/<n>.q.md -> qa/<n>.a.md)
+    for-stages: [requirements, architect, design-tasks, rework-tasks, revise-tasks, validate-tasks]
+    max-per-stage: 3              # 4th question in one stage -> answer "decide yourself, record the assumption"
 
 stages:
   - id: intake
-    agent: planning-orchestrator          # performed inline by the orchestrator, no spawn
+    agent: planning-orchestrator          # inline
     inputs: user request, external artifacts, optional existing epic id
     outputs: .orchiestra/runs/{run}/input/request.md
     resume: rerun
     next: { new: discovery, reuse: discovery, fail: end }
+    end-status: { fail: failed }
 
   - id: discovery
     parallel: [requirements, code-research]
-    max-cycles: retries:clarification      # discovery re-entered after clarify
+    max-cycles: retries:clarification     # re-entries after clarify
     resume: collect
-    next: { ok: architect, questions: clarify, fail: end, exhausted: architect }
+    next: { ok: architect, questions: clarify, exhausted: ask-user }   # ask = limit-reached
 
   - id: requirements
     join: discovery
@@ -64,7 +88,7 @@ stages:
     inputs: .orchiestra/runs/{run}/input/, existing epic (reuse), feedback/clarify-*.md
     outputs: .orchiestra/runs/{run}/results/requirements.md
     resume: collect
-    # outcome `questions` when requirements.md has >=1 item under "Blocking questions"
+    # outcome `questions` when requirements.md has >= 1 item under "Blocking questions"
     next: { ok: discovery, questions: discovery }
 
   - id: code-research
@@ -77,25 +101,27 @@ stages:
 
   - id: clarify
     gate: user
-    # Show "Blocking questions" from requirements.md; answers -> feedback/clarify-{n}.md
+    # Show "Blocking questions" (requirements.md or plan.md); answers -> feedback/clarify-{n}.md
     resume: ask
     next: { answered: discovery, abort: end }
+    end-status: { abort: aborted }
 
   - id: architect
     agent: planning-architect
     inputs: results/requirements.md, results/research.md, feedback/plan-*.md, existing epic (reuse)
-    outputs: .orchiestra/runs/{run}/results/plan.md   # sections: Summary, Options, Decision, Risks, Open questions, Changelog (reuse)
-    max-cycles: retries:plan-gate
+    outputs: .orchiestra/runs/{run}/results/plan.md   # Summary, Options, Decision, Risks, Open questions, Changelog (reuse)
+    max-cycles: retries:plan-gate         # re-entries = plan rejections (+ clarify returns)
     resume: rerun
-    next: { ok: approve-plan, questions: clarify, exhausted: approve-plan }   # questions = status needs-answers
+    next: { ok: approve-plan, questions: clarify, exhausted: ask-user }   # questions = needs-answers; ask = limit-reached
 
   - id: approve-plan
     gate: user
     skip-if: "not approval.plan"
     skip-outcome: approved
-    # Show plan.md Summary + Risks + Open questions verbatim. Choices: approve / reject with feedback / abort.
+    # Show plan.md Summary + Risks + Open questions verbatim.
     resume: ask
     next: { approved: design-tasks, rejected: architect, abort: end }
+    end-status: { abort: aborted }
 
   - id: design-tasks
     agent: task-designer
@@ -107,42 +133,60 @@ stages:
   - id: validate-tasks
     agent: task-validator
     inputs: draft/{epic}/, policies/decomposition.yaml
-    outputs: .orchiestra/runs/{run}/results/validation-{n}.json   # {verdict: PASS|FAIL, tasks: {T: [findings]}}
+    outputs: .orchiestra/runs/{run}/results/validation-{n}.json   # {verdict: PASS|FAIL, tasks: {T: [findings]}}; n = cycles.revise-tasks + cycles.rework-tasks + 1
     resume: rerun
     next: { pass: approve-tasks, fail: revise-tasks }
 
   - id: revise-tasks
-    agent: task-designer                   # revision mode: input = latest validation JSON / gate feedback
-    inputs: draft/{epic}/, results/validation-{n}.json, feedback/tasks-*.md
-    outputs: .orchiestra/runs/{run}/draft/{epic}/ (edited in place) + draft/{epic}/revisions.md
-    max-cycles: retries:task-validation    # counter: state.cycles.validation
+    agent: task-designer                  # revision from the latest validation JSON
+    inputs: draft/{epic}/, results/validation-{n}.json
+    outputs: .orchiestra/runs/{run}/draft/{epic}/ (in place) + draft/{epic}/revisions.md
+    max-cycles: retries:task-validation   # counter cycles.revise-tasks (re-entries); ask = validation-exhausted
     resume: rerun
     next: { ok: validate-tasks, exhausted: ask-user }
-
-  - id: ask-user
-    gate: user
-    # Present remaining FAIL findings; choices: accept-as-is / edit-manually / replan / abort
-    resume: ask
-    next: { accept-as-is: approve-tasks, edited: validate-tasks, replan: architect, abort: end }
 
   - id: approve-tasks
     gate: user
     skip-if: "not approval.tasks"
     skip-outcome: approved
+    max-cycles: retries:task-gate         # counter cycles.approve-tasks (re-entries = rejections); ask = task-gate-exhausted
     # Show epic objectives + task table (id, title, depends-on, risk, estimate-files) + validator verdict path.
     resume: ask
-    next: { approved: publish, rejected: revise-tasks, replan: architect, abort: end }
+    next: { approved: publish, rejected: rework-tasks, replan: architect, abort: end, exhausted: ask-user }
+    end-status: { abort: aborted }
+
+  - id: rework-tasks
+    agent: task-designer                  # revision from user feedback; does NOT use the validation budget
+    inputs: draft/{epic}/, feedback/tasks-{n}.md
+    outputs: .orchiestra/runs/{run}/draft/{epic}/ (in place) + draft/{epic}/revisions.md
+    resets: [cycles.revise-tasks]         # a fresh validation loop after each user rejection
+    resume: rerun
+    next: { ok: validate-tasks }
+
+  - id: ask-user
+    gate: user
+    # One message per retries.yaml ask-user.message; options per ask from
+    # retries.yaml ask-user.options.planning.ask-user.<ask>.
+    resume: ask
+    next:
+      retry: "@return"                    # agent failure: re-spawn escalation.stage (failures stay -> routing escalates)
+      continue: "@return"                 # limit hit: sets cycles.<escalation.stage>-limit = count + 1, re-enter
+      accept-as-is: approve-tasks         # validation FAIL findings accepted by the user
+      edited: validate-tasks              # user edited the draft tasks by hand
+      replan: architect
+      abort: end
+    end-status: { abort: aborted }
 
   - id: publish
-    agent: planning-orchestrator          # inline: copy draft/{epic}/ -> .orchiestra/plans/{epic}/, set task status: approved
+    agent: planning-orchestrator          # inline: copy draft/{epic}/ -> .orchiestra/plans/{epic}/, task status: approved
     outputs: .orchiestra/plans/{epic}/epic.md, .orchiestra/plans/{epic}/tasks/T-NNN.md, .orchiestra/plans/{epic}/changelog.md (reuse)
     resume: rerun                         # idempotent copy
-    next: { ok: memory-update, fail: end }
+    next: { ok: memory-update, fail: ask-user }
 
   - id: memory-update
     agent: memory-manager
     inputs: plans/{epic}/epic.md, results/plan.md, results/research.md, approval events
     outputs: .orchiestra/runs/{run}/results/memory.md
     resume: rerun
-    # memory failure never blocks the plan: it is logged and the run still ends `done`
+    # memory failure never blocks the plan: logged, run still ends `done` (agent-failure rules are not applied)
     next: { ok: end, fail: end }

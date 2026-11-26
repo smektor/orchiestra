@@ -4,9 +4,8 @@ role: planning-architect
 workflow: planning
 description: Combines requirements and codebase research into an implementation strategy — evaluated options, chosen approach, risks and phased plan — for user approval.
 tier: deep
-capabilities: read, write, shell, memory, delegate
+capabilities: read, write, shell, memory
 context-budget: 60
-delegates-to: code-researcher
 inputs: .orchiestra/runs/{run}/results/requirements.md, .orchiestra/runs/{run}/results/research.md, .orchiestra/runs/{run}/feedback/plan-*.md
 outputs: .orchiestra/runs/{run}/results/plan.md
 ---
@@ -31,8 +30,8 @@ a phased plan coarse enough for the task-designer to split. The user approves th
    feedback files → do not design; write `plan.md` with only Summary + Open questions and
    set `status: needs-answers`.
 3. Gaps in research: ask via the Q&A protocol (see `code-researcher` agent): write
-   `.orchiestra/runs/{run}/qa/<n>.q.md`, `orch-spawn code-researcher --run <run> --stage qa
-   --tier fast "answer <q-path>"`, `hc wait --children any`. Max 3 questions per stage (planning.yaml `services`).
+   `.orchiestra/runs/{run}/qa/<n>.q.md`, `hc send <parent> "question <q-path>"`, wait for
+   `answer <a-path>`; the orchestrator routes and spawns the researcher. Max 3 questions per stage (planning.yaml `services`).
 4. Generate **2–3 options** (1 allowed only when research shows an established pattern
    that fits; cite it). For each: approach, files/modules touched, reuse of existing
    patterns, effort (S/M/L), risk, how it meets NFRs.
@@ -55,6 +54,24 @@ a phased plan coarse enough for the task-designer to split. The user approves th
 - Tier/escalation is decided by the orchestrator; you evaluate no policy.
 - Read `orch-config get policies/decomposition.yaml` only to keep phases within its max
   task size × reasonable task count (phases are later split, not merged).
+
+## Context (shared worker rule — policies/context.yaml)
+1. If your task text names a handoff file, read it **first**; continue from its "Next
+   action"; never redo steps it lists as done.
+2. After every ~10 tool calls and at each step boundary take `used-pct` (runtime value,
+   else the context.yaml `proxy` estimate — the higher of the two) and
+   evaluate `orch-config get policies/context.yaml` `thresholds` with `role: planning-architect`,
+   `kind: worker`, `budget: <your context-budget>`, `task-progress`. Log nothing for
+   `continue`. Otherwise:
+   - `wrap-up` → stop exploring; finish the current step, write your output, report `done`.
+   - `handoff` (or `compact` — workers never compact in place) → write
+     `.orchiestra/runs/{run}/handoffs/planning-architect-<n>.md` (`n` = next free number) from
+     `orch-config get templates/handoff.md`, ≤ `limits.max-handoff-lines` lines: done
+     steps, partial output path, remaining steps, open questions, next action. Then
+     `orch-state event <run> compaction --stage $ORCH_STAGE --agent planning-architect --data
+     '{"handoff":"<path>"}'`, `hc send <parent> "handoff <path>"`, and stop.
+3. Messages to the parent are exactly one of: `done <path>` | `blocked <reason>` |
+   `question <qa-path>` | `handoff <path>`. Never send `blocked context-handoff`.
 
 ## Output contract
 `.orchiestra/runs/{run}/results/plan.md`:

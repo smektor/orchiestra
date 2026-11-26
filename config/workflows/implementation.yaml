@@ -1,26 +1,36 @@
 # ---------------------------------------------------------------------------
 # Implementation workflow — stage graph (architecture §7). Driven by implementation-orchestrator.
 #
-# Execution rules: identical to workflows/planning.yaml (read its header for the stage
-# keys: agent, gate, parallel, join, per, max-cycles, skip-if, resume, next, exhausted).
-# Additional keys used here:
-#   per: task      the stage runs once per task; each instance has its own outcome and
-#                  follows `next` independently. Task instances of the same stage may run
-#                  concurrently only as allowed by policies/decomposition.yaml `parallelism`.
-#   hooks: <event> workflow hook event (architecture §9) run by the orchestrator; hook ids
-#                  come from orchiestra.json `.hooks.<event>`, commands from `.checks.<id>`.
-#   scope          passed to the agent: task | fixed-findings | epic
+# Execution rules, stage keys, counters, child messages (done/question/handoff/blocked),
+# `end-status` and resume semantics: see the header of workflows/planning.yaml — they apply
+# here unchanged. Additional keys:
+#   hooks: <event>  workflow hook event (architecture §9) run by the orchestrator. Hook ids come from
+#                   orchiestra.json `.hooks.<event>`; what runs is hooks/hooks.json `run` (authoritative).
+#   scope           passed to review-orchestrator: task | fixed-findings | epic
+#
+# Isolation (owner decision 1): one git worktree per task.
+#   - `orch-state new` created branch `orch/<run>` at `run-base`. Nothing is ever committed by agents.
+#   - dispatch: `orch-worktree create <run> <T>` -> .orchiestra/worktrees/<run>/<T> on branch
+#     orch/<run>/<T> from the current orch/<run> tip; records tasks.<T>.base-ref and .worktree.
+#   - implement, review, checks, diagnose, fix, re-review run with cwd = that worktree.
+#     Task diff = `git -C <worktree> diff <base-ref>` + untracked (`git ls-files --others --exclude-standard`).
+#   - merge: `orch-worktree merge <run> <T>` commits `<T>: <title>` and merges into orch/<run>; exit 3 = conflict.
+#   - Epic level uses worktree `final` (`orch-worktree create <run> final`, created once, from the orch/<run> tip
+#     after the last task merge). Epic diff = `git diff <run-base>..orch/<run>`; after a final-fix, run
+#     `git -C <final worktree> diff <run-base>` (same thing plus the uncommitted fixes).
+#   - After approve-final the `final` worktree is merged; the USER merges orch/<run> into their branch.
 #
 # Task status (state.json tasks.<T>.status):
-#   pending -> running -> review -> checks -> fixing -> done
-#   escalated (waiting for user) | skipped (user decision) | failed (aborted)
-# Counters (state.json tasks.<T>): cycles (fix cycles used), failures (agent failures,
-#   = routing `prior-failures`), tier (last tier used). Run-level: state.cycles.final.
+#   pending -> running -> review -> checks -> fixing -> merging -> done
+#   escalated (waiting for user) | skipped (user decision; dependants skipped too) | failed (aborted)
+# Per-task counters (start at 0): failures, cycles (fix cycles: +1 on every `fix` entry), handoffs;
+#   fix-limit (initialised from limits.fix-cycles-per-task; `extra-fix` adds 1).
+# Run counters: cycles.final-fix (+1 on every final-fix entry), cycles.final-limit
+#   (initialised from limits.final-review-cycles; `extra-fix` at final-ask-user adds 1).
 #
-# Resume: `orch-state resume <run>` prints state.stage + tasks not done. For per-task
-# stages each task resumes at the stage implied by its status (running->implement,
-# review->review, checks->checks, fixing->fix, escalated->ask-user). A task whose
-# `agent-terminal` is still alive is collected, never re-spawned.
+# Resume: each task resumes at the stage implied by its status (running->implement, review->review,
+# checks->checks, fixing->fix, merging->merge, escalated->ask-user). A task whose agent-terminal is
+# still alive is collected, never re-spawned. Resume never increments counters.
 # ---------------------------------------------------------------------------
 id: implementation
 entry: start
@@ -29,37 +39,42 @@ stages:
   - id: start
     agent: implementation-orchestrator     # inline: resume-first, load epic, verify approval, build task table
     inputs: .orchiestra/plans/{epic}/epic.md, .orchiestra/plans/{epic}/tasks/*.md
-    # fail = epic not approved, dependency cycle, unknown depends-on, or overlapping files with no dependency edge
+    # fail = epic not approved, dependency cycle, unknown depends-on, overlapping `files` with no dependency
+    # edge, or orch/<run> / run-base missing in state
     resume: rerun
-    next: { ok: dispatch, resumed: dispatch, fail: ask-user }
+    next: { ok: dispatch, resumed: dispatch, fail: ask-user }   # ask = start-failed
 
   - id: dispatch
-    agent: implementation-orchestrator     # inline: ready set + batch per policies/decomposition.yaml parallelism
+    agent: implementation-orchestrator     # inline: ready set + batch per policies/decomposition.yaml `parallelism`;
+                                           # `orch-worktree create <run> <T>` for each task in the batch
     resume: rerun
-    # ok = a batch was launched; wait = tasks running, none ready; none-left = all done/skipped;
-    # stuck = nothing running, nothing ready, some escalated/pending-on-escalated
-    next: { ok: implement, wait: dispatch, none-left: final-checks, stuck: ask-user }
+    # ok = batch launched; wait = tasks in flight, none ready; none-left = all done/skipped;
+    # stuck = nothing in flight, nothing ready, some escalated (ask = run-paused);
+    # fail = worktree create failed (ask = worktree)
+    next: { ok: implement, wait: dispatch, none-left: final-checks, stuck: ask-user, fail: ask-user }
 
   - id: implement
     per: task
+    cwd: worktree                          # missing worktree (resume/retry) -> create it before spawning
     agent: task-implementer
-    hooks: pre-task                        # run before spawn; blocking failure -> outcome blocked
-    inputs: .orchiestra/runs/{run}/packs/{task}.md   # context pack, policies/context.yaml
+    hooks: pre-task                        # before spawn; a blocking failure -> outcome fail
+    inputs: .orchiestra/runs/{run}/packs/task-implementer-{task}.md   # context pack, policies/context.yaml
     outputs: .orchiestra/runs/{run}/results/{task}.json
     resume: collect
-    # fail/blocked -> validate decides (policies/retries.yaml: retry with escalated tier or ask-user)
-    next: { ok: review, fail: validate, blocked: validate }
+    next: { ok: review, fail: validate }   # blocked/no report/handoff: planning.yaml header rules
 
   - id: review
     per: task
-    agent: review-orchestrator             # selects reviewers via policies/review.yaml, spawns them in parallel, aggregates
+    cwd: worktree
+    agent: review-orchestrator             # reviewers via policies/review.yaml, spawned in parallel, aggregated
     scope: task
     outputs: .orchiestra/runs/{run}/reviews/{task}-summary.md, .orchiestra/runs/{run}/reviews/{task}-<reviewer>.md
     resume: collect
-    next: { pass: checks, fail: checks }   # review verdict is consumed by `validate`; checks always run
+    next: { pass: checks, fail: checks }   # verdict consumed by `validate`; checks always run
 
   - id: checks
     per: task
+    cwd: worktree
     gate: script
     hooks: post-task
     outputs: .orchiestra/runs/{run}/logs/{task}-<hook-id>.log
@@ -68,6 +83,7 @@ stages:
 
   - id: diagnose
     per: task
+    cwd: worktree
     agent: log-analyzer                    # one spawn for all failing logs of this task
     inputs: .orchiestra/runs/{run}/logs/{task}-*.log, results/{task}.json
     outputs: .orchiestra/runs/{run}/analysis/{task}-<hook-id>.json   # {check, location, probable-cause, owner}
@@ -76,62 +92,75 @@ stages:
 
   - id: validate
     per: task
-    agent: implementation-orchestrator     # inline: result ok AND blocking hooks exit 0 AND review verdict pass
-    # Non-pass outcomes are chosen by policies/retries.yaml (rule-set `task-validation`).
+    agent: implementation-orchestrator     # inline; outcome = policies/retries.yaml rule-set `task-validation`
     resume: rerun
     next:
-      pass: task-done
+      pass: merge
       fix: fix
       rerun-checks: checks                 # flaky: once, no cycle consumed
-      retry: implement                     # implementer failure: re-spawn (tier per routing.yaml)
-      accept-with-notes: task-done         # only minor/nit left after cycles exhausted
+      retry: implement                     # implementer failure: fresh worktree (remove + create), tier per routing.yaml
+      accept-with-notes: merge             # only minor/nit left after cycles exhausted
       ask-user: ask-user
 
   - id: fix
     per: task
+    cwd: worktree
     agent: fix-agent
-    max-cycles: limits.fix-cycles-per-task # counter tasks.<T>.cycles
+    counter: tasks.<T>.cycles              # bound: retries.yaml `fix-cycle` (cycles < fix-limit)
     inputs: reviews/{task}-summary.md (blocker+major only), analysis/{task}-*.json (owner fix|implementer), task file
-    outputs: .orchiestra/runs/{run}/results/{task}-fix-{n}.json   # per-finding status: fixed | not-fixed | disputed
+    outputs: .orchiestra/runs/{run}/results/{task}-fix-{n}.json   # n = tasks.<T>.cycles; per-finding: fixed | not-fixed | disputed
     resume: rerun
-    next: { ok: re-review, fail: validate, exhausted: validate }
+    next: { ok: re-review, fail: validate }
 
   - id: re-review
     per: task
+    cwd: worktree
     agent: review-orchestrator
-    scope: fixed-findings                  # only reviewers that reported blocker/major, only their findings + the fix diff
-    outputs: .orchiestra/runs/{run}/reviews/{task}-summary.md (new revision section)
+    scope: fixed-findings                  # only reviewers with blocker/major; reports suffixed -r<n>
+    outputs: .orchiestra/runs/{run}/reviews/{task}-summary.md (new revision section), reviews/{task}-<reviewer>-r{n}.md
     resume: collect
     next: { pass: checks, fail: checks }   # re-validation = checks again, then validate
 
+  - id: merge
+    per: task
+    gate: script
+    run: orch-worktree merge {run} {task}  # commits in the task worktree, merges into orch/<run>
+    resume: rerun                          # the script is idempotent (already merged -> exit 0)
+    next: { ok: task-done, conflict: ask-user, fail: ask-user }   # escalation.ask = merge-conflict | merge-failed
+
   - id: task-done
     per: task
-    agent: implementation-orchestrator     # inline: status=done, run post-review hooks (non-blocking), log
+    agent: implementation-orchestrator     # inline: `orch-worktree remove <run> <T>`, status=done, post-review hooks (non-blocking)
     hooks: post-review
     resume: rerun
     next: { ok: dispatch }
 
   - id: ask-user
     gate: user
-    # One message: task id, failed hook ids / finding ids, cycles used, probable-cause, options.
+    # One message (retries.yaml ask-user.message); options = retries.yaml
+    # ask-user.options.implementation.ask-user.<escalation.ask>.
     resume: ask
     next:
-      retry: implement                     # user chose retry (routing escalates on prior-failures)
-      extra-fix: fix                       # grants exactly one more fix cycle for this task
-      edited: checks                       # user fixed it manually -> re-validate
-      skip: dispatch                       # task skipped; dependants become `skipped` too
-      replan: end                          # end-status: replan -> run orch-plan with this epic (reuse)
-      abort: end                           # end-status: aborted
+      retry: implement                     # re-implement in a fresh worktree; failures stay -> routing escalates
+      extra-fix: fix                       # tasks.<T>.fix-limit += 1
+      edited: checks                       # user fixed it in the task worktree -> re-validate
+      retry-merge: merge                   # user resolved the conflict in the task worktree / rebased
+      skip: dispatch                       # task + dependants `skipped`; worktree removed
+      replan: end                          # run orch-plan with this epic (reuse)
+      abort: end
+    end-status: { replan: replan, abort: aborted }
 
   # ---------------- epic completion ----------------
   - id: final-checks
     gate: script
+    cwd: final                             # `orch-worktree create <run> final` if it does not exist yet
     hooks: post-epic
     outputs: .orchiestra/runs/{run}/logs/epic-<hook-id>.log
     resume: rerun
     next: { ok: final-review, fail: final-diagnose }
 
   - id: final-diagnose
+    cwd: final
     agent: log-analyzer
     inputs: .orchiestra/runs/{run}/logs/epic-*.log
     outputs: .orchiestra/runs/{run}/analysis/epic-<hook-id>.json
@@ -139,36 +168,51 @@ stages:
     next: { ok: final-review }
 
   - id: final-review
-    agent: review-orchestrator             # spawns final-reviewer + orchiestra.json review.final-reviewers (policies/review.yaml `final`)
+    cwd: final
+    agent: review-orchestrator             # spawns final-reviewer + review.final-reviewers (policies/review.yaml)
     scope: epic
     outputs: .orchiestra/runs/{run}/reviews/final-summary.md
     resume: collect
     next: { pass: final-validate, fail: final-validate }
 
   - id: final-validate
-    agent: implementation-orchestrator     # inline: post-epic hooks ok AND final verdict pass; else retries.yaml `final-validation`
+    agent: implementation-orchestrator     # inline; outcome = retries.yaml rule-set `final-validation`
     resume: rerun
     next: { pass: approve-final, fix: final-fix, accept-with-notes: approve-final, ask-user: final-ask-user }
 
   - id: final-fix
+    cwd: final
     agent: fix-agent                       # one spawn per affected task (findings mapped to tasks by file), sequential
-    max-cycles: limits.final-review-cycles # counter state.cycles.final
-    outputs: .orchiestra/runs/{run}/results/epic-fix-{n}.json
+    counter: cycles.final-fix              # bound: retries.yaml `final-fix` (cycles.final-fix < cycles.final-limit)
+    outputs: .orchiestra/runs/{run}/results/epic-fix-{n}-{task}.json   # n = cycles.final-fix
     resume: rerun
-    next: { ok: final-checks, fail: final-ask-user, exhausted: final-ask-user }
+    next: { ok: final-checks, fail: final-ask-user }
 
   - id: final-ask-user
     gate: user
+    # options = retries.yaml ask-user.options.implementation.final-ask-user.<escalation.ask>
     resume: ask
-    next: { extra-fix: final-fix, accept: approve-final, replan: end, abort: end }
+    next:
+      extra-fix: final-fix                 # cycles.final-limit += 1
+      edited: final-checks                 # user fixed it in the `final` worktree
+      accept: approve-final                # accept open findings; they are listed at approve-final
+      replan: end
+      abort: end
+    end-status: { replan: replan, abort: aborted }
 
   - id: approve-final
     gate: user
     skip-if: "not approval.final"
     skip-outcome: approved
-    # Show reviews/final-summary.md verdict + open minor findings + task table.
+    # Show reviews/final-summary.md verdict + open minor findings + task table + the branch to merge: orch/<run>.
     resume: ask
-    next: { approved: memory-update, rejected: final-ask-user }
+    next: { approved: integrate, rejected: final-ask-user }
+
+  - id: integrate
+    gate: script
+    run: orch-worktree merge {run} final   # commits final fixes (if any) into orch/<run>; then `orch-worktree remove {run} final`
+    resume: rerun
+    next: { ok: memory-update, conflict: final-ask-user, fail: final-ask-user }
 
   - id: memory-update
     agent: memory-manager
@@ -180,6 +224,6 @@ stages:
   - id: retrospective
     agent: flow-improver                   # writes proposals only; never applies them
     inputs: .orchiestra/runs/{run}/events.jsonl, state.json
-    outputs: .orchiestra/proposals/<date>-<slug>.md
+    outputs: .orchiestra/proposals/{date}-{slug}.md
     resume: rerun
-    next: { ok: end, fail: end }
+    next: { ok: end, fail: end }           # run status done; final message tells the user to merge orch/<run>

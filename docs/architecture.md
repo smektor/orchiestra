@@ -118,12 +118,16 @@ logged in state (`orch-state event subagent ...`).
 
 ```bash
 orch-spawn <agent-id> --run <run-id> --stage <stage> [--epic E] [--task T] \
-           [--tier fast|standard|deep] [--runtime claude-code] [--name N] [--dry-run] "<task text>"
+           [--tier fast|standard|deep] [--runtime claude-code] [--output PATH] [--cwd DIR] \
+           [--attempt N] [--name N] [--no-outlive] [--dry-run] "<task text>"
 ```
+`--output` is required when the agent's frontmatter `outputs` has placeholders other than
+`{run,task,epic}` or several paths; relative paths resolve against the **main** project root;
+`*` means one file per item. `--cwd` defaults to the task worktree (`tasks.<T>.worktree`).
 It resolves tier (explicit > policy decision > agent default) → model via the runtime map,
 builds the command, and runs:
 ```bash
-hc run --bg --name orch-<run>-<agent>[-<task>] --cwd <project> \
+hc run --bg --outlive-parent --name orch-<HHMM-slug>-<agent>[-<task>][-<n>] --cwd <worktree|project> \
   --label orch=1 --label orch.project=<name> --label orch.workflow=<planning|implementation> \
   --label orch.run=<run-id> --label orch.stage=<stage> --label orch.role=<agent-id> \
   --label orch.epic=<E> --label orch.task=<T> --label orch.model=<model> \
@@ -136,8 +140,12 @@ messages exist: `"question <qa-path>"` (route to code-researcher, see its Q&A pr
 `"handoff <path>"` (context exhausted: parent re-spawns the same agent with that handoff as pack).
 Spawned sessions also receive `ORCH_RUN, ORCH_STAGE, ORCH_ROLE, ORCH_WORKFLOW, ORCH_MODEL,
 ORCH_TIER, ORCH_EPIC, ORCH_TASK, ORCH_PROJECT_NAME` (env prefix) so runtime hooks can see them. Parents collect with
-`hc wait --children any|all`. Label keys are fixed; empty values are omitted.
-Names: lowercase `a-z0-9-_`, max 32 chars (truncate run-id first).
+`hc wait --children any|all`, then reap finished children with `orch-reap <run> [--task T] [--role R]`.
+Parent→child: `"answer <a-path>"` (Q&A reply). Children also get `ORCH_PROJECT=<main tree>` and
+`PATH=<repo>/scripts:$PATH`. The agent's terminal address is recorded in `tasks.<T>.agent-terminal`
+and in the `spawn` event. Label keys are fixed; empty values are omitted.
+Names: lowercase `a-z0-9-_`, max 32 chars; the run id is shortened to `HHMM-slug`; a name that is
+already live gets `-2`, `-3`… (or `--attempt N`).
 
 ---
 
@@ -146,7 +154,9 @@ Names: lowercase `a-z0-9-_`, max 32 chars (truncate run-id first).
 ```json
 {
   "id": "claude-code",
-  "command": "claude --model {model} --append-system-prompt-file {prompt_file}",
+  "command": "claude --agent orch-{id} --model {model} --permission-mode {permission_mode}",
+  "permission-mode": "auto",
+  "prompt-mode": "agent",
   "agent-dir": { "system": "~/.claude/agents", "project": ".claude/agents" },
   "render-agents": true,
   "models": { "fast": "haiku", "standard": "sonnet", "deep": "opus" },
@@ -156,8 +166,12 @@ Names: lowercase `a-z0-9-_`, max 32 chars (truncate run-id first).
   }
 }
 ```
-`gemini.json` and `pi.json` follow the same shape (`render-agents: false`; their
-prompt is passed via `{prompt_file}` / first message). Adding a runtime = adding one file.
+Placeholders: `{id} {model} {permission_mode} {prompt_file} {tier}`. `prompt-mode`:
+`agent` (runtime loads the rendered agent), `file` (prompt passed via `{prompt_file}`),
+`first-message` (prompt prepended to the task). `permission-mode` can be overridden per agent
+(frontmatter `permission-mode:`, patchable) and per project (runtimes json layer).
+`gemini.json` (experimental, unverified) and `pi.json` follow the same shape with
+`render-agents: false`. Adding a runtime = adding one file.
 
 ---
 
@@ -251,7 +265,8 @@ packs), `retries.yaml` (cycle limits, escalation, when to stop and ask the user)
 Two kinds: **workflow hooks** (events: `pre-task, post-task, post-review, post-epic,
 pre-spawn, post-spawn`) executed by the orchestrator via `orch-state`/scripts, and
 **runtime hooks** (with `runtime-hook`) merged into the runtime's settings by
-`apply-system.sh` inside a managed block (`"_orchiestra": true` marker). Project commands
+`apply-system.sh` as managed hook groups, identified by their command prefix
+`~/.config/orchiestra/hooks/` (no marker key). Session end maps to Claude `SessionEnd`. Project commands
 come from `.orchiestra/orchiestra.json` → `"checks": {"lint": "pnpm lint", ...}`.
 
 ---
@@ -261,10 +276,18 @@ come from `.orchiestra/orchiestra.json` → `"checks": {"lint": "pnpm lint", ...
 - `state.json` — current snapshot: `{run, workflow, stage, epic, status, tasks: {T-001: {status, cycles, tier, agent-terminal, result}}, approvals, updated}`.
 - `events.jsonl` — append-only: `{ts, run, type, stage, task, agent, terminal, data}`;
   types: `stage-enter, stage-exit, spawn, report, decision, hook, approval, error, subagent, compaction`.
-- state.json also carries `tasks.<T>.failures`, `tasks.<T>.base-ref` (HEAD at dispatch; reviewers diff against it),
-  `failures.<stage>` (non-task stages) and `cycles: {validation, final}`.
+- state.json also carries `run-base`, `branch`, `escalation`, per task
+  `{cycles, failures, handoffs, fix-limit, base-ref, worktree, agent-terminal}`, and maps
+  `cycles.<stage>` (incl. `final-fix`, `final-limit`), `failures.<stage>`, `handoffs.<stage>`.
+  All counters start at 0 and move only via `orch-state incr` on a real re-entry (never on
+  resume). `max-cycles` = maximum number of re-entries. See `templates/state.example.json`.
+- **Task isolation:** `orch-state new implementation` creates the integration branch `orch/<run>`.
+  `orch-worktree create <run> <T>` → `.orchiestra/worktrees/<run>/<T>` on `orch-task/<run>/<T>`;
+  `merge` (the script commits `<T>: <title>`, `--no-ff` into `orch/<run>`, idempotent, exit 3 on
+  conflict → ask-user); `remove`. Agents never commit. Epic diff = `git diff <run-base>..orch/<run>`.
+  The user merges `orch/<run>` after final approval.
 - Run subdirs: `input/` (request), `draft/` (planning drafts until publish), `results/`, `reviews/`,
-  `packs/` (context packs: `{task}.md` or `<role>.md`), `handoffs/`, `qa/` (`<n>.q.md`/`<n>.a.md`),
+  `packs/` (`<role>-<task>.md` or `<role>.md`; Q&A `code-researcher-qa-<n>.md`), `handoffs/` (`<role>[-<task>]-<n>.md`), `qa/` (`<n>.q.md`/`<n>.a.md`),
   `feedback/` (gate feedback), `logs/` (hook output), `analysis/` (log-analyzer), `prompts/` (effective agent prompts).
 Source of truth for resume: `orch-state resume <run>` prints the next stage + pending tasks.
 Run id: `<workflow-initial>-<YYYYMMDD>-<HHMM>-<slug>`, e.g. `i-20261126-1810-auth`.

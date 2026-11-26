@@ -1,17 +1,39 @@
 {
   "id": "gemini",
-  "command": "gemini --model {model} --yolo --prompt-interactive-file {prompt_file}",
-  "agent-dir": { "system": null, "project": null },
+  "command": "gemini --model {model} --yolo --prompt-interactive",
+  "agent-dir": {
+    "system": null,
+    "project": null
+  },
   "render-agents": false,
   "prompt-mode": "first-message",
-  "models": { "fast": "gemini-2.5-flash", "standard": "gemini-2.5-pro", "deep": "gemini-2.5-pro" },
-  "capabilities": {
-    "read": ["read_file", "glob", "search_file_content"],
-    "write": ["write_file", "replace"],
-    "shell": ["run_shell_command"],
-    "web": ["google_web_search", "web_fetch"],
-    "memory": [],
-    "delegate": ["run_shell_command"]
+  "models": {
+    "fast": "gemini-2.5-flash",
+    "standard": "gemini-2.5-pro",
+    "deep": "gemini-2.5-pro"
   },
-  "_note": "gemini CLI was not installed when this file was written; flags unverified. If --prompt-interactive-file is unsupported, use prompt-mode first-message: orch-spawn then inlines the prompt into the first message."
+  "capabilities": {
+    "read": [
+      "read_file",
+      "glob",
+      "search_file_content"
+    ],
+    "write": [
+      "write_file",
+      "replace"
+    ],
+    "shell": [
+      "run_shell_command"
+    ],
+    "web": [
+      "google_web_search",
+      "web_fetch"
+    ],
+    "memory": [],
+    "delegate": [
+      "run_shell_command"
+    ]
+  },
+  "_note": "gemini CLI was not installed when this file was written; flags unverified (--yolo, --prompt-interactive take the first message as the next argv). EXPERIMENTAL. prompt-mode first-message: orch-spawn prepends the agent prompt to the task message.",
+  "permission-mode": "yolo"
 }

@@ -5,6 +5,9 @@ set -uo pipefail
 [[ "${1:-}" == --project ]] && export ORCH_PROJECT="$2"
 [[ "${1:-}" == -h || "${1:-}" == --help ]] && { sed -n '2p' "$0" | sed 's/^# //'; exit 0; }
 C="$ORCH_REPO/config"; fails=0; warns=0
+PRJ="$(find_project)"; PL="/nonexistent"; [[ -z "$PRJ" ]] || PL="$PRJ/.orchiestra"
+EFF_CFG="$(ORCH_HOME="$C" "$ORCH_REPO/scripts/orch-config" get orchiestra.json 2>/dev/null || cat "$C/orchiestra.json")"
+[[ "$PL" == /nonexistent ]] || { echo "project layer: $PL"; for f in "$PL"/*.json "$PL"/runtimes/*.json; do [[ -f "$f" ]] && { jq -e . "$f" >/dev/null 2>&1 && ok "json project:${f#$PL/}" || bad "invalid json project:${f#$PL/}"; }; done; }
 ok() { echo "ok    $*"; }; bad() { echo "FAIL  $*"; fails=$((fails+1)); }; wn() { echo "warn  $*"; warns=$((warns+1)); }
 for t in jq hc; do command -v $t >/dev/null && ok "tool $t" || bad "missing tool $t"; done
 command -v mcptoon >/dev/null && ok "tool mcptoon" || wn "mcptoon not found (skills can't be registered)"
@@ -17,8 +20,10 @@ for f in "$C"/runtimes/*.json; do
 roles="planning-orchestrator requirements-analyst code-researcher planning-architect task-designer task-validator implementation-orchestrator task-implementer review-orchestrator fix-agent log-analyzer final-reviewer memory-manager flow-improver reviewer"
 caps="read write shell web memory delegate"
 declare -A ids
-for sub in agents reviewers; do for f in "$C/$sub"/*.md; do
-  [[ -e "$f" ]] || continue; [[ "$f" == *.patch.md ]] && continue; b="$(basename "$f" .md)"; n="$sub/$b"; e=0
+for sub in agents reviewers; do for f in "$C/$sub"/*.md "$PL/$sub"/*.md; do
+  [[ -e "$f" ]] || continue; b="$(basename "$f" .md)"
+  if [[ "$f" == *.patch.md ]]; then [[ "$(head -1 "$f")" == "---" ]] || bad "${f#$ORCH_REPO/}: patch has no frontmatter"; [[ -f "$C/$sub/${b%.patch}.md" || -f "$PL/$sub/${b%.patch}.md" ]] || bad "${f#$ORCH_REPO/}: patch without base agent"; continue; fi
+  n="$sub/$b"; [[ "$f" == "$PL"/* ]] && n="project:$n"; e=0
   [[ "$(head -1 "$f")" == "---" ]] || { bad "$n: no frontmatter"; continue; }
   for k in id role workflow description tier capabilities context-budget; do [[ -n "$(fm_get "$f" $k)" ]] || { bad "$n: missing '$k'"; e=1; }; done
   [[ "$(fm_get "$f" id)" == "$b" ]] || { bad "$n: id != filename"; e=1; }
@@ -37,7 +42,43 @@ for f in "$C"/workflows/*.yaml; do [[ -e "$f" ]] || continue
   while read -r a; do [[ -n "${ids[$a]:-}" ]] || bad "workflow ${f#$C/}: unknown agent '$a'"; done < <(grep -E '^\s*(-\s*)?agent:' "$f" | sed -E 's/.*agent:\s*//;s/\s*#.*//;s/["'"'"']//g')
   ok "workflow ${f#$C/} refs checked"; done
 # reviewers referenced by config
-for r in $(jq -r '.review|.["task-reviewers"][]?,.["final-reviewers"][]?' "$C/orchiestra.json" 2>/dev/null); do [[ -n "${ids[$r]:-}" ]] || bad "orchiestra.json: unknown reviewer '$r'"; done
+for r in $(jq -r '.review|.["task-reviewers"][]?,.["final-reviewers"][]?' <<<"$EFF_CFG" 2>/dev/null); do [[ -n "${ids[$r]:-}" ]] || bad "orchiestra.json: unknown reviewer '$r'"; done
+# workflow next-targets
+for f in "$C"/workflows/*.yaml "$PL"/workflows/*.yaml; do [[ -e "$f" ]] || continue
+  stages="$(awk '/^ *- id:/{print $3}' "$f" | sed 's/["'"'"']//g')"
+  awk '
+    /^ *next:/ { if ($0 ~ /\{/) { l=$0; sub(/.*\{/,"",l); sub(/\}.*/,"",l); n=split(l,a,","); for(i=1;i<=n;i++){split(a[i],kv,":"); gsub(/[ \t]/,"",kv[2]); if(kv[2]!="")print kv[2]} ; blk=0 }
+                 else { blk=1; match($0,/^ */); ind=RLENGTH }; next }
+    blk { match($0,/^ */); if (RLENGTH<=ind || $0 ~ /^ *$/) { blk=0 } else { l=$0; sub(/#.*/,"",l); split(l,kv,":"); gsub(/[ \t"]/,"",kv[2]); if(kv[2]!="")print kv[2] } }
+  ' "$f" | sed 's/#.*//' | sort -u | while read -r t; do
+    [[ "$t" == end || "$t" == @* ]] || grep -qxF "$t" <<<"$stages" || bad "workflow ${f#$ORCH_REPO/}: next target '$t' is not a stage id"; done
+  entry="$(awk '/^entry:/{print $2}' "$f")"; grep -qxF "$entry" <<<"$stages" || bad "workflow ${f#$ORCH_REPO/}: entry '$entry' is not a stage"
+done
+# policy limit references
+for f in "$C"/policies/*.yaml "$PL"/policies/*.yaml; do [[ -e "$f" ]] || continue
+  while read -r ref; do
+    k="${ref##*limits.}"
+    if [[ "$ref" == config.limits.* || "$ref" == limits.* && -z "$(awk '/^limits:/{print}' "$f")" ]]; then
+      jq -e --arg k "$k" '.limits|has($k)' <<<"$EFF_CFG" >/dev/null 2>&1 || bad "policy ${f#$ORCH_REPO/}: unknown limit '$ref' (not in orchiestra.json .limits)"
+    else awk -v k="$k" '/^limits:/{b=1;next} b&&/^[^ #]/{b=0} b&&$1==k":"{f=1} END{exit !f}' "$f" || bad "policy ${f#$ORCH_REPO/}: '$ref' not defined in its own limits: block"; fi
+  done < <(grep -v '^ *#' "$f" | grep -oE '(config\.)?limits\.[a-z][a-z-]*' | sort -u)
+done
+# ask-user options (retries.yaml) must be a subset of the gate's `next`
+R="$C/policies/retries.yaml"; [[ -f "$PL/policies/retries.yaml" ]] && R="$PL/policies/retries.yaml"
+if [[ -f "$R" ]]; then
+  opts="$(awk '/^ *options:/{o=1;next} o&&/^[^ ]/{o=0} o{ match($0,/^ */); i=RLENGTH; l=$0; sub(/#.*/,"",l);
+      if(i==4&&l ~ /:/){wf=l; gsub(/[ :]/,"",wf)} else if(i==6&&l ~ /:/){g=l; gsub(/[ :]/,"",g)}
+      else if(i==8&&l ~ /\[/){x=l; sub(/.*\[/,"",x); sub(/\].*/,"",x); n=split(x,a,","); for(k=1;k<=n;k++){gsub(/[ ]/,"",a[k]); print wf, g, a[k]}} }' "$R" | sort -u)"
+  for wff in "$C"/workflows/*.yaml; do wf="$(basename "$wff" .yaml)"
+    gates="$(awk '/^ *- id:/{id=$3} /gate: *user/{print id}' "$wff")"
+    for g in $gates; do
+      keys="$(awk -v g="$g" '/^ *- id:/{cur=$3} cur==g && /^ *next:/{ if($0 ~ /\{/){l=$0; sub(/.*\{/,"",l); sub(/\}.*/,"",l); n=split(l,a,","); for(i=1;i<=n;i++){split(a[i],kv,":"); gsub(/ /,"",kv[1]); print kv[1]} blk=0} else {blk=1; match($0,/^ */); ind=RLENGTH}; next}
+        cur==g && blk { match($0,/^ */); if(RLENGTH<=ind){blk=0} else {l=$0; sub(/#.*/,"",l); split(l,kv,":"); gsub(/ /,"",kv[1]); if(kv[1]!="")print kv[1]} }' "$wff")"
+      grep -q "^$wf $g " <<<"$opts" || { wn "workflow $wf gate '$g': no ask-user options table entry"; continue; }
+      while read -r o; do grep -qxF "$o" <<<"$keys" || bad "retries.yaml options.$wf.$g: option '$o' is not a key of next ($(paste -sd, <<<"$keys"))"; done < <(awk -v w="$wf" -v g="$g" '$1==w&&$2==g{print $3}' <<<"$opts")
+    done
+  done
+fi
 # hooks
 if [[ -f "$C/hooks/hooks.json" ]]; then
   while read -r s; do [[ -x "$C/${s%% *}" ]] || bad "hook script missing/not executable: ${s%% *}"; done < <(jq -r '.hooks[].run' "$C/hooks/hooks.json"); fi
@@ -47,5 +88,6 @@ for s in orch-plan orch-implement; do [[ -f "$C/skills/$s/SKILL.md" ]] && ok "sk
 if [[ -L "$HOME/.config/orchiestra" ]]; then
   ORCH_HOME="$C" "$ORCH_REPO/scripts/render-agents.sh" --check 2>&1 | sed 's/^/      /'; [[ ${PIPESTATUS[0]} -eq 0 ]] && ok "rendered agents in sync" || wn "rendered agents out of sync: run apply-system.sh"
 else wn "system layer not applied (~/.config/orchiestra is not a symlink)"; fi
+for x in orch-config orch-state orch-spawn orch-worktree orch-reap; do command -v $x >/dev/null && ok "on PATH: $x" || wn "$x not on PATH (apply-system.sh links it into ~/.local/bin)"; done
 hc ls >/dev/null 2>&1 && ok "hc reachable" || wn "hc not reachable (herdr core not running?)"
 echo "-- $fails failure(s), $warns warning(s)"; exit $(( fails > 0 ))
