@@ -1,15 +1,56 @@
 {
   "version": 1,
-  "project": { "name": null, "memory-project": null },
-  "runtime": { "default": "claude-code", "per-agent": {} },
-  "limits": { "max-parallel": 3, "fix-cycles-per-task": 1, "final-review-cycles": 1 },
-  "approval": { "plan": true, "tasks": true, "final": true },
-  "review": { "task-reviewers": ["review-code-quality", "review-tests"],
-              "final-reviewers": ["review-architecture", "review-security", "review-performance"] },
-  "hooks": { "pre-task": [], "post-task": ["lint", "typecheck", "test"], "post-epic": ["build", "test"] },
+  "project": {
+    "name": null,
+    "memory-project": null
+  },
+  "runtime": {
+    "default": "claude-code",
+    "per-agent": {}
+  },
+  "limits": {
+    "max-parallel": 3,
+    "fix-cycles-per-task": 1,
+    "final-review-cycles": 1
+  },
+  "approval": {
+    "plan": true,
+    "tasks": true,
+    "final": true
+  },
+  "review": {
+    "task-reviewers": [
+      "review-code-quality",
+      "review-tests"
+    ],
+    "final-reviewers": [
+      "review-architecture",
+      "review-security",
+      "review-performance"
+    ]
+  },
+  "hooks": {
+    "pre-task": [],
+    "post-task": [
+      "lint",
+      "typecheck",
+      "test"
+    ],
+    "post-epic": [
+      "build",
+      "test-epic"
+    ]
+  },
   "checks": {},
-  "herdr": { "enabled": true, "label-prefix": "orch" },
-  "paths": { "state": ".orchiestra/runs", "plans": ".orchiestra/plans", "proposals": ".orchiestra/proposals" },
+  "herdr": {
+    "enabled": true,
+    "label-prefix": "orch"
+  },
+  "paths": {
+    "state": ".orchiestra/runs",
+    "plans": ".orchiestra/plans",
+    "proposals": ".orchiestra/proposals"
+  },
   "$comment": {
     "checks": "Map of check id -> shell command run from the project root, e.g. {\"lint\": \"pnpm lint\", \"typecheck\": \"pnpm tsc --noEmit\", \"test\": \"pnpm test\", \"build\": \"pnpm build\"}. Filled per project in .orchiestra/orchiestra.json by project-init.sh. Hook ids in .hooks.* that have no entry here are skipped and logged as a hook event with exit null.",
     "runtime.per-agent": "Map of agent id -> runtime id, e.g. {\"code-researcher\": \"gemini\"}.",

@@ -172,7 +172,7 @@ prompt is passed via `{prompt_file}` / first message). Adding a runtime = adding
   "approval": { "plan": true, "tasks": true, "final": true },
   "review": { "task-reviewers": ["review-code-quality", "review-tests"],
               "final-reviewers": ["review-architecture", "review-security", "review-performance"] },
-  "hooks": { "pre-task": [], "post-task": ["lint", "typecheck", "test"], "post-epic": ["build", "test"] },
+  "hooks": { "pre-task": [], "post-task": ["lint", "typecheck", "test"], "post-epic": ["build", "test-epic"] },
   "herdr": { "enabled": true, "label-prefix": "orch" },
   "paths": { "state": ".orchiestra/runs", "plans": ".orchiestra/plans", "proposals": ".orchiestra/proposals" }
 }
