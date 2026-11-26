@@ -10,7 +10,8 @@ templates and a few bash scripts (deps: `bash`, `jq`, `hc`) that apply them. Eve
 ## Quickstart
 
 ```bash
-# 1. install the system layer (symlink ~/.config/orchiestra, render agents, merge hooks, register skills)
+# 1. install the system layer (symlink ~/.config/orchiestra, link scripts/orch-* into ~/.local/bin,
+#    render agents + herdr templates, merge runtime hooks, register skills)
 scripts/apply-system.sh --dry-run          # shows every write, changes nothing
 scripts/apply-system.sh --yes              # nothing outside the repo is written without --yes
 scripts/doctor.sh                          # validate config, tools, rendered agents
@@ -24,24 +25,36 @@ $EDITOR .orchiestra/orchiestra.json        # review "checks", reviewers, limits
 
 # 3. work (inside Claude Code, in the project)
 /orch-plan "add OAuth login"               # → .orchiestra/plans/<epic>/epic.md + tasks/T-NNN.md after your approvals
-/orch-implement <epic-id>                  # → code per task, reviews, checks, final review, your approval
+/orch-implement <epic-id>                  # → code per task in its own worktree, reviews, checks, final review, your approval
+
+# 4. when the run ends: the result is on branch orch/<run> — YOU merge it
+git merge orch/<run>                       # orchiestra never touches your branch
 ```
 
-Requirements: `bash`, `jq`, `hc` (herdr core), Claude Code; `mcptoon` to register the two skills (skipped with a
-warning if absent). Resume an interrupted run with `orch-state resume <run>` (or re-invoke the skill and name the run).
+Requirements: `bash`, `jq`, `hc` (herdr core), `git`, Claude Code; `mcptoon` to register the two skills (skipped with a
+warning if absent). Make sure `~/.local/bin` is on `PATH` (doctor warns otherwise). Spawned agents are Claude Code sessions
+started as `claude --agent orch-<id> --permission-mode auto`; change the mode per agent or per project (see
+[config-reference](docs/config-reference.md)). Resume an interrupted run with `orch-state resume <run>` (or re-invoke the skill and name the run).
 Undo the install with `scripts/apply-system.sh --uninstall --yes`.
 
 ## How it works
 
 1. **Planning** — intake → parallel requirements analysis + code research → architect → *you approve the plan* →
-   task design → validation (≤ 2 revision cycles) → *you approve the tasks* → publish → memory update.
+   task design → validation (≤ 2 revisions per loop) → *you approve the tasks* (a rejection goes to `rework-tasks` and
+   a fresh validation loop) → publish → memory update. A hit limit pauses at `ask-user` (`limit-reached`: continue / abort).
    See [docs/flows/planning.md](docs/flows/planning.md).
-2. **Implementation** — per task: implement → review (reviewers chosen by policy) → checks (lint/typecheck/test) →
-   validate → fix (default 1 cycle) → re-review → done; then epic checks, final review, *your approval*, memory
-   update, retrospective. See [docs/flows/implementation.md](docs/flows/implementation.md).
+2. **Implementation** — every task gets its own **git worktree** (`.orchiestra/worktrees/<run>/<T>`, branch
+   `orch-task/<run>/<T>`). Per task: implement → review (reviewers chosen by policy) → checks (lint/typecheck/test) →
+   validate → fix (default 1 cycle) → re-review → `orch-worktree merge` into the integration branch `orch/<run>` → done;
+   then epic checks, final review, *your approval*, integrate, memory update, retrospective. Agents never commit — the
+   script does — and **you merge `orch/<run>`** into your branch at the end.
+   See [docs/flows/implementation.md](docs/flows/implementation.md).
 3. **Decisions are policies, not improvisation** — tiers, splitting, parallelism, compaction, retries and reviewer
    selection come from `config/policies/*.yaml`: [docs/decision-algorithm.md](docs/decision-algorithm.md).
-4. **Layered config** — system `config/` ← project `.orchiestra/` ← local `.orchiestra/local/`:
+4. **Delegation over herdr** — `orch-spawn` starts every agent as a labelled `hc` session (`--output`, `--cwd`,
+   `--attempt`, `--outlive-parent`), children report with `done | blocked | question | handoff` (parent replies `answer`),
+   and `orch-reap` frees finished terminals. Counters move only via `orch-state incr`. See [docs/herdr.md](docs/herdr.md).
+5. **Layered config** — system `config/` ← project `.orchiestra/` ← local `.orchiestra/local/`:
    [docs/config-reference.md](docs/config-reference.md).
 
 ## Repo map
@@ -52,7 +65,7 @@ docs/architecture.md          the contract every file conforms to
 docs/flows/                   planning.md, implementation.md   (mermaid stage graphs, tables, sequences)
 docs/decision-algorithm.md    policies as one algorithm, worked examples
 docs/config-reference.md      file kinds, keys, layer resolution, overriding
-docs/herdr.md                 labels, naming, tracking sessions, parent/child messages
+docs/herdr.md                 labels, naming, spawn flags, reaping, tracking sessions, messages, counters
 docs/extending.md             add agent / reviewer / runtime / hook / policy rule; flow-improver proposals
 docs/briefs/                  bootstrap slice briefs and reports (build history)
 config/
@@ -65,17 +78,21 @@ config/
   templates/                  epic, task, review-report, handoff, state.example.json
   skills/                     orch-plan, orch-implement
 scripts/                      apply-system.sh  project-init.sh  project-override.sh  doctor.sh
-                              orch-config  orch-spawn  orch-state  render-agents.sh  lib.sh
+                              orch-config  orch-spawn  orch-reap  orch-state  orch-worktree
+                              render-agents.sh  lib.sh
 ```
 
 Per project (created by `project-init.sh`): `.orchiestra/orchiestra.json`, `plans/` (committed epics and tasks),
-`runs/` (state, events, reviews, logs — gitignored), `proposals/` (flow-improver), `local/` (gitignored tweaks).
+`runs/` (state, events, reviews, logs — gitignored), `worktrees/` (per-task git worktrees — gitignored),
+`proposals/` (flow-improver), `local/` (gitignored tweaks).
 
 ## Everyday tools
 
 ```bash
 orch-config explain policies/routing.yaml    # which layer wins
 orch-state show <run> --events 20            # state + recent events
+orch-state resume <run>                      # next stage, per-task status/worktree/terminal (never increments)
+orch-reap <run>                              # free finished child terminals of a run
 hc ls --label orch.run=<run>                 # live sessions of a run
 scripts/doctor.sh --project .                # validate system + project config
 ```

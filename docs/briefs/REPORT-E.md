@@ -24,3 +24,18 @@
 ## Open questions
 - Should `/orch-plan` / `/orch-implement` skill text be linked from README once mcptoon registration has been verified on a real machine? (`apply-system.sh` was only read, not run.)
 - gemini runtime flags remain unverified (see its `_note`).
+
+## Docs refresh (docs2, after fix round 1)
+Updated README.md, docs/flows/{planning,implementation}.md (mermaid regenerated from the current YAML: rework-tasks,
+ask-user `@return`, merge/integrate stages, `exhausted` edges, final worktree), decision-algorithm.md (limits./config.
+refs, defaults, read-only, new retries rule order and limits, per-gate options table, worktree rationale, recomputed
+examples), config-reference.md (permission-mode, prompt-mode, placeholders, new workflow keys, hook semantics),
+herdr.md (claude --agent + auto, spawn flags --output/--cwd/--attempt/--no-outlive, orch-reap, message vocabulary incl.
+`answer`, orch-state incr counters, file names), extending.md (new agent/runtime/hook/policy guidance).
+Scripts re-checked at the end (orch-spawn/orch-worktree help, `final` pseudo-task recorded under `state.final`).
+Inconsistencies noticed, not edited (not my files):
+1. `config/workflows/implementation.yaml` header and `agents/implementation-orchestrator.md` still say task branch
+   `orch/<run>/<T>`; the scripts/architecture use `orch-task/<run>/<T>`. Docs use the script behaviour.
+2. `architecture.md` §7 does not list the new stage keys (`cwd, counter, resets, end-status, run`, `@return`).
+3. Mermaid not rendered (no mmdc); checked by hand (no `;` in diagrams, quoted labels).
+4. The worktree/merge flow was documented from help text and reports; I could not run it (command denied).

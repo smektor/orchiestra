@@ -37,13 +37,13 @@ Agents read config **only** through `orch-config get`. The project is the neares
 | `project.name`, `project.memory-project` | `null` | project name (labels) and BaseMemory project |
 | `runtime.default`, `runtime.per-agent` | `claude-code`, `{}` | runtime id; per-agent map `{"code-researcher": "gemini"}` |
 | `limits.max-parallel` | 3 | batch cap for parallel tasks |
-| `limits.fix-cycles-per-task` | 1 | implement→review→fix cycles per task |
-| `limits.final-review-cycles` | 1 | epic-level fix rounds |
+| `limits.fix-cycles-per-task` | 1 | initial `tasks.<T>.fix-limit` (`extra-fix` adds 1 per task) |
+| `limits.final-review-cycles` | 1 | initial `cycles.final-limit` (epic-level fix rounds) |
 | `approval.plan` / `tasks` / `final` | true | human gates (`false` skips that gate) |
 | `review.task-reviewers` | code-quality, tests | base reviewer set for `scope: task` |
 | `review.final-reviewers` | architecture, security, performance | added to `final-reviewer` for `scope: epic` |
 | `hooks.pre-task` / `post-task` / `post-epic` | `[]` / lint,typecheck,test / build,test-epic | check ids run at that event |
-| `checks` | `{}` | check id → shell command run from project root |
+| `checks` | `{}` | check name → shell command, run **in the task worktree** (post-task) or the `final` worktree (post-epic). `test-epic` falls back to `checks.test` when unset |
 | `herdr.enabled`, `herdr.label-prefix` | true, `orch` | herdr integration |
 | `paths.state` / `plans` / `proposals` | `.orchiestra/runs` / `plans` / `proposals` | artifact locations |
 
@@ -52,26 +52,42 @@ Agents read config **only** through `orch-config get`. The project is the neares
 Flat frontmatter (`key: value`, comma lists) + a body with fixed sections (Mission, Inputs, Procedure, Decisions,
 Output contract, Done / stop conditions, Never). Keys: `id` (= filename), `role`, `workflow`
 (planning|implementation|shared), `description`, `tier` (fast|standard|deep), `capabilities` (subset of
-read, write, shell, web, memory, delegate), `context-budget` (%), `delegates-to`, `inputs`, `outputs`.
+read, write, shell, web, memory, delegate), `context-budget` (%), `delegates-to`, `inputs`, `outputs`, optional
+`permission-mode` (overrides the runtime's mode for this agent; patchable per project). `outputs` has no inline `#`
+comments; when it has placeholders other than `{run}/{task}/{epic}` or several paths, `orch-spawn --output` is required.
 No model or tool names — adapters derive them from `tier` and `capabilities`. Rendered as `orch-<id>`
-(reviewers `review-*`, role `reviewer`).
+(reviewers `review-*`, role `reviewer`); Claude Code runs them with `claude --agent orch-<id>`.
 
 ### `runtimes/<runtime>.json` — runtime adapters
 
-`id`, `command` (placeholders `{model}`, `{prompt_file}`), `agent-dir.{system,project}`, `render-agents`,
-`models.{fast,standard,deep}`, `capabilities.<cap>` (runtime tool names), optional `prompt-mode`, `settings-file`.
-Shipped: `claude-code` (haiku/sonnet/opus, renders agents), `gemini`, `pi` (no rendering; prompt passed to the CLI).
+`id`, `command` (placeholders `{id} {model} {permission_mode} {prompt_file} {tier}`; the template is split into an argv
+array **before** substitution, so paths with spaces survive), `agent-dir.{system,project}`, `render-agents`,
+`models.{fast,standard,deep}`, `capabilities.<cap>` (runtime tool names), `settings-file`, and:
+
+| Key | Meaning |
+|---|---|
+| `permission-mode` | `auto` for spawned agents (claude-code); override per agent (frontmatter) or per project (`.orchiestra/runtimes/<id>.json`) |
+| `prompt-mode` | `agent` — the runtime loads the rendered agent (`claude --agent orch-{id}`); `file` — prompt via `{prompt_file}`; `first-message` — prompt prepended to the task |
+
+Shipped: `claude-code` (`claude --agent orch-{id} --model {model} --permission-mode {permission_mode}`, haiku/sonnet/opus,
+renders agents), `pi` (file), `gemini` (EXPERIMENTAL, unverified flags).
 
 ### `workflows/<name>.yaml` — stage graphs
 
-`id`, `entry`, optional `services`, `stages[]` with `id`, `agent` | `gate: user|script`, `per`, `parallel`/`join`,
-`max-cycles` (number, `limits.<key>` or `retries:<id>`), `skip-if`/`skip-outcome`, `hooks`, `scope`, `inputs`,
-`outputs`, `resume` (rerun|collect|ask), `next` (outcome → stage id or `end`). See [flows/](flows/).
+`id`, `entry`, optional `services`, `stages[]` with `id`, `agent` | `gate: user|script` (+ `run:` for script gates such as
+`orch-worktree merge {run} {task}`), `per`, `parallel`/`join`, `cwd` (`worktree` = the task worktree, `final` = the epic
+worktree), `max-cycles` (number, `limits.<key>` or `retries:<id>`; = max **re**-entries, `next.exhausted` when exceeded),
+`counter` (loop counter bounded by retries.yaml), `resets` (counters zeroed on entry), `skip-if`/`skip-outcome`, `hooks`,
+`scope`, `inputs`, `outputs`, `resume` (rerun|collect|ask), `end-status` (`{outcome: status}` for edges into `end`) and
+`next` (outcome → stage id, `end`, or `@return` = re-enter `escalation.stage`). See [flows/](flows/).
 
 ### `policies/*.yaml` — decision rules
 
 `routing`, `decomposition`, `context`, `retries`, `review`. Ordered `rules` with `when` / `then` / `why`, first match
-wins (`accumulate: true` in `review` and `decomposition.parallelism`). See [decision-algorithm.md](decision-algorithm.md).
+wins (`accumulate: true` in `review` and `decomposition.parallelism`). Each has a `defaults:` map for missing inputs;
+`limits.<key>` refers to the file's own `limits`, `config.<path>` to the effective `orchiestra.json`. `retries.yaml` also
+holds `ask-user.options.<workflow>.<gate>.<ask>` — the single table of what each user gate offers.
+See [decision-algorithm.md](decision-algorithm.md).
 
 ### `hooks/hooks.json` and `hooks/scripts/`
 
@@ -82,23 +98,30 @@ wins (`accumulate: true` in `review` and `decomposition.parallelism`). See [deci
 ```
 
 Workflow hooks (`pre-task, post-task, post-review, post-epic, pre-spawn, post-spawn`) are run by the orchestrator;
-`run-project-check.sh <id>` executes `checks.<id>` from the effective `orchiestra.json` (exit 0 and "skipping" if
-unset). Runtime hooks (`runtime-hook`) are merged by `apply-system.sh` into `~/.claude/settings.json` inside a
-managed block marked `"_orchiestra": true`. Shipped: `herdr-label-session.sh`, `log-event.sh`, `run-project-check.sh`.
+what a hook id runs is decided **only** by `hooks.json` `run` (authoritative): `run-project-check.sh <name> [WORKDIR]`
+executes `checks.<name>` from the effective `orchiestra.json` in WORKDIR (the task / final worktree); an unconfigured check
+exits 0 with "not configured, skipping", and `test-epic` falls back to `checks.test`. The orchestrator is the single logger
+of `hook` results. Runtime hooks (`runtime-hook`) are merged by `apply-system.sh` into `~/.claude/settings.json` as managed
+hook groups identified by the command prefix `~/.config/orchiestra/hooks/` (no marker key): `SessionStart` (label +
+log) and `SessionEnd` (logged as type `hook`). Shipped scripts: `herdr-label-session.sh`, `log-event.sh`,
+`run-project-check.sh`.
 
 ### `templates/`
 
-`epic.md`, `task.md`, `review-report.md`, `handoff.md`, `state.example.json` — the formats agents fill in.
+`epic.md`, `task.md` (required vs optional keys, `E-AC-n` criteria ids), `review-report.md` (also `-r<n>` re-review
+reports), `handoff.md` (`handoffs/<role>[-<task>]-<n>.md`), `state.example.json` (counters, `run-base`, `branch`, per-task
+`worktree` / `base-ref`) — the formats agents fill in.
 
 ### `skills/orch-plan`, `skills/orch-implement`
 
-Entry points registered through mcptoon by `apply-system.sh`.
+Entry points registered through mcptoon by `apply-system.sh` (skipped if already registered; failures tolerated).
 
 ## 3. Overriding per project
 
 ```bash
 cd my-project
-<orchiestra>/scripts/project-init.sh .                         # scaffold .orchiestra/, detect checks
+<orchiestra>/scripts/project-init.sh .                         # scaffold .orchiestra/, detect checks; gitignores
+                                                               # .orchiestra/{local,runs,worktrees}/
 <orchiestra>/scripts/project-override.sh <relpath> [--patch] [--local]
 ```
 
@@ -110,7 +133,9 @@ cd my-project
 | Replace a policy/workflow | `project-override.sh policies/routing.yaml` | whole-file replace |
 | Personal tweak | add `--local` | writes under `.orchiestra/local/` (gitignored) |
 
-After changing agents run `apply-system.sh --project .` to render project agents into `.claude/agents/`.
+After changing agents run `apply-system.sh --project .` to render project agents into `.claude/agents/`
+(`--project . --uninstall` removes them). System rendering ignores the project layer. Caveat: worktrees contain only
+committed files, so commit `.claude/agents/` if task agents must use project-rendered agents.
 `project-override.sh` refuses to overwrite an existing file.
 
 Examples:

@@ -10,8 +10,11 @@ orch-state event <run> decision --stage <stage> --task <T> \
 ```
 
 Five policies make up one pipeline. The `when` expression language (comparisons, `and/or/not`, `in [..]`,
-`paths any-match|all-match [globs]`; an unknown input makes a comparison false) is defined once in the header of
-`policies/routing.yaml`.
+`paths any-match|all-match [globs]`) is defined once in the header of `policies/routing.yaml`. Two reference forms:
+`limits.<key>` = the `limits` block of the same policy file (thresholds live **only** there, so overriding `limits` moves
+every rule), and `config.<path>` = the effective `orchiestra.json` (e.g. `config.limits.max-parallel`). Every policy has a
+`defaults:` map: an input the orchestrator cannot supply takes its default (e.g. `risk: medium`, `prior-failures: 0`);
+an input with neither value nor default makes its comparison false. Never guess a value.
 
 | Policy | Question it answers | Evaluated by | When |
 |---|---|---|---|
@@ -32,22 +35,28 @@ flowchart TD
     P --> R{"routing.rules<br/>first match, then bounds"}
     R -->|"tier"| S["orch-spawn task-implementer<br/>with context pack (context.packs)"]
     S --> C{"context.thresholds<br/>worker: wrap-up at budget-10,<br/>handoff at budget or 85%"}
-    C -->|"handoff, count under 2"| S
-    C -->|"3rd handoff"| AU
+    C -->|"handoff, handoffs below 2"| S
+    C -->|"handoffs reach 2: context-exhausted"| AU
     C -->|done| RV{"review.yaml<br/>base set + matching rules,<br/>cap max-reviewers"}
-    RV --> CH["post-task hooks<br/>lint, typecheck, test"]
+    RV --> CH["post-task hooks in the task worktree<br/>lint, typecheck, test"]
     CH --> V{"retries.task-validation<br/>first match"}
-    V -->|pass| DONE([task done])
-    V -->|"fix and cycles under fix-limit"| FX["fix-agent<br/>routing again, with prior-failures"]
+    V -->|pass| DONE(["merge into orch/run, task done"])
+    V -->|"fix and cycles under fix-limit"| FX["fix-agent (cycles +1)<br/>routing again, with prior-failures"]
     FX --> RV
     V -->|"retry (agent-failure rule-set)"| R
     V -->|"flaky and flaky-reruns under 1"| CH
-    V -->|"only minors left"| DONE
+    V -->|"only minors left: accept-with-notes"| DONE
     V -->|"needs-user, same-failure,<br/>cycles-exhausted, run-is-sick"| AU([ask-user: escalated,<br/>one message, options per ask])
     AU -->|"retry / extra-fix / edited / skip / replan / abort"| V
 ```
 
 ## 1. Routing tiers (`routing.yaml`)
+
+Every spawn gets **all** routing inputs from the orchestrator (`role, agent-tier, previous-tier, risk, type, files-estimate,
+cross-module, prior-failures, paths, read-only`); spawns without a task (planning stages, Q&A) use the defaults for the task
+fields, and nothing hard-codes `--tier`. `read-only` is *computed*: true unless the role is `task-implementer` or `fix-agent`
+(writing its own output files does not count, so every planning agent is read-only). `prior-failures` =
+`tasks.<T>.failures` (or `failures.<stage>`); for the fix-agent plus `tasks.<T>.cycles - 1`.
 
 Precedence: explicit `--tier` (user or task frontmatter `tier:`) > this policy > agent default. `escalate` =
 one step above `previous-tier` (or the agent tier): fast→standard→deep→deep. After the rule, **bounds** clamp:
@@ -71,9 +80,10 @@ low risk, ≤ 3 files → fast) · `memory-and-flow` (standard). Default: agent 
 Hard **limits** (violation = validator FAIL finding `size`): max-files 8, max-acceptance 7, max-modules 2,
 max-layers 2, max-context-fraction 0.40 (= 80 000 tokens), min-acceptance 1.
 
-Split rules (first match; `default: split: no`): `over-context` (est-tokens > 0.40 × window → by module) ·
-`independent-modules` (≥ 2 → module) · `many-layers` (≥ 3 → layer) · `too-many-files` (> 8 → module) ·
-`too-many-criteria` (> 7 → criteria) · `risky-and-big` (high risk and > 4 files → test-first) ·
+Split rules (first match; `default: split: no`; each compares against `limits.*`): `over-context` (est-tokens >
+`limits.max-context-fraction` × window → by module) · `independent-modules` (≥ 2 → module) · `many-layers` (layers >
+max-layers → layer) · `too-many-files` (files > max-files → module) · `too-many-modules` (modules > max-modules → module) ·
+`too-many-criteria` (criteria > max-acceptance → criteria) · `risky-and-big` (high risk and > 4 files → test-first) ·
 `bugfix-without-repro` (bugfix, no test-first, medium/high risk → test-first).
 `strategies` define the cuts (module: one task per module, shared contract first; layer: data→service→api→ui→infra
 chain; criteria: clusters of ≤ 4 criteria; test-first: failing-test task then implementation task).
@@ -82,8 +92,11 @@ chain; criteria: clusters of ≤ 4 criteria; test-first: failing-test task then 
 **Parallelism** (at `dispatch`): ready tasks, sorted by id, fill a batch greedily; a task joins only if **all**
 `require` hold — no dependency path in either direction, disjoint file sets (globs count as everything they can
 match), no serial path (lockfiles, `package.json`, `pyproject.toml`, migrations, `schema.*`, `.github/**`,
-`Dockerfile`, …), and batch size ≤ `limits.max-parallel` (3). Then accumulating caps, lowest wins:
-`high-risk-alone` 1 · `migrations-alone` 1 · `retry-alone` (prior-failures ≥ 1) 1; default `limits.max-parallel`.
+`Dockerfile`, …), and batch size ≤ `config.limits.max-parallel` (3). Each task has its own git worktree, so edits and checks no longer
+collide; the requirements remain because every task is merged into `orch/<run>` at `merge`, and disjoint files / no serial
+paths keep those merges conflict-free. Then accumulating caps, lowest wins:
+`high-risk-alone` 1 (merged alone so a conflict or revert never involves other tasks) · `migrations-alone` 1 ·
+`retry-alone` (prior-failures ≥ 1) 1; default `config.limits.max-parallel`.
 
 ## 3. Compaction / handoff (`context.yaml`)
 
@@ -99,30 +112,46 @@ read, ÷ window) taking the higher value. First match wins:
 | worker | used ≥ budget − 10 | `wrap-up` |
 | any | otherwise | `continue` |
 
-`budget` = agent frontmatter `context-budget` (implementer 60). Limits: ≤ 2 handoffs per task (3rd →
-`retries` `context-exhausted` → ask-user `task-too-big`), handoff ≤ 80 lines, Q&A answer ≤ 60 lines. `packs`
-lists exactly what each role's context pack includes and, bindingly, what it must **never** include (e.g.
+`budget` = agent frontmatter `context-budget` (implementer 60); defaults `budget 60, kind worker, task-progress partial`.
+`handoff` means: write `handoffs/<role>[-<task>]-<n>.md`, send `handoff <path>` to the parent (never `blocked …`) and stop.
+The **parent** counts it (`tasks.<T>.handoffs` / `handoffs.<stage>`) and decides: below `max-handoffs-per-task` (2) it
+re-spawns the same agent with the handoff in its pack; the handoff that brings the count to 2 is failure kind
+`context-exhausted` → `retries` ask `task-too-big`. Orchestrators have no parent agent: they write the handoff, end the
+session and are resumed through `orch-state resume` + the handoff (skill entry point). Handoff ≤ 80 lines, Q&A answer
+≤ 60 lines. `packs`
+lists exactly what each role's context pack (`packs/<role>-<task>.md`, or `packs/<role>.md`, Q&A
+`packs/code-researcher-qa-<n>.md`) includes and, bindingly, what it must **never** include (e.g.
 implementer never sees other tasks' diffs; reviewers never see implementer reasoning or each other's reports).
 
 ## 4. Retries and escalation (`retries.yaml`)
 
-Limits: clarification 2, plan-gate 3, task-validation 2, task-gate 3, agent-retries 1, flaky-reruns 1,
-max-escalated-tasks 2, report timeout 15/30/45 min (fast/standard/deep). Rule-sets:
+Limits (re-entry counts; `max-cycles` is the maximum number of **re**-entries): clarification 2, plan-gate 3,
+task-validation 1 (= at most 2 revisions per validation loop), task-gate 3, agent-retries 1, flaky-reruns 1,
+max-escalated-tasks 2, report timeout 15/30/45 min (fast/standard/deep; silence = `no-report`). Input defaults:
+`failure-kind none, owner none, result-status ok, verdict none`, all counts 0, `fix-limit = config.limits.fix-cycles-per-task`,
+`final-limit = config.limits.final-review-cycles`. Rule-sets (first match wins):
 
-- `agent-failure`: `run-is-sick` (≥ 2 escalated tasks or 2 consecutive task failures → ask-user `run-paused`) →
-  `crash-once` (crash/no-report, failures < 1 → retry same tier) → `blocked-once` (retry with escalated tier and the
-  blocked reason / researcher answer) → `context-too-small` (handoffs ≥ 2 → `task-too-big`) → `give-up`
-  (failures ≥ 1 → ask-user `agent-failed`).
-- `task-validation` (stage `validate`): `pass` → `implementer-failed` (delegates to agent-failure) → `needs-user`
-  (owner user) → `flaky` (rerun checks once, no cycle consumed) → `same-failure-again` (ask-user `fix-ineffective`) →
-  `fix-cycle` (cycles < fix-limit) → `only-minors-left` (accept-with-notes) → default ask-user `cycles-exhausted`.
-- `final-validation`: pass → needs-user → `final-fix` (final-cycles < final-limit) → only-minors-left → ask-user.
-- `planning`: `validation-exhausted` (revise-tasks cycles ≥ 2) · `gate-rejections` (≥ 3 → continue/replan/abort).
+- `agent-failure` (blocked / crash / no-report / context-exhausted, never a graph edge): `run-is-sick`
+  (`run-escalations` or `consecutive-task-failures` ≥ `limits.max-escalated-tasks` → ask-user `run-paused`) →
+  `context-too-small` (context-exhausted → `task-too-big`) → `crash-once` (crash/no-report, failures ≤ agent-retries →
+  `retry` same tier) → `blocked-once` (`retry` with escalated tier and the blocked reason / researcher answer) → default
+  ask-user `agent-failed`. `retry` is a same-stage re-run and not a counted re-entry.
+- `task-validation` (stage `validate`): `pass` → `implementer-failed` (runs `agent-failure`; its `retry` becomes outcome
+  `retry`) → `needs-user` (owner user → `environment`) → `flaky` (rerun checks once, no fix cycle consumed) →
+  `same-failure-again` (same failure and `fix-cycles ≥ 1` → `fix-ineffective`) → `fix-cycle` (`fix-cycles < fix-limit`) →
+  `only-minors-left` (no open blocker/major, not a check failure → accept-with-notes) → default ask-user `cycles-exhausted`.
+- `final-validation`: pass → needs-user → `final-fix` (`final-cycles < final-limit`) → only-minors-left → ask-user.
 
-Defaults from `orchiestra.json`: `fix-cycles-per-task: 1`, `final-review-cycles: 1`. `ask-user` options per ask
-(`environment`, `fix-ineffective`, `cycles-exhausted`, `agent-failed`, `task-too-big`, `run-paused`,
-`continue-rescope-abort`) and the single-message template live in the same file. `retry` resets nothing (failures
-stay, so routing escalates); `extra-fix` grants exactly one more cycle, logged as an approval event.
+Planning loops no longer have a rule-set: the workflow's `max-cycles: retries:<limit>` plus `next.exhausted` send the run to
+`ask-user` with ask `limit-reached`, `validation-exhausted` or `task-gate-exhausted`.
+
+Defaults from `orchiestra.json`: `fix-cycles-per-task: 1`, `final-review-cycles: 1`; they initialise
+`tasks.<T>.fix-limit` and `cycles.final-limit`. Which options a user gate offers is a single table,
+`retries.yaml` → `ask-user.options.<workflow>.<gate>.<ask>` (always a subset of the gate's `next`; full lists in
+[flows/planning.md](flows/planning.md) and [flows/implementation.md](flows/implementation.md)), plus one message template.
+Semantics: `retry` resets nothing (failures stay, so routing escalates); `extra-fix` adds exactly 1 to `fix-limit` (or
+`cycles.final-limit`), logged as an `approval` event; `continue` sets `cycles.<stage>-limit = count + 1` and re-enters the
+stage; `skip` skips the task and its dependants; `edited` re-runs validation after the user changed files.
 
 ## 5. Reviewer selection (`review.yaml`, `accumulate: true`)
 
@@ -138,6 +167,9 @@ stay, so routing escalates); `extra-fix` grants exactly one more cycle, logged a
 4. Cap at `max-reviewers` (task 4, fixed-findings 4, epic 5), dropping lowest priority first
    (`final-reviewer > security > architecture > tests > code-quality > performance`).
 
+`paths` are the changed files in the task worktree (`git diff --name-only <base-ref>` + untracked); at epic scope
+`git diff --name-only <run-base>..orch/<run>`. For routing, `role` of a reviewer is its concrete id (`review-security`).
+
 Aggregation: findings need `file:line` evidence (else dropped); dedupe within 3 lines / same category; higher
 severity wins on conflict (the other is marked `disputed`). Verdict: **fail** if ≥ 1 open blocker or major, else
 **pass** (minor/nit become follow-ups).
@@ -147,11 +179,12 @@ severity wins on conflict (the other is marked `disputed`). Verdict: **fail** if
 Task "OAuth login": `type: feature`, `risk: high`, files-estimate 7 (`src/auth/*` ×4, `src/api/routes/*` ×3),
 read-files 5, 5 acceptance criteria, 2 modules, 2 layers, 0 independent modules.
 
-1. **Split?** `est-tokens = 20000 + 8000×7 + 3000×5 = 91 000` > 0.40 × 200 000 = 80 000 → rule `over-context` matches
+1. **Split?** `est-tokens = 20000 + 8000×7 + 3000×5 = 91 000` > `limits.max-context-fraction` 0.40 × 200 000 = 80 000 → rule `over-context` matches
    first → `split: yes, by: module`. Strategy `module`: shared contract first. Result: **T-001** `src/auth`
    (4 files, 3 read: 20000 + 32000 + 9000 = 61 000 ✓ ≤ 80 000) and **T-002** `src/api` (3 files, 2 read: 50 000 ✓),
    T-002 `depends-on: T-001`. Both are under every limit (files ≤ 8, modules 1).
-2. **Parallel?** T-002 depends on T-001 → `require` fails → batch of one.
+2. **Parallel?** T-002 depends on T-001 → `require` fails → batch of one. T-001 runs in worktree
+   `.orchiestra/worktrees/<run>/T-001` and is merged into `orch/<run>` before T-002's worktree is created from the new tip.
 3. **Tier for T-001** (implementer, risk high, paths `src/auth/**`, prior-failures 0): `repeated-failure` ✗,
    `retry-escalates` ✗, `architect-deep` ✗, **`high-risk-writers` ✓ → deep** (opus). `high-risk-alone`: batch-cap 1.
 4. **Tier for T-002** (risk medium, `src/api/routes/*`): no rule matches (no security-path glob, files < 6) →
@@ -168,11 +201,12 @@ T-002 (medium risk, standard tier, 2 files, lines-changed 120, `src/api/routes/l
    security]` (3 ≤ cap 4). `review-security` reports 1 **major** with `file:line` evidence → verdict **fail**.
 2. `checks` (lint, typecheck, test) all exit 0. `validate` → `task-validation`: `pass` ✗ (verdict fail) →
    `implementer-failed` ✗ → `needs-user` ✗ → `flaky` ✗ → `same-failure-again` ✗ → **`fix-cycle` ✓** (cycles 0 < 1) → `fix`.
-3. `fix-agent` routing: prior-failures = failures 0 + cycles 0 = 0 → default `standard`. It returns
+3. `orch-state incr tasks.T-002.cycles` (now 1); `fix-agent` routing: prior-failures = failures 0 + (cycles 1 − 1) = 0
+   → default `standard`. It returns
    `fixed`, `re-review` (scope `fixed-findings`) runs only `review-security`; the major is still open; checks pass.
-4. `validate` again, cycles now 1: `fix-cycle` ✗ (1 < 1 false) → `only-minors-left` ✗ (open-majors 1) → default
+4. `validate` again with `fix-cycles` 1: `same-failure-again` ✗ (no failing check repeated) → `fix-cycle` ✗ (1 < 1 false) → `only-minors-left` ✗ (open-majors 1) → default
    **ask-user `cycles-exhausted`**. Task `escalated`, run `waiting-user`, options `[extra-fix, edited, skip, replan, abort]`.
-5. User answers `extra-fix` → one additional cycle logged as `approval`. Routing for the fix-agent: prior-failures =
-   failures 0 + cycles 1 = 1 → **`retry-escalates`** → one step above `standard` = **deep**. The fix succeeds,
-   re-review passes, checks pass → `pass` → `task-done`. Had it failed again, `cycles` 2 ≥ limit would reach
+5. User answers `extra-fix` → `tasks.T-002.fix-limit` becomes 2, logged as `approval`; `cycles` → 2. Routing for the
+   fix-agent: prior-failures = failures 0 + (cycles 2 − 1) = 1 → **`retry-escalates`** → one step above `standard` = **deep**. The fix succeeds,
+   re-review passes, checks pass → `pass` → `task-done`. Had it failed again, `fix-cycles` 2 ≥ `fix-limit` 2 would reach
    `cycles-exhausted` again — the user, not the loop, decides.
