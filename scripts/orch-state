@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# orch-state new|show|event|set|resume — workflow state per architecture §10 (jq only)
+set -euo pipefail
+. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
+usage() { cat <<U
+usage:
+  orch-state new <planning|implementation> <slug> [--epic E] [--tasks T-001,T-002]   -> prints run id
+  orch-state show <run> [--events N]
+  orch-state event <run> <type> [--stage S] [--task T] [--agent A] [--terminal ID] [--data JSON|text]
+  orch-state set <run> <jq-path> <value>      e.g. set r tasks.T-001.status '"done"'  (value is JSON; bare words become strings)
+  orch-state resume <run>                     prints next stage + pending tasks
+run dir: <project>/<paths.state>/<run>   (project = nearest .orchiestra/ ancestor; ORCH_PROJECT overrides)
+types: stage-enter stage-exit spawn report decision hook approval error subagent compaction
+U
+}
+[[ $# -ge 1 ]] || { usage; exit 2; }
+case "$1" in -h|--help) usage; exit 0;; esac
+cmd="$1"; shift
+proj="$(find_project)"; [[ -n "$proj" ]] || die "no .orchiestra/ found above $PWD (run project-init.sh)"
+sdir="$(ORCH_PROJECT="$proj" "$ORCH_REPO/scripts/orch-config" get orchiestra.json | jq -r '.paths.state // ".orchiestra/runs"')"
+now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+rdir() { echo "$proj/$sdir/$1"; }
+need() { [[ -f "$(rdir "$1")/state.json" ]] || die "unknown run: $1"; }
+upd() { local f="$1"; shift; local t; t="$(mktemp "$f.XXXX")"; jq "$@" "$f" > "$t" && mv "$t" "$f"; }
+case "$cmd" in
+  new)
+    wf="${1:-}"; slug="${2:-}"; [[ -n "$wf" && -n "$slug" ]] || { usage; exit 2; }; shift 2
+    epic=""; tasks=""
+    while (( $# )); do case "$1" in --epic) epic="$2"; shift;; --tasks) tasks="$2"; shift;; *) die "unknown arg $1";; esac; shift; done
+    case "$wf" in planning|implementation) ;; *) die "workflow must be planning|implementation";; esac
+    slug="$(tr 'A-Z' 'a-z' <<<"$slug" | tr -c 'a-z0-9\n' '-' | sed 's/--*/-/g;s/^-//;s/-$//' | cut -c1-20)"
+    run="${wf:0:1}-$(date +%Y%m%d-%H%M)-$slug"
+    d="$(rdir "$run")"; [[ ! -e "$d" ]] || die "run exists: $run"
+    mkdir -p "$d"/{results,reviews,handoffs}
+    entry="$(ORCH_PROJECT="$proj" "$ORCH_REPO/scripts/orch-config" get "workflows/$wf.yaml" 2>/dev/null | awk '/^entry:/{print $2; exit}')"
+    jq -n --arg run "$run" --arg wf "$wf" --arg stage "${entry:-}" --arg epic "$epic" --arg ts "$(now)" --arg tasks "$tasks" '
+      {run:$run, workflow:$wf, stage:$stage, epic:$epic, status:"running",
+       tasks:(($tasks|split(",")|map(select(length>0))) | map({key:., value:{status:"pending",cycles:0,tier:null,"agent-terminal":null,result:null}}) | from_entries),
+       approvals:{}, updated:$ts}' > "$d/state.json"
+    : > "$d/events.jsonl"
+    "$0" event "$run" stage-enter --stage "${entry:-}" >/dev/null
+    echo "$run";;
+  show)
+    run="${1:?run}"; shift; need "$run"; jq . "$(rdir "$run")/state.json"
+    if [[ "${1:-}" == --events ]]; then tail -n "${2:-20}" "$(rdir "$run")/events.jsonl"; fi;;
+  event)
+    run="${1:?run}"; type="${2:?type}"; shift 2; need "$run"
+    stage=""; task=""; agent=""; term=""; data="null"
+    while (( $# )); do case "$1" in --stage) stage="$2";; --task) task="$2";; --agent) agent="$2";; --terminal) term="$2";; --data) data="$2";; *) die "unknown arg $1";; esac; shift 2; done
+    jq -e . <<<"$data" >/dev/null 2>&1 || data="$(jq -Rn --arg s "$data" '$s')"
+    [[ -n "$stage" ]] || stage="$(jq -r .stage "$(rdir "$run")/state.json")"
+    jq -nc --arg ts "$(now)" --arg run "$run" --arg type "$type" --arg stage "$stage" --arg task "$task" --arg agent "$agent" --arg term "$term" --argjson data "$data" \
+      '{ts:$ts,run:$run,type:$type,stage:$stage,task:(if $task=="" then null else $task end),agent:(if $agent=="" then null else $agent end),terminal:(if $term=="" then null else $term end),data:$data}' >> "$(rdir "$run")/events.jsonl"
+    if [[ "$type" == stage-enter ]]; then upd "$(rdir "$run")/state.json" --arg s "$stage" --arg ts "$(now)" '.stage=$s|.updated=$ts'; fi;;
+  set)
+    run="${1:?run}"; path="${2:?path}"; val="${3:?value}"; need "$run"
+    jq -e . <<<"$val" >/dev/null 2>&1 || val="$(jq -Rn --arg s "$val" '$s')"
+    path="${path#.}"
+    upd "$(rdir "$run")/state.json" --argjson v "$val" --arg p "$path" --arg ts "$(now)" 'setpath(($p|split(".")); $v) | .updated=$ts';;
+  resume)
+    run="${1:?run}"; need "$run"; f="$(rdir "$run")/state.json"
+    jq -r '"run:      \(.run)\nworkflow: \(.workflow)\nstatus:   \(.status)\nnext stage: \(.stage)\npending tasks: \([.tasks|to_entries[]|select(.value.status|IN("done","passed","skipped")|not)|"\(.key)(\(.value.status),cycles=\(.value.cycles))"]|join(", ")|if .=="" then "none" else . end)"' "$f"
+    echo "last events:"; tail -n 5 "$(rdir "$run")/events.jsonl" | jq -c '{ts,type,stage,task,agent}';;
+  *) usage; exit 2;;
+esac

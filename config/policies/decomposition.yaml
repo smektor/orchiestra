@@ -1,0 +1,142 @@
+# ---------------------------------------------------------------------------
+# Decomposition policy — task size, when/how to split, and parallelism (architecture §8).
+# Used by: task-designer (while writing tasks), task-validator (size check = FAIL finding),
+#          implementation-orchestrator (parallelism at dispatch).
+#
+# Inputs (per task, from task frontmatter or computed):
+#   files-estimate       estimate-files (files created/modified, tests excluded)
+#   read-files           files the implementer must read but not change     [0]
+#   est-tokens           computed with `estimate` below
+#   context-window       tokens of the model for the routed tier (runtime map; assume 200000)
+#   acceptance-count     number of acceptance criteria (frontmatter `acceptance` ids)
+#   modules              distinct top-level modules in `files` (first 2 path segments)
+#   independent-modules  modules whose changes do not import/call each other's new code
+#   layers               distinct layers touched: data/schema, domain/service, api/transport, ui, infra
+#   type, risk           task frontmatter
+#   test-first           task frontmatter test-first (bool)                [false]
+#   prior-failures       tasks.<T>.failures from state.json (parallelism only) [0]
+#
+# Expression language and unknown-input rule: see policies/routing.yaml header.
+#
+# Sections, each evaluated independently:
+#   limits       hard numbers; a task over any limit MUST be split (validator: FAIL, finding "size")
+#   rules        SPLIT decision — first match wins; then.split = no | yes, then.by = strategy
+#   strategies   how each `by` value cuts the task (ordered steps)
+#   merge        tasks that are too small — first match wins
+#   parallelism  dispatch-time: which ready tasks may run concurrently (ALL `require` must hold,
+#                then `rules` may lower the batch cap; lowest cap wins: accumulate: true)
+# Log every decision: orch-state event <run> decision --data '{"policy":"decomposition","section":"rules","rule":"<id>","why":"..."}'
+# ---------------------------------------------------------------------------
+id: decomposition
+inputs: [files-estimate, read-files, est-tokens, context-window, acceptance-count, modules, independent-modules, layers, type, risk, test-first, prior-failures]
+
+estimate:
+  # est-tokens = base + per-changed-file * files-estimate + per-read-file * read-files
+  base: 20000            # agent prompt + task file + context pack + tool overhead
+  per-changed-file: 8000 # read + edit + re-read + test output
+  per-read-file: 3000
+
+limits:
+  max-files: 8                    # files-estimate
+  max-acceptance: 7               # acceptance-count
+  max-modules: 2
+  max-layers: 2
+  max-context-fraction: 0.40      # est-tokens / context-window — implementer budget is 60%, keep 20% headroom for tool output
+  min-acceptance: 1               # a task without a testable criterion is invalid (validator FAIL)
+
+rules:
+  - id: over-context
+    when: "est-tokens > 0.40 * context-window"
+    then: { split: yes, by: module }
+    why: "a task that cannot finish inside 40% of the window will be handed off mid-change"
+
+  - id: independent-modules
+    when: "independent-modules >= 2"
+    then: { split: yes, by: module }
+    why: "independent modules can be implemented, reviewed and parallelised separately"
+
+  - id: many-layers
+    when: "layers >= 3"
+    then: { split: yes, by: layer }
+    why: "data -> service -> api -> ui is a natural dependency chain with clean interfaces"
+
+  - id: too-many-files
+    when: "files-estimate > 8"
+    then: { split: yes, by: module }
+    why: "more than 8 changed files exceeds what one review pass checks reliably"
+
+  - id: too-many-criteria
+    when: "acceptance-count > 7"
+    then: { split: yes, by: criteria }
+    why: "more than 7 acceptance criteria means more than one behaviour"
+
+  - id: risky-and-big
+    when: "risk == high and files-estimate > 4"
+    then: { split: yes, by: test-first }
+    why: "high-risk work gets its tests in a separate, earlier task so behaviour is pinned before the change"
+
+  - id: bugfix-without-repro
+    when: "type == bugfix and not test-first and risk in [medium, high]"
+    then: { split: yes, by: test-first }
+    why: "a failing regression test first proves the bug and the fix"
+
+default: { split: no }
+
+strategies:
+  module:
+    - "Group `files` by module (first 2 path segments). One task per module."
+    - "Shared contract (types, interfaces, schema) changed by >1 group -> its own first task; others depend-on it."
+    - "Each new task inherits only the acceptance criteria verifiable inside its module; add an integration criterion to the last task."
+  layer:
+    - "Order: data/schema -> domain/service -> api/transport -> ui -> infra. One task per layer present."
+    - "Each task depends-on the previous layer's task; each states the interface it exposes in its Context section."
+  criteria:
+    - "Cluster acceptance criteria by the behaviour/endpoint they test; one task per cluster of <= 4 criteria."
+    - "Clusters touching the same files are chained with depends-on (never parallel)."
+  test-first:
+    - "Task A (type: test): write failing tests encoding the acceptance criteria; acceptance = tests exist and fail for the stated reason."
+    - "Task B (original type): make them pass; depends-on A; files exclude the test files unless fixtures change."
+
+merge:
+  - id: tiny-chain
+    when: "files-estimate <= 1 and acceptance-count <= 2"
+    then: { merge-into: "the single task it depends on, if same module and the sum stays within limits" }
+    why: "spawn + review + checks overhead (~30k tokens) dwarfs a one-file change"
+
+parallelism:
+  require:
+    - "no dependency path between the two tasks (transitively, either direction)"
+    - "file sets disjoint after glob expansion; a glob counts as all files it can match"
+    - "neither task touches a serial path (list below)"
+    - "batch size <= orchiestra.json limits.max-parallel"
+  serial-paths:          # touching any of these => task runs alone in its batch
+    - "**/package.json"
+    - "**/pnpm-lock.yaml"
+    - "**/package-lock.json"
+    - "**/yarn.lock"
+    - "**/pyproject.toml"
+    - "**/uv.lock"
+    - "**/poetry.lock"
+    - "**/Cargo.toml"
+    - "**/Cargo.lock"
+    - "**/go.mod"
+    - "**/migrations/**"
+    - "**/schema.*"
+    - ".github/**"
+    - "**/Dockerfile"
+  accumulate: true
+  rules:
+    - id: high-risk-alone
+      when: "risk == high"
+      then: { batch-cap: 1 }
+      why: "a high-risk task must not share the working tree with other changes"
+    - id: migrations-alone
+      when: "type in [migration, infra]"
+      then: { batch-cap: 1 }
+      why: "schema/infra changes invalidate parallel tasks' assumptions"
+    - id: retry-alone
+      when: "prior-failures >= 1"
+      then: { batch-cap: 1 }
+      why: "isolate a retried task so its checks are not polluted by others"
+  default: { batch-cap: limits.max-parallel }
+  order: "ready tasks sorted by task id; fill the batch greedily, skipping tasks that violate a requirement"

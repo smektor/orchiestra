@@ -131,7 +131,11 @@ hc run --bg --name orch-<run>-<agent>[-<task>] --cwd <project> \
   <runtime command> "<agent prompt reference + task + report instruction>"
 ```
 The task text always ends with: *write your result to `<output path>`, then
-`hc send <parent> "done <path>"` or `"blocked <reason>"`*. Parents collect with
+`hc send <parent> "done <path>"` or `"blocked <reason>"`*. Two more child→parent
+messages exist: `"question <qa-path>"` (route to code-researcher, see its Q&A protocol) and
+`"handoff <path>"` (context exhausted: parent re-spawns the same agent with that handoff as pack).
+Spawned sessions also receive `ORCH_RUN, ORCH_STAGE, ORCH_ROLE, ORCH_WORKFLOW, ORCH_MODEL,
+ORCH_TIER, ORCH_EPIC, ORCH_TASK, ORCH_PROJECT_NAME` (env prefix) so runtime hooks can see them. Parents collect with
 `hc wait --children any|all`. Label keys are fixed; empty values are omitted.
 Names: lowercase `a-z0-9-_`, max 32 chars (truncate run-id first).
 
@@ -196,6 +200,10 @@ stages:
 ```
 Each stage: `id`, `agent` or `gate: user|script`, optional `per`, `parallel`,
 `max-cycles`, `hooks`, `next` (outcome → stage id; `end` terminates).
+Extended keys: `parallel: [stage ids]` on a join stage whose children carry `join: <id>`;
+`skip-if` / `skip-outcome`; `inputs` / `outputs`; `resume: rerun|ask|continue`; `scope`;
+`services` (on-demand helpers, e.g. Q&A); `max-cycles: retries:<id>` (limit from retries.yaml)
+with `next.exhausted` taken when exceeded.
 
 ---
 
@@ -215,6 +223,11 @@ rules:
     then: { tier: fast }
 default: { tier: agent-default }
 ```
+Variants: `retries.yaml` groups rules as `rule-sets.<name>.{rules,default}`;
+`decomposition.yaml` adds sections `limits, strategies, merge, parallelism`;
+`review.yaml` uses `accumulate: true`. The `when` expression language is defined once in the
+`routing.yaml` header (comparisons, and/or/not, `in [..]`, `paths any-match|all-match [globs]`;
+an unknown input makes a comparison false).
 Files: `routing.yaml` (tier/model), `decomposition.yaml` (when to split a task,
 parallelism, max task size), `context.yaml` (compaction / handoff thresholds, context
 packs), `retries.yaml` (cycle limits, escalation, when to stop and ask the user),
@@ -248,7 +261,11 @@ come from `.orchiestra/orchiestra.json` → `"checks": {"lint": "pnpm lint", ...
 - `state.json` — current snapshot: `{run, workflow, stage, epic, status, tasks: {T-001: {status, cycles, tier, agent-terminal, result}}, approvals, updated}`.
 - `events.jsonl` — append-only: `{ts, run, type, stage, task, agent, terminal, data}`;
   types: `stage-enter, stage-exit, spawn, report, decision, hook, approval, error, subagent, compaction`.
-- `results/<task>.json`, `reviews/<task>-<reviewer>.md`, `handoffs/*.md`.
+- state.json also carries `tasks.<T>.failures`, `tasks.<T>.base-ref` (HEAD at dispatch; reviewers diff against it),
+  `failures.<stage>` (non-task stages) and `cycles: {validation, final}`.
+- Run subdirs: `input/` (request), `draft/` (planning drafts until publish), `results/`, `reviews/`,
+  `packs/` (context packs: `{task}.md` or `<role>.md`), `handoffs/`, `qa/` (`<n>.q.md`/`<n>.a.md`),
+  `feedback/` (gate feedback), `logs/` (hook output), `analysis/` (log-analyzer), `prompts/` (effective agent prompts).
 Source of truth for resume: `orch-state resume <run>` prints the next stage + pending tasks.
 Run id: `<workflow-initial>-<YYYYMMDD>-<HHMM>-<slug>`, e.g. `i-20261126-1810-auth`.
 

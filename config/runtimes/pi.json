@@ -1,0 +1,36 @@
+{
+  "id": "pi",
+  "command": "pi --model {model} --append-system-prompt {prompt_file}",
+  "agent-dir": {
+    "system": null,
+    "project": null
+  },
+  "render-agents": false,
+  "prompt-mode": "file",
+  "models": {
+    "fast": "anthropic/claude-haiku-5-5",
+    "standard": "anthropic/claude-sonnet-5-5",
+    "deep": "anthropic/claude-opus-5-5"
+  },
+  "capabilities": {
+    "read": [
+      "read",
+      "grep",
+      "find",
+      "ls"
+    ],
+    "write": [
+      "edit",
+      "write"
+    ],
+    "shell": [
+      "bash"
+    ],
+    "web": [],
+    "memory": [],
+    "delegate": [
+      "bash"
+    ]
+  },
+  "_note": "Flags verified against `pi --help` (--model provider/id, --append-system-prompt accepts text or a file). Swap models per project in .orchiestra/runtimes/pi.json; `pi --list-models` shows options."
+}

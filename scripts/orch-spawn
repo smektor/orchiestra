@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# orch-spawn <agent-id> --run R --stage S [--epic E] [--task T] [--tier fast|standard|deep]
+#            [--runtime RT] [--name N] [--dry-run] "<task text>"      (architecture §4)
+set -euo pipefail
+. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
+usage() { sed -n '2,3p' "$0" | sed 's/^# //'; }
+[[ $# -ge 1 ]] || { usage; exit 2; }
+case "$1" in -h|--help) usage; exit 0;; esac
+agent="$1"; shift
+RUN=""; STAGE=""; EPIC=""; TASK=""; TIER=""; RT=""; NAME=""; DRY=0; TEXT=""
+while (( $# )); do case "$1" in
+  --run) RUN="$2"; shift;; --stage) STAGE="$2"; shift;; --epic) EPIC="$2"; shift;; --task) TASK="$2"; shift;;
+  --tier) TIER="$2"; shift;; --runtime) RT="$2"; shift;; --name) NAME="$2"; shift;; --dry-run) DRY=1;;
+  -h|--help) usage; exit 0;; --) shift; TEXT="$*"; break;; -*) die "unknown arg $1";; *) TEXT="$1";; esac; shift; done
+[[ -n "$RUN" && -n "$STAGE" && -n "$TEXT" ]] || die "need --run, --stage and task text"
+proj="$(find_project)"; [[ -n "$proj" ]] || die "no .orchiestra/ above $PWD"
+export ORCH_PROJECT="$proj"; OC="$ORCH_REPO/scripts/orch-config"
+sub=agents; [[ "$agent" == review-* ]] && sub=reviewers
+src="$("$OC" path "$sub/$agent.md")" || exit 1
+eff="$(mktemp)"; "$OC" get "$sub/$agent.md" > "$eff"
+cfg="$("$OC" get orchiestra.json)"
+[[ -n "$RT" ]] || RT="$(jq -r --arg a "$agent" '.runtime."per-agent"[$a] // .runtime.default // "claude-code"' <<<"$cfg")"
+rjson="$("$OC" get "runtimes/$RT.json")"
+# tier: explicit > policy decision (caller passes --tier) > agent default
+[[ -n "$TIER" ]] || TIER="$(fm_get "$eff" tier)"; TIER="${TIER:-standard}"
+model="$(jq -r --arg t "$TIER" '.models[$t] // empty' <<<"$rjson")"; [[ -n "$model" ]] || die "no model for tier $TIER in runtime $RT"
+wf="$(fm_get "$eff" workflow)"
+if [[ "$wf" == shared || -z "$wf" ]]; then case "$RUN" in p-*) wf=planning;; i-*) wf=implementation;; esac; fi
+pname="$(jq -r '.project.name // empty' <<<"$cfg")"; [[ -n "$pname" ]] || pname="$(basename "$proj")"
+sdir="$(jq -r '.paths.state // ".orchiestra/runs"' <<<"$cfg")"
+rundir="$proj/$sdir/$RUN"
+# prompt file = effective agent body
+pf="$rundir/prompts/$agent.md"
+output="$(fm_get "$eff" outputs)"; output="${output//\{run\}/$RUN}"; output="${output//\{task\}/$TASK}"; output="${output//\{epic\}/$EPIC}"
+[[ -n "$output" ]] || output=".orchiestra/runs/$RUN/results/$agent.json"
+# name: orch-<run>-<agent>[-<task>] -> lowercase a-z0-9-_, max 32 (truncate run-id first)
+if [[ -z "$NAME" ]]; then
+  suffix="-$agent"; [[ -n "$TASK" ]] && suffix+="-$TASK"
+  suffix="$(tr 'A-Z' 'a-z' <<<"$suffix" | tr -c 'a-z0-9_\n-' '-')"
+  runp="$(tr 'A-Z' 'a-z' <<<"$RUN" | tr -c 'a-z0-9_\n-' '-')"
+  runp="${runp#?-????????-}"         # drop "<wf>-YYYYMMDD-": HHMM-slug is the distinctive part (full id is in orch.run label)
+  room=$(( 32 - 5 - ${#suffix} ))   # "orch-" prefix
+  if (( room < 1 )); then NAME="$(cut -c1-32 <<<"orch$suffix")"; else NAME="orch-${runp:0:room}$suffix"; fi
+fi
+[[ "$NAME" =~ ^[a-z0-9_-]{1,32}$ ]] || die "bad name: $NAME"
+parent="${HC_TERMINAL_ID:-}"
+reply="${parent:-<parent>}"
+full="Act as the orch-$agent agent (prompt: $pf). Project: $proj. Run: $RUN. Stage: $STAGE${EPIC:+. Epic: $EPIC}${TASK:+. Task: $TASK}.
+Read config only via 'orch-config get <path>'.
+
+TASK: $TEXT
+
+When finished write your result to $output, then run: hc send $reply \"done $output\" (or \"blocked <reason>\" if stuck)."
+cmdline="$(jq -r --arg m "$model" --arg p "$pf" '.command|gsub("\\{model\\}";$m)|gsub("\\{prompt_file\\}";$p)' <<<"$rjson")"
+labels=(orch=1 "orch.project=$pname" "orch.workflow=$wf" "orch.run=$RUN" "orch.stage=$STAGE" "orch.role=$agent"
+        "orch.epic=$EPIC" "orch.task=$TASK" "orch.model=$model" "orch.tier=$TIER" "orch.parent=$parent")
+args=(hc run --bg --name "$NAME" --cwd "$proj")
+for l in "${labels[@]}"; do [[ "${l#*=}" == "" ]] || args+=(--label "$l"); done
+read -ra cmdv <<<"$cmdline"
+envv=(env "ORCH_RUN=$RUN" "ORCH_STAGE=$STAGE" "ORCH_ROLE=$agent" "ORCH_WORKFLOW=$wf" "ORCH_MODEL=$model" "ORCH_TIER=$TIER" "ORCH_PROJECT_NAME=$pname" "ORCH_PROJECT=$proj")
+[[ -z "$EPIC" ]] || envv+=("ORCH_EPIC=$EPIC"); [[ -z "$TASK" ]] || envv+=("ORCH_TASK=$TASK")
+args+=("${envv[@]}" "${cmdv[@]}" "$full")
+if (( DRY )); then
+  printf 'prompt file: %s (from %s)\n' "$pf" "$src"; printf '%q ' "${args[@]}"; echo; rm -f "$eff"; exit 0
+fi
+mkdir -p "$(dirname "$pf")"; fm_body "$eff" > "$pf"; rm -f "$eff"
+out="$("${args[@]}")" || die "hc run failed"; echo "$out"
+"$ORCH_REPO/scripts/orch-state" event "$RUN" spawn --stage "$STAGE" --task "$TASK" --agent "$agent" --data "$(jq -nc --arg n "$NAME" --arg m "$model" --arg t "$TIER" '{name:$n,model:$m,tier:$t}')" >/dev/null 2>&1 || true

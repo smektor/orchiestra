@@ -1,0 +1,96 @@
+# ---------------------------------------------------------------------------
+# Routing policy — which model TIER an agent spawn gets (architecture §8).
+# Evaluated by the orchestrator before EVERY `orch-spawn`; the result is passed as --tier.
+# Precedence (§4): explicit --tier from the user/task frontmatter `tier:` > this policy > agent default.
+#
+# Inputs (the orchestrator supplies all of them; unknown -> use the value in brackets):
+#   role              agent id being spawned (e.g. task-implementer, review-security)
+#   agent-tier        `tier` from that agent's frontmatter                    [standard]
+#   previous-tier     tier used by the last attempt of this agent on this task/stage [none]
+#   risk              task frontmatter risk: low | medium | high              [medium]
+#   type              task frontmatter type: feature | bugfix | refactor | test | docs | config | migration | infra [feature]
+#   files-estimate    task frontmatter estimate-files (int)                   [0]
+#   cross-module      true if task `files` span >= 2 top-level modules        [false]
+#   prior-failures    tasks.<T>.failures (+ cycles for fix-agent) on this task [0]
+#   read-only         true if the agent's capabilities lack write and shell   [false]
+#   paths             task `files` list (globs) — for `any-match`              [[]]
+#
+# Expression language (`when`), shared by all policies:
+#   literals   42, true, false, bare ids (low, task-implementer), "strings", [a, b]
+#   compare    == != < <= > >=        bool   and, or, not, ( )
+#   membership x in [a, b]            globs  paths any-match ["src/auth/**"]  (also all-match)
+#   A comparison with an unknown input is false. Never guess a value.
+#
+# Evaluation: walk `rules` top to bottom, FIRST match wins; no match -> `default`.
+# `then.tier`:  fast | standard | deep | agent-default
+#               | escalate  = one step above previous-tier (or above agent-tier if none):
+#                             fast -> standard -> deep -> deep
+# Then clamp to `bounds`. Log: orch-state event <run> decision --data
+#   '{"policy":"routing","rule":"<id>","tier":"<tier>","why":"<why>"}'
+# ---------------------------------------------------------------------------
+id: routing
+inputs: [role, agent-tier, previous-tier, risk, type, files-estimate, cross-module, prior-failures, read-only, paths]
+
+bounds:
+  # orchestrators coordinate and run long; deep is never worth it for them
+  max-tier: { planning-orchestrator: standard, implementation-orchestrator: standard, review-orchestrator: standard }
+  # judgment-heavy roles never go below
+  min-tier: { planning-architect: deep, final-reviewer: deep, review-security: standard, task-validator: standard }
+
+rules:
+  - id: repeated-failure
+    when: "prior-failures >= 2"
+    then: { tier: deep }
+    why: "two failures on the same task mean the problem is harder than estimated; stop climbing step by step"
+
+  - id: retry-escalates
+    when: "prior-failures == 1"
+    then: { tier: escalate }
+    why: "a retry on the same tier rarely succeeds"
+
+  - id: architect-deep
+    when: "role in [planning-architect, final-reviewer]"
+    then: { tier: deep }
+    why: "solution design and epic-wide review decide the quality of everything downstream"
+
+  - id: high-risk-writers
+    when: "risk == high and role in [task-implementer, fix-agent, review-architecture, review-security]"
+    then: { tier: deep }
+    why: "high-risk changes (data, auth, public API) are expensive to get wrong"
+
+  - id: security-paths
+    when: "role in [task-implementer, review-security] and paths any-match [\"**/auth/**\", \"**/security/**\", \"**/crypto/**\", \"**/*secret*\", \"**/*token*\", \"**/permissions/**\", \"**/middleware/**\"]"
+    then: { tier: deep }
+    why: "security-sensitive paths: subtle bugs are invisible to tests"
+
+  - id: migrations
+    when: "type in [migration, infra] and role in [task-implementer, fix-agent]"
+    then: { tier: deep }
+    why: "migrations and infra changes are hard to roll back"
+
+  - id: large-cross-module
+    when: "role == task-implementer and cross-module and files-estimate >= 6"
+    then: { tier: deep }
+    why: "many files across modules need the strongest reasoning to stay consistent"
+
+  - id: cheap-lookups
+    when: "read-only and role in [code-researcher, log-analyzer] and not cross-module"
+    then: { tier: fast }
+    why: "single-scope lookups and log triage are retrieval, not reasoning"
+
+  - id: trivial-tasks
+    when: "role in [task-implementer, fix-agent] and type in [docs, config] and risk == low and files-estimate <= 3"
+    then: { tier: fast }
+    why: "small low-risk docs/config edits do not need a strong model"
+
+  - id: light-reviews
+    when: "role in [review-code-quality, review-tests, review-performance] and risk == low and files-estimate <= 3"
+    then: { tier: fast }
+    why: "a short low-risk diff is reviewable by a fast model"
+
+  - id: memory-and-flow
+    when: "role in [memory-manager, flow-improver]"
+    then: { tier: standard }
+    why: "deciding what to remember needs judgment, but no deep reasoning"
+
+default: { tier: agent-default }

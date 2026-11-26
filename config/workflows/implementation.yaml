@@ -1,0 +1,185 @@
+# ---------------------------------------------------------------------------
+# Implementation workflow — stage graph (architecture §7). Driven by implementation-orchestrator.
+#
+# Execution rules: identical to workflows/planning.yaml (read its header for the stage
+# keys: agent, gate, parallel, join, per, max-cycles, skip-if, resume, next, exhausted).
+# Additional keys used here:
+#   per: task      the stage runs once per task; each instance has its own outcome and
+#                  follows `next` independently. Task instances of the same stage may run
+#                  concurrently only as allowed by policies/decomposition.yaml `parallelism`.
+#   hooks: <event> workflow hook event (architecture §9) run by the orchestrator; hook ids
+#                  come from orchiestra.json `.hooks.<event>`, commands from `.checks.<id>`.
+#   scope          passed to the agent: task | fixed-findings | epic
+#
+# Task status (state.json tasks.<T>.status):
+#   pending -> running -> review -> checks -> fixing -> done
+#   escalated (waiting for user) | skipped (user decision) | failed (aborted)
+# Counters (state.json tasks.<T>): cycles (fix cycles used), failures (agent failures,
+#   = routing `prior-failures`), tier (last tier used). Run-level: state.cycles.final.
+#
+# Resume: `orch-state resume <run>` prints state.stage + tasks not done. For per-task
+# stages each task resumes at the stage implied by its status (running->implement,
+# review->review, checks->checks, fixing->fix, escalated->ask-user). A task whose
+# `agent-terminal` is still alive is collected, never re-spawned.
+# ---------------------------------------------------------------------------
+id: implementation
+entry: start
+
+stages:
+  - id: start
+    agent: implementation-orchestrator     # inline: resume-first, load epic, verify approval, build task table
+    inputs: .orchiestra/plans/{epic}/epic.md, .orchiestra/plans/{epic}/tasks/*.md
+    # fail = epic not approved, dependency cycle, unknown depends-on, or overlapping files with no dependency edge
+    resume: rerun
+    next: { ok: dispatch, resumed: dispatch, fail: ask-user }
+
+  - id: dispatch
+    agent: implementation-orchestrator     # inline: ready set + batch per policies/decomposition.yaml parallelism
+    resume: rerun
+    # ok = a batch was launched; wait = tasks running, none ready; none-left = all done/skipped;
+    # stuck = nothing running, nothing ready, some escalated/pending-on-escalated
+    next: { ok: implement, wait: dispatch, none-left: final-checks, stuck: ask-user }
+
+  - id: implement
+    per: task
+    agent: task-implementer
+    hooks: pre-task                        # run before spawn; blocking failure -> outcome blocked
+    inputs: .orchiestra/runs/{run}/packs/{task}.md   # context pack, policies/context.yaml
+    outputs: .orchiestra/runs/{run}/results/{task}.json
+    resume: collect
+    # fail/blocked -> validate decides (policies/retries.yaml: retry with escalated tier or ask-user)
+    next: { ok: review, fail: validate, blocked: validate }
+
+  - id: review
+    per: task
+    agent: review-orchestrator             # selects reviewers via policies/review.yaml, spawns them in parallel, aggregates
+    scope: task
+    outputs: .orchiestra/runs/{run}/reviews/{task}-summary.md, .orchiestra/runs/{run}/reviews/{task}-<reviewer>.md
+    resume: collect
+    next: { pass: checks, fail: checks }   # review verdict is consumed by `validate`; checks always run
+
+  - id: checks
+    per: task
+    gate: script
+    hooks: post-task
+    outputs: .orchiestra/runs/{run}/logs/{task}-<hook-id>.log
+    resume: rerun
+    next: { ok: validate, fail: diagnose }
+
+  - id: diagnose
+    per: task
+    agent: log-analyzer                    # one spawn for all failing logs of this task
+    inputs: .orchiestra/runs/{run}/logs/{task}-*.log, results/{task}.json
+    outputs: .orchiestra/runs/{run}/analysis/{task}-<hook-id>.json   # {check, location, probable-cause, owner}
+    resume: rerun
+    next: { ok: validate }
+
+  - id: validate
+    per: task
+    agent: implementation-orchestrator     # inline: result ok AND blocking hooks exit 0 AND review verdict pass
+    # Non-pass outcomes are chosen by policies/retries.yaml (rule-set `task-validation`).
+    resume: rerun
+    next:
+      pass: task-done
+      fix: fix
+      rerun-checks: checks                 # flaky: once, no cycle consumed
+      retry: implement                     # implementer failure: re-spawn (tier per routing.yaml)
+      accept-with-notes: task-done         # only minor/nit left after cycles exhausted
+      ask-user: ask-user
+
+  - id: fix
+    per: task
+    agent: fix-agent
+    max-cycles: limits.fix-cycles-per-task # counter tasks.<T>.cycles
+    inputs: reviews/{task}-summary.md (blocker+major only), analysis/{task}-*.json (owner fix|implementer), task file
+    outputs: .orchiestra/runs/{run}/results/{task}-fix-{n}.json   # per-finding status: fixed | not-fixed | disputed
+    resume: rerun
+    next: { ok: re-review, fail: validate, exhausted: validate }
+
+  - id: re-review
+    per: task
+    agent: review-orchestrator
+    scope: fixed-findings                  # only reviewers that reported blocker/major, only their findings + the fix diff
+    outputs: .orchiestra/runs/{run}/reviews/{task}-summary.md (new revision section)
+    resume: collect
+    next: { pass: checks, fail: checks }   # re-validation = checks again, then validate
+
+  - id: task-done
+    per: task
+    agent: implementation-orchestrator     # inline: status=done, run post-review hooks (non-blocking), log
+    hooks: post-review
+    resume: rerun
+    next: { ok: dispatch }
+
+  - id: ask-user
+    gate: user
+    # One message: task id, failed hook ids / finding ids, cycles used, probable-cause, options.
+    resume: ask
+    next:
+      retry: implement                     # user chose retry (routing escalates on prior-failures)
+      extra-fix: fix                       # grants exactly one more fix cycle for this task
+      edited: checks                       # user fixed it manually -> re-validate
+      skip: dispatch                       # task skipped; dependants become `skipped` too
+      replan: end                          # end-status: replan -> run orch-plan with this epic (reuse)
+      abort: end                           # end-status: aborted
+
+  # ---------------- epic completion ----------------
+  - id: final-checks
+    gate: script
+    hooks: post-epic
+    outputs: .orchiestra/runs/{run}/logs/epic-<hook-id>.log
+    resume: rerun
+    next: { ok: final-review, fail: final-diagnose }
+
+  - id: final-diagnose
+    agent: log-analyzer
+    inputs: .orchiestra/runs/{run}/logs/epic-*.log
+    outputs: .orchiestra/runs/{run}/analysis/epic-<hook-id>.json
+    resume: rerun
+    next: { ok: final-review }
+
+  - id: final-review
+    agent: review-orchestrator             # spawns final-reviewer + orchiestra.json review.final-reviewers (policies/review.yaml `final`)
+    scope: epic
+    outputs: .orchiestra/runs/{run}/reviews/final-summary.md
+    resume: collect
+    next: { pass: final-validate, fail: final-validate }
+
+  - id: final-validate
+    agent: implementation-orchestrator     # inline: post-epic hooks ok AND final verdict pass; else retries.yaml `final-validation`
+    resume: rerun
+    next: { pass: approve-final, fix: final-fix, accept-with-notes: approve-final, ask-user: final-ask-user }
+
+  - id: final-fix
+    agent: fix-agent                       # one spawn per affected task (findings mapped to tasks by file), sequential
+    max-cycles: limits.final-review-cycles # counter state.cycles.final
+    outputs: .orchiestra/runs/{run}/results/epic-fix-{n}.json
+    resume: rerun
+    next: { ok: final-checks, fail: final-ask-user, exhausted: final-ask-user }
+
+  - id: final-ask-user
+    gate: user
+    resume: ask
+    next: { extra-fix: final-fix, accept: approve-final, replan: end, abort: end }
+
+  - id: approve-final
+    gate: user
+    skip-if: "not approval.final"
+    skip-outcome: approved
+    # Show reviews/final-summary.md verdict + open minor findings + task table.
+    resume: ask
+    next: { approved: memory-update, rejected: final-ask-user }
+
+  - id: memory-update
+    agent: memory-manager
+    inputs: plans/{epic}/epic.md, results/*.json, reviews/final-summary.md, decision events
+    outputs: .orchiestra/runs/{run}/results/memory.md
+    resume: rerun
+    next: { ok: retrospective, fail: retrospective }   # never blocks completion
+
+  - id: retrospective
+    agent: flow-improver                   # writes proposals only; never applies them
+    inputs: .orchiestra/runs/{run}/events.jsonl, state.json
+    outputs: .orchiestra/proposals/<date>-<slug>.md
+    resume: rerun
+    next: { ok: end, fail: end }

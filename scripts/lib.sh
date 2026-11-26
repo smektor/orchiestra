@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Shared helpers (sourced). Deps: bash, jq.
+ORCH_REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ORCH_SYS="${ORCH_HOME:-$HOME/.config/orchiestra}"
+[[ -d "$ORCH_SYS" ]] || ORCH_SYS="$ORCH_REPO/config"
+die() { echo "error: $*" >&2; exit 1; }
+# nearest ancestor of $1 (default $PWD) containing .orchiestra/ ; empty if none
+find_project() {
+  local d="${1:-${ORCH_PROJECT:-$PWD}}"; d="$(cd "$d" 2>/dev/null && pwd)" || return 0
+  while [[ "$d" != "/" ]]; do
+    [[ -d "$d/.orchiestra" ]] && { echo "$d"; return; }
+    d="$(dirname "$d")"
+  done
+}
+# layer dirs in merge order: system, project, local (only existing)
+layers() {
+  local p; p="$(find_project "${1:-}")"
+  echo "$ORCH_SYS"
+  if [[ -n "$p" ]]; then echo "$p/.orchiestra"; [[ -d "$p/.orchiestra/local" ]] && echo "$p/.orchiestra/local"; fi
+  return 0
+}
+# frontmatter value of key; $1 file $2 key
+fm_get() { awk -v k="$2" 'NR==1&&$0!="---"{exit} NR>1&&$0=="---"{exit} NR>1{i=index($0,":"); if(i&&substr($0,1,i-1)==k){v=substr($0,i+1); sub(/^[ \t]+/,"",v); sub(/[ \t]+#.*$/,"",v); print v; exit}}' "$1"; }
+fm_lines() { awk 'NR==1&&$0!="---"{exit} NR>1&&$0=="---"{exit} NR>1{print}' "$1"; }
+fm_body() { awk 'NR==1&&$0!="---"{b=1} b{print;next} NR>1&&$0=="---"{b=1;next}' "$1"; }
+# dotted/pretty path expansion of ~
+expand() { local p="$1"; echo "${p/#\~/$HOME}"; }

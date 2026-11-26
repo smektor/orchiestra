@@ -1,0 +1,121 @@
+# ---------------------------------------------------------------------------
+# Context policy — compaction / handoff thresholds and context packs (architecture §8).
+# Used by: every agent for its own context hygiene; orchestrators to build context packs.
+#
+# Inputs:
+#   role             agent id
+#   used-pct         % of the model window currently used. Read it from the runtime if it
+#                    shows it; otherwise estimate with `proxy` below and take the HIGHER value.
+#   budget           agent frontmatter `context-budget` (%)                    [60]
+#   kind             orchestrator | worker  (orchestrator = *-orchestrator ids)
+#   task-progress    worker only: none | partial | complete
+#
+# Expression language: see policies/routing.yaml header. `thresholds.rules`: first match
+# wins, evaluated at every stage boundary (orchestrators) or after every ~10 tool calls (workers).
+# Actions:
+#   continue  nothing to do
+#   wrap-up   stop exploring; finish the current step, write output, report
+#   compact   write a handoff (templates/handoff.md) to .orchiestra/runs/{run}/handoffs/<role>[-<task>]-<n>.md,
+#             log event `compaction`, compact/clear the session, re-read ONLY the handoff and continue
+#   handoff   write the handoff, report `blocked context-handoff <path>` to the parent and stop;
+#             the parent respawns the same agent fresh with the handoff in its context pack
+# ---------------------------------------------------------------------------
+id: context
+inputs: [role, used-pct, budget, kind, task-progress]
+
+proxy:
+  # rough estimate when the runtime does not show context usage (200k window)
+  tokens-per-char: 0.25           # transcript chars / 4
+  per-tool-call: 1500             # average incl. result
+  per-file-read: 4000             # whole-file read without line ranges
+  rule: "used-pct = 100 * estimated-tokens / context-window"
+
+thresholds:
+  rules:
+    - id: orchestrator-handoff
+      when: "kind == orchestrator and used-pct >= 70"
+      then: { action: handoff }
+      why: "an orchestrator past 70% starts losing early decisions; a fresh session from state.json is cheaper"
+    - id: orchestrator-compact
+      when: "kind == orchestrator and used-pct >= 50"
+      then: { action: compact }
+      why: "orchestrators live the whole run; compacting at 50% keeps room for long dispatch loops"
+    - id: worker-hard-stop
+      when: "kind == worker and used-pct >= 85"
+      then: { action: handoff }
+      why: "beyond 85% output quality and tool-call reliability drop sharply"
+    - id: worker-over-budget
+      when: "kind == worker and used-pct >= budget and task-progress != complete"
+      then: { action: handoff }
+      why: "a worker over its budget must not compact away the details of a half-done change"
+    - id: worker-near-budget
+      when: "kind == worker and used-pct >= budget - 10"
+      then: { action: wrap-up }
+      why: "the last 10% of budget is for finishing and reporting, not exploring"
+  default: { action: continue }
+
+limits:
+  max-handoffs-per-task: 2        # 3rd handoff for one task -> retries.yaml `context-exhausted` (task too big: ask-user / re-split)
+  max-handoff-lines: 80
+  qa-answer-max-lines: 60         # code-researcher answers
+
+# Context packs: what the orchestrator puts in .orchiestra/runs/{run}/packs/{task}.md (per-task agents)
+# or packs/<role>.md (stage-scoped agents)
+# (paths + short excerpts, never full transcripts). `include` in order; `never` is binding.
+# memory: queries against BaseMemory (project = orchiestra.json project.memory-project), max N notes.
+packs:
+  requirements-analyst:
+    include: ["input/request.md", "external artifacts (paths)", "existing epic.md + tasks (reuse)", "feedback/clarify-*.md"]
+    memory: { query: "request title keywords", max: 5 }
+    never: ["codebase dumps", "previous run transcripts"]
+  code-researcher:
+    include: ["the question or input/request.md", "scope paths", "existing epic.md (reuse)"]
+    memory: { query: "module names + question keywords", max: 10 }
+    never: ["plan drafts"]
+  planning-architect:
+    include: ["results/requirements.md", "results/research.md", "feedback/plan-*.md", "existing epic + changelog + escalation notes (reuse)"]
+    memory: { query: "decisions + conventions for touched modules", max: 8 }
+    never: ["raw source files beyond excerpts cited by research.md"]
+  task-designer:
+    include: ["results/plan.md", "templates/epic.md", "templates/task.md", "policies/decomposition.yaml", "latest validation-{n}.json / feedback/tasks-*.md (revision)"]
+    memory: { query: "conventions (testing, layout)", max: 5 }
+    never: ["requirements.md", "research.md (already distilled into plan.md)"]
+  task-validator:
+    include: ["draft/{epic}/epic.md", "draft/{epic}/tasks/*.md", "policies/decomposition.yaml"]
+    memory: none
+    never: ["plan.md reasoning", "designer revisions.md"]
+  task-implementer:
+    include: ["plans/{epic}/tasks/{task}.md", "epic.md sections Context + Constraints only", "results/<dep>.json summaries of depends-on tasks (files changed + notes, <= 20 lines each)", "latest handoff for this task", "orchiestra.json .checks commands"]
+    memory: { query: "conventions + decisions for task files' modules", max: 5 }
+    never: ["orchestrator conversation", "other tasks' files or diffs", "full epic task list", "review reports of other tasks"]
+  review-orchestrator:
+    include: ["task file", "results/{task}.json", "changed file list (git diff --name-only <base-ref>)", "policies/review.yaml"]
+    memory: none
+    never: ["implementer handoffs or reasoning"]
+  reviewer:                       # every review-* agent
+    include: ["git diff <base-ref> -- <task files>", "task acceptance criteria", "results/{task}.json files+tests", "reviewer checklist"]
+    memory: { query: "conventions for the reviewer's area", max: 3 }
+    never: ["implementer reasoning", "other reviewers' reports (independence)"]
+  fix-agent:
+    include: ["reviews/{task}-summary.md blocker+major findings only", "analysis/{task}-*.json with owner fix|implementer", "task file", "git diff <base-ref> -- <task files>"]
+    memory: none
+    never: ["minor/nit findings", "full review reports"]
+  log-analyzer:
+    include: ["per failing log: first error block + last 200 lines", "results/{task}.json files changed", "orchiestra.json .checks command for that hook"]
+    memory: none
+    never: ["passing logs", "source beyond files named in the error"]
+  final-reviewer:
+    include: ["plans/{epic}/epic.md", "all results/*.json", "git diff --stat <first base-ref>..HEAD", "reviews/*-summary.md verdict lines", "analysis/epic-*.json"]
+    memory: { query: "architecture decisions for the epic's modules", max: 5 }
+    never: ["per-task handoffs"]
+  memory-manager:
+    include: ["plans/{epic}/epic.md", "decision + approval events (jq filter on events.jsonl)", "reviews/final-summary.md or results/plan.md"]
+    memory: { query: "existing notes for the epic's modules (to update, not duplicate)", max: 10 }
+    never: ["raw diffs", "logs"]
+  flow-improver:
+    include: ["events.jsonl of finished runs", "state.json", "policies/*.yaml"]
+    memory: none
+    never: ["source code"]
+  orchestrator:                   # what an orchestrator re-reads after compact/handoff
+    include: ["latest handoffs/<orchestrator>-<n>.md", "orch-state resume <run>", "workflows/<workflow>.yaml"]
+    never: ["agent outputs it has already summarized in state"]

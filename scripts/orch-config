@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# orch-config path|get|explain <relpath>   — layer resolution per architecture §1
+set -euo pipefail
+. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
+usage() { cat <<U
+usage: orch-config path|get|explain <relpath> [--project DIR]
+  path     print the winning file (for merged json: the highest layer containing it)
+  get      print effective content (json deep-merged; agents/reviewers with .patch.md applied)
+  explain  list contributing layers
+env: ORCH_HOME (system dir, default ~/.config/orchiestra, else repo config/), ORCH_PROJECT
+U
+}
+[[ $# -ge 1 ]] || { usage; exit 2; }
+case "$1" in -h|--help) usage; exit 0;; esac
+cmd="$1"; rel="${2:-}"; shift $(( $# >= 2 ? 2 : $# ))
+[[ "${1:-}" == "--project" ]] && export ORCH_PROJECT="$2"
+[[ -n "$rel" ]] || { usage; exit 2; }
+case "$rel" in /*|*..*) die "relpath must be relative without ..";; esac
+mapfile -t L < <(layers)
+is_agent=0; [[ "$rel" =~ ^(agents|reviewers)/[^/]+\.md$ && "$rel" != *.patch.md ]] && is_agent=1
+hits=(); for d in "${L[@]}"; do [[ -f "$d/$rel" ]] && hits+=("$d/$rel"); done
+patches=(); if (( is_agent )); then for d in "${L[@]}"; do [[ -f "$d/${rel%.md}.patch.md" ]] && patches+=("$d/${rel%.md}.patch.md"); done; fi
+(( ${#hits[@]} )) || die "not found in any layer: $rel"
+layer_of() { local f="$1" d; for d in "${L[@]}"; do [[ "$f" == "$d/"* ]] && { [[ "$d" == "$ORCH_SYS" ]] && echo system || { [[ "$d" == */local ]] && echo local || echo project; }; return; }; done; }
+render_agent() {
+  local base="${hits[-1]}" fm body p k line; fm="$(fm_lines "$base")"; body="$(fm_body "$base")"
+  for p in "${patches[@]}"; do
+    while IFS= read -r line; do
+      [[ "$line" == \#* || "$line" != *:* ]] && continue; k="${line%%:*}"
+      if grep -q "^$k:" <<<"$fm"; then fm="$(awk -v k="$k" -v nl="$line" 'index($0,k":")==1{print nl;next}{print}' <<<"$fm")"; else fm+=$'\n'"$line"; fi
+    done < <(fm_lines "$p")
+    body+=$'\n\n## Project-specific instructions\n\n'"$(fm_body "$p")"
+  done
+  printf -- '---\n%s\n---\n%s\n' "$fm" "$body"
+}
+case "$cmd" in
+  path) echo "${hits[-1]}";;
+  get)
+    if [[ "$rel" == *.json ]]; then
+      jq -s 'reduce .[] as $x ({}; . * $x) | walk(if type=="object" then with_entries(select(.value!=null)) else . end)' "${hits[@]}"
+    elif (( is_agent )); then render_agent
+    else cat "${hits[-1]}"; fi;;
+  explain)
+    for f in "${hits[@]}"; do
+      if [[ "$rel" == *.json ]]; then r=merged; elif (( is_agent )); then r=base; else r=candidate; fi
+      echo "$(layer_of "$f")  $f  ($r)"
+    done
+    for f in "${patches[@]}"; do echo "$(layer_of "$f")  $f  (patch)"; done
+    if [[ "$rel" == *.json ]]; then echo "rule: deep merge system*project*local"; elif (( is_agent )); then echo "rule: highest full file + patches"; else echo "winner: ${hits[-1]}"; fi;;
+  *) usage; exit 2;;
+esac

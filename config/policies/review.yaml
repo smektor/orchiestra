@@ -1,0 +1,79 @@
+# ---------------------------------------------------------------------------
+# Review policy — which reviewers run, and how findings aggregate into a verdict (architecture §8).
+# Used by: review-orchestrator (stages review, re-review, final-review).
+#
+# Inputs:
+#   scope           task | fixed-findings | epic
+#   type, risk      task frontmatter (epic scope: highest risk among tasks; type = epic)
+#   paths           changed files: `git diff --name-only <base-ref>` (epic: first base-ref..HEAD)
+#   lines-changed   added+deleted lines in that diff (excluding lockfiles and generated files)
+#   modules         distinct top-level modules (first 2 path segments) in paths
+#   reviewers-override  task frontmatter `reviewers` (comma list) [none]
+#
+# Expression language: see policies/routing.yaml header.
+# Evaluation (accumulate: true — ALL matching rules apply, in order):
+#   1. scope == task:  set = orchiestra.json review.task-reviewers
+#      scope == epic:  set = [final-reviewer] + orchiestra.json review.final-reviewers
+#      scope == fixed-findings: set = reviewers with an open blocker/major for this task; skip steps 2-4
+#   2. reviewers-override present -> set = override (rules still `add`, never `remove` security)
+#   3. apply every matching rule: `add` then `remove`
+#   4. cap to `max-reviewers[scope]`, dropping in reverse `priority` order
+#   Log one `decision` event with the final set and the matched rule ids.
+# ---------------------------------------------------------------------------
+id: review
+inputs: [scope, type, risk, paths, lines-changed, modules, reviewers-override]
+accumulate: true
+
+priority: [final-reviewer, review-security, review-architecture, review-tests, review-code-quality, review-performance]
+max-reviewers: { task: 4, fixed-findings: 4, epic: 5 }
+
+rules:
+  - id: security-paths
+    when: "paths any-match [\"**/auth/**\", \"**/security/**\", \"**/crypto/**\", \"**/*secret*\", \"**/*token*\", \"**/*password*\", \"**/permissions/**\", \"**/middleware/**\", \"**/api/**\", \"**/routes/**\", \"**/*.sql\", \"**/Dockerfile\", \".github/workflows/**\", \"**/.env*\"]"
+    then: { add: [review-security] }
+    why: "auth, input boundaries, SQL, secrets and CI are where security bugs live"
+  - id: high-risk
+    when: "risk == high"
+    then: { add: [review-security, review-architecture] }
+    why: "high-risk tasks get both structural and security scrutiny"
+  - id: cross-module
+    when: "modules >= 2 or type in [refactor, migration]"
+    then: { add: [review-architecture] }
+    why: "changes spanning modules or restructuring code risk layering and dependency violations"
+  - id: data-and-hot-paths
+    when: "type == migration or paths any-match [\"**/migrations/**\", \"**/db/**\", \"**/repositories/**\", \"**/*query*\", \"**/cache/**\", \"**/workers/**\", \"**/jobs/**\"]"
+    then: { add: [review-performance] }
+    why: "queries, caches and background jobs are where N+1 and unbounded work appear"
+  - id: big-diff
+    when: "lines-changed > 400"
+    then: { add: [review-architecture] }
+    why: "a large diff needs a structural pass, not only line-level review"
+  - id: docs-only
+    when: "scope == task and paths all-match [\"**/*.md\", \"docs/**\", \"**/*.txt\"]"
+    then: { remove: [review-tests, review-performance, review-security] }
+    why: "documentation has no runtime behaviour to test or secure"
+  - id: tests-only
+    when: "scope == task and type == test"
+    then: { remove: [review-performance], add: [review-tests] }
+    why: "a test-only task is judged by test quality"
+  - id: tiny-low-risk
+    when: "scope == task and risk == low and lines-changed <= 20 and type in [docs, config]"
+    then: { remove: [review-tests, review-architecture, review-performance] }
+    why: "a <=20-line low-risk docs/config change needs one reviewer, not four"
+
+aggregation:
+  severities:
+    blocker: "wrong behaviour, data loss, security hole, broken acceptance criterion, failing build — must fix"
+    major: "likely bug, missing test for an acceptance criterion, contract/convention violation with real cost — must fix"
+    minor: "maintainability issue with low cost of delay — recorded as follow-up"
+    nit: "taste — recorded only if no linter covers it"
+  evidence: "every finding needs file:line (or file:line-range) and a quote or reproduction; findings without evidence are dropped and counted in the summary"
+  dedupe:
+    - "Same file, line ranges overlapping or within 3 lines, same category -> one finding; keep highest severity; list all reviewers."
+    - "Same root cause reported in different files -> one finding with multiple locations."
+  conflicts: "If reviewers disagree on severity, the higher wins; if one says 'not an issue', keep it and mark `disputed` for the fix-agent to answer."
+  verdict:
+    - "fail if open blockers >= 1"
+    - "fail if open majors >= 1"
+    - "pass otherwise (minors/nits listed under Follow-ups)"
+  output: ".orchiestra/runs/{run}/reviews/{task}-summary.md (epic: final-summary.md), format templates/review-report.md with `reviewer: summary`"

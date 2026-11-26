@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# project-init.sh [DIR] [--dry-run]  — scaffold <DIR>/.orchiestra/ (project layer)
+set -euo pipefail
+. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
+DIR=""; DRY=0
+for a in "$@"; do case "$a" in --dry-run) DRY=1;; -h|--help) sed -n '2p' "$0" | sed 's/^# //'; exit 0;; *) DIR="$a";; esac; done
+DIR="$(cd "${DIR:-.}" && pwd)"; O="$DIR/.orchiestra"
+name="$(basename "$DIR")"; checks='{}'
+add() { checks="$(jq -c --arg k "$1" --arg v "$2" '.[$k]=$v' <<<"$checks")"; }
+if [[ -f "$DIR/package.json" ]]; then
+  pm=npm; [[ -f "$DIR/pnpm-lock.yaml" ]] && pm=pnpm; [[ -f "$DIR/yarn.lock" ]] && pm=yarn
+  n="$(jq -r '.name // empty' "$DIR/package.json")"; [[ -z "$n" ]] || name="$n"
+  for s in lint typecheck test build; do jq -e --arg s "$s" '.scripts[$s]' "$DIR/package.json" >/dev/null 2>&1 && add "$s" "$pm run $s"; done
+  [[ "$(jq -r 'has("typecheck")' <<<"$checks")" == true ]] || { jq -e '.scripts["type-check"]' "$DIR/package.json" >/dev/null 2>&1 && add typecheck "$pm run type-check"; }
+fi
+if [[ -f "$DIR/pyproject.toml" ]]; then
+  n="$(sed -nE 's/^name *= *"([^"]+)".*/\1/p' "$DIR/pyproject.toml" | head -1)"; [[ -z "$n" ]] || name="$n"
+  grep -q ruff "$DIR/pyproject.toml" && add lint "ruff check ."
+  grep -qE 'mypy|pyright' "$DIR/pyproject.toml" && add typecheck "$(grep -q pyright "$DIR/pyproject.toml" && echo pyright || echo mypy .)"
+  grep -q pytest "$DIR/pyproject.toml" || [[ -d "$DIR/tests" ]] && add test pytest
+fi
+if [[ -f "$DIR/Makefile" ]]; then
+  for t in lint typecheck test build; do grep -qE "^$t:" "$DIR/Makefile" && add "$t" "make $t"; done
+fi
+cfg="$(jq -n --arg n "$name" --argjson c "$checks" '{version:1, project:{name:$n, "memory-project":$n}, checks:$c}')"
+echo "project: $name  checks: $checks"
+if (( DRY )); then echo "would create $O/{orchiestra.json,local/,README.md} and add .orchiestra/local/ to $DIR/.gitignore"; exit 0; fi
+mkdir -p "$O/local" "$O/plans" "$O/agents" "$O/reviewers"
+[[ -f "$O/orchiestra.json" ]] && echo "keep existing $O/orchiestra.json" || { echo "$cfg" > "$O/orchiestra.json"; echo "wrote $O/orchiestra.json"; }
+touch "$O/local/.gitkeep"
+gi="$DIR/.gitignore"
+for l in ".orchiestra/local/" ".orchiestra/runs/"; do grep -qxF "$l" "$gi" 2>/dev/null || echo "$l" >> "$gi"; done
+[[ -f "$O/README.md" ]] || cat > "$O/README.md" <<'R'
+# .orchiestra — project layer of the Orchiestra agent environment
+
+Files here override the system config (`~/.config/orchiestra`). Resolution: local > project > system.
+
+- `orchiestra.json` — deep-merged over system settings (project name, memory project, `checks`, limits, reviewers). Set a key to `null` to delete it.
+- `agents/<id>.md`, `reviewers/<id>.md` — full replacement of an agent. `agents/<id>.patch.md` — frontmatter keys override, body is appended as "Project-specific instructions".
+- `policies/*.yaml`, `workflows/*.yaml` — replace the system file entirely.
+- `local/` — gitignored personal tweaks, same layout (highest priority).
+- `plans/` — planning artifacts (committed). `runs/` — workflow state (gitignored).
+
+Inspect: `orch-config explain <relpath>`. Copy a system file to edit: `project-override.sh <relpath> [--patch]`.
+Render project agents: `apply-system.sh --project .`
+R
+echo "done: $O"

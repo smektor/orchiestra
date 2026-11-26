@@ -1,0 +1,16 @@
+{
+  "id": "claude-code",
+  "command": "claude --model {model} --append-system-prompt-file {prompt_file}",
+  "agent-dir": { "system": "~/.claude/agents", "project": ".claude/agents" },
+  "render-agents": true,
+  "settings-file": "~/.claude/settings.json",
+  "models": { "fast": "haiku", "standard": "sonnet", "deep": "opus" },
+  "capabilities": {
+    "read": ["Read", "Grep", "Glob"],
+    "write": ["Edit", "Write"],
+    "shell": ["Bash"],
+    "web": ["WebFetch", "WebSearch"],
+    "memory": ["mcp__basic-memory"],
+    "delegate": ["Bash"]
+  }
+}

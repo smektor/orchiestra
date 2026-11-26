@@ -1,0 +1,43 @@
+{
+  "run": "i-20261126-1810-auth",
+  "workflow": "implementation",
+  "stage": "review",
+  "epic": "E-001-auth",
+  "status": "running",
+  "tasks": {
+    "T-001": {
+      "status": "done",
+      "cycles": 0,
+      "failures": 0,
+      "tier": "standard",
+      "agent-terminal": null,
+      "base-ref": "3f2a9c1",
+      "result": ".orchiestra/runs/i-20261126-1810-auth/results/T-001.json"
+    },
+    "T-002": {
+      "status": "review",
+      "cycles": 1,
+      "failures": 0,
+      "tier": "deep",
+      "agent-terminal": "t118",
+      "base-ref": "7b41e0d",
+      "result": ".orchiestra/runs/i-20261126-1810-auth/results/T-002.json"
+    },
+    "T-003": {
+      "status": "pending",
+      "cycles": 0,
+      "failures": 0,
+      "tier": null,
+      "agent-terminal": null,
+      "base-ref": null,
+      "result": null
+    }
+  },
+  "cycles": { "validation": 0, "final": 0 },
+  "approvals": {
+    "plan": { "decision": "approved", "by": "user", "ts": "2026-11-26T16:02:11Z", "run": "p-20261126-1530-auth" },
+    "tasks": { "decision": "approved", "by": "user", "ts": "2026-11-26T16:40:05Z", "run": "p-20261126-1530-auth" },
+    "final": null
+  },
+  "updated": "2026-11-26T18:24:37Z"
+}

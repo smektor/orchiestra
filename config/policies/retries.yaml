@@ -1,0 +1,157 @@
+# ---------------------------------------------------------------------------
+# Retries policy — cycle limits, escalation, and when to STOP AND ASK THE USER (architecture §8).
+# Used by: both orchestrators at every failure and at every `validate` / `final-validate`
+# stage; workflow `max-cycles: retries:<id>` values are read from `limits`.
+#
+# Inputs:
+#   stage             current stage id (validate, final-validate, implement, revise-tasks, …)
+#   failure-kind      none | agent-blocked | agent-crash | no-report | check-fail |
+#                     review-fail | validation-fail | context-exhausted | gate-rejected
+#   owner             log-analyzer verdict for failing checks: implementer | fix | user | flaky | none
+#   result-status     results/{task}.json status: ok | fail | blocked
+#   verdict           review summary verdict: pass | fail
+#   open-blockers     count of open blocker findings          open-majors  count of open major findings
+#   open-minors       count of open minor+nit findings
+#   cycles            tasks.<T>.cycles (fix cycles used)      fix-limit    orchiestra.json limits.fix-cycles-per-task
+#   final-cycles      state.cycles.final                      final-limit  limits.final-review-cycles
+#   failures          tasks.<T>.failures (agent failures on this task)
+#   flaky-reruns      times checks were re-run as flaky for this task (event count)
+#   same-failure      true if the same check id failed with the same probable-cause as the previous cycle
+#   handoffs          handoff count for this task
+#   run-escalations   tasks currently `escalated` in this run
+#   consecutive-task-failures  tasks escalated in a row (reset by any task done)
+#
+# Expression language: see policies/routing.yaml header. Each rule-set has `rules`
+# (first match wins) and a `default`.
+# `then.action` is the outcome the stage takes (must exist in that stage's `next`).
+# Log every decision as a `decision` event with policy, rule-set, rule id, action, why.
+# Before any ask-user: set the task (or run) status `escalated`, run status `waiting-user`,
+# and send ONE message built from `ask-user.message`.
+# ---------------------------------------------------------------------------
+id: retries
+inputs: [stage, failure-kind, owner, result-status, verdict, open-blockers, open-majors, open-minors, cycles, fix-limit, final-cycles, final-limit, failures, flaky-reruns, same-failure, handoffs, run-escalations, consecutive-task-failures]
+
+limits:
+  clarification: 2            # planning: discovery <-> clarify rounds
+  plan-gate: 3                # planning: architect re-runs after plan rejections
+  task-validation: 2          # planning: revise-tasks cycles (state.cycles.validation)
+  task-gate: 3                # planning: task-gate rejections before asking continue/re-scope/abort
+  agent-retries: 1            # re-spawns after blocked/crash/no-report, per agent per task
+  flaky-reruns: 1             # check re-runs classified flaky, per task (no cycle consumed)
+  report-timeout-min: { fast: 15, standard: 30, deep: 45 }   # no report after this -> failure-kind no-report
+  max-escalated-tasks: 2      # run pauses when this many tasks are escalated at once
+
+rule-sets:
+  # ---- any stage, before stage-specific rules: agent did not deliver ----
+  agent-failure:
+    rules:
+    - id: run-is-sick
+      when: "run-escalations >= 2 or consecutive-task-failures >= 2"
+      then: { action: ask-user, ask: run-paused }
+      why: "two failing tasks in a row usually means the plan or environment is wrong, not the task"
+    - id: crash-once
+      when: "failure-kind in [agent-crash, no-report] and failures < 1"
+      then: { action: retry, tier: same }
+      why: "a crash or silent agent is usually infrastructural; one clean respawn is cheap"
+    - id: blocked-once
+      when: "failure-kind == agent-blocked and failures < 1"
+      then: { action: retry, tier: escalate, with: "blocked reason + code-researcher answer if the reason is a question" }
+      why: "a blocked agent with its reason answered and a stronger model often succeeds"
+    - id: context-too-small
+      when: "failure-kind == context-exhausted and handoffs >= 2"
+      then: { action: ask-user, ask: task-too-big }
+      why: "three sessions could not finish it: the task must be re-split (decomposition.yaml), not retried"
+    - id: give-up
+      when: "failures >= 1"
+      then: { action: ask-user, ask: agent-failed }
+      why: "bounded execution: one retry per agent per task"
+    default: { action: retry, tier: same }
+
+  # ---- implementation: stage `validate` (per task) ----
+  task-validation:
+    rules:
+    - id: pass
+      when: "result-status == ok and failure-kind == none and verdict == pass"
+      then: { action: pass }
+      why: "result ok, blocking checks green, no open blocker/major"
+    - id: implementer-failed
+      when: "result-status in [fail, blocked]"
+      then: { action: "evaluate agent-failure" }
+      why: "implementer did not deliver; agent-failure rules decide retry vs ask"
+    - id: needs-user
+      when: "owner == user"
+      then: { action: ask-user, ask: environment }
+      why: "missing credentials, services or decisions cannot be fixed by an agent"
+    - id: flaky
+      when: "owner == flaky and flaky-reruns < 1 and open-blockers == 0 and open-majors == 0"
+      then: { action: rerun-checks }
+      why: "one re-run separates flakes from real failures; it does not consume a fix cycle"
+    - id: same-failure-again
+      when: "same-failure"
+      then: { action: ask-user, ask: fix-ineffective }
+      why: "the fix did not change the failure; another identical cycle will not either"
+    - id: fix-cycle
+      when: "cycles < fix-limit"
+      then: { action: fix }
+      why: "default bounded loop: one implement -> review -> fix cycle per task"
+    - id: only-minors-left
+      when: "cycles >= fix-limit and open-blockers == 0 and open-majors == 0 and failure-kind != check-fail"
+      then: { action: accept-with-notes }
+      why: "minor/nit findings never block; they are recorded in results/{task}.json follow-ups"
+    default: { action: ask-user, ask: cycles-exhausted }
+
+  # ---- implementation: stage `final-validate` ----
+  final-validation:
+    rules:
+    - id: pass
+      when: "failure-kind == none and verdict == pass"
+      then: { action: pass }
+      why: "post-epic checks green and final reviewers found no blocker/major"
+    - id: needs-user
+      when: "owner == user"
+      then: { action: ask-user, ask: environment }
+      why: "environment problems are not fixable by agents"
+    - id: final-fix
+      when: "final-cycles < final-limit"
+      then: { action: fix }
+      why: "one bounded epic-level fix round"
+    - id: only-minors-left
+      when: "open-blockers == 0 and open-majors == 0 and failure-kind != check-fail"
+      then: { action: accept-with-notes }
+      why: "minor findings are reported to the user at approve-final, not fixed automatically"
+    default: { action: ask-user, ask: cycles-exhausted }
+
+  # ---- planning loops ----
+  planning:
+    rules:
+    - id: validation-exhausted
+      when: "stage == revise-tasks and cycles >= 2"   # = limits.task-validation
+      then: { action: exhausted }
+      why: "two revisions without PASS means the plan, not the wording, is the problem; the user decides"
+    - id: gate-rejections
+      when: "failure-kind == gate-rejected and cycles >= 3"   # = limits.task-gate / plan-gate
+      then: { action: ask-user, ask: continue-rescope-abort }
+      why: "three rejections of the same gate: ask whether to continue, re-scope or abort"
+    default: { action: continue }
+
+ask-user:
+  message: |
+    [orchiestra] {run} — {task|epic} needs a decision ({ask})
+    What failed: {hook ids with exit codes | finding ids with severity | agent + blocked reason}
+    Tried: {cycles} fix cycle(s), {failures} agent retr(ies), tiers {tiers used}
+    Probable cause: {analysis probable-cause, 1 line}
+    Evidence: {paths: logs/…, analysis/…, reviews/…}
+    Options: {options for this ask}  -> reply with one word
+  options:
+    environment: [retry, edited, skip, abort]
+    fix-ineffective: [retry, extra-fix, edited, skip, replan]
+    cycles-exhausted: [extra-fix, edited, skip, replan, abort]
+    agent-failed: [retry, edited, skip, replan, abort]
+    task-too-big: [replan, edited, skip]
+    run-paused: [retry, replan, abort]
+    continue-rescope-abort: [continue, replan, abort]
+  rules:
+    - "Never infer an answer from silence or ambiguity — ask again."
+    - "`retry` resets nothing: failures stays, so routing escalates the tier."
+    - "`extra-fix` grants exactly one additional cycle (fix-limit + 1 for this task only), logged as an approval event."
+    - "`skip` marks the task skipped and every task that depends on it skipped; the epic cannot pass final-validate with skipped tasks unless the user accepts at approve-final."
