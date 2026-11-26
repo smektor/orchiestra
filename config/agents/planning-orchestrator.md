@@ -98,8 +98,9 @@ Load `orch-config get workflows/planning.yaml` once per (re)start. For the curre
      planning-architect → `questions` if `plan.md` `status: needs-answers`, else `ok`;
      otherwise `ok`.
    - `question <qa-path>`: Q&A service (§4a); then keep waiting for this child.
-   - `handoff <path>`: increment `handoffs.<stage>`; if it now exceeds context.yaml
-     `limits.max-handoffs-per-task` → treat as failure kind `context-exhausted` (step 6);
+   - `handoff <path>`: increment `handoffs.<stage>`; context-exhausted when the handoff
+     count is `>= max-handoffs-per-task` (context.yaml `limits`, i.e. reached) → treat as
+     failure kind `context-exhausted` (step 6);
      else respawn the same agent (same tier, routing not re-run) with the handoff added to
      its pack. Not a failure, not a re-entry.
    - `blocked <reason>`, or no report / missing or empty output / terminal gone → step 6.
@@ -112,7 +113,10 @@ Load `orch-config get workflows/planning.yaml` once per (re)start. For the curre
      `failures.<stage>`, `previous-tier` = last tier). Add the blocked reason to the pack.
    - `action: ask-user` → show the reason and `ask` kind; choices retry / abort. Retry
      resets nothing; abort → §8 with status `aborted`.
-7. `hc rm` (or `orch-reap <run>`) the child terminal after its report is collected.
+7. After collecting a child's report, reap **only that child by its address** (the one
+   recorded for this spawn, `hc get <name> --json .address`):
+   `orch-reap <run> --terminal <addr>`. Never call a bare `orch-reap <run>` — parallel
+   siblings (discovery) may still be working; `orch-reap` skips `working` terminals anyway.
 
 ### 4a. Q&A service (`question <qa-path>`)
 1. Check planning.yaml `services`: the asker's stage is in `for-stages` and fewer than

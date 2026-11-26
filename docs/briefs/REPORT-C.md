@@ -98,3 +98,21 @@ every user gate has an options table, and every option is a key of that gate's `
 - D (doctor): accept the stage keys `cwd, counter, resets, end-status, run, scope, join, services, skip-outcome`, the `next` target
   `@return`, and `retries:<key>` limits. Validate that ask-user options ⊆ `next` (the python check above can serve as the spec).
 - A/B: read gate options only from `retries.yaml ask-user.options`, and set `escalation.ask` to the ask names listed in the workflow comments.
+
+## Fix round 2
+Re-validated: YAML/JSON parse; agent ids, `next` targets, `end-status`, `exhausted` and gate options ⊆ `next`
+all hold; `scripts/doctor.sh` → 0 failures (warnings only: scripts not yet on PATH).
+- **Decision 2 — fixed.** `orchiestra.json`: `checks.setup: null` and `worktree: {dir: "${XDG_CACHE_HOME:-~/.cache}/orchiestra/worktrees", link: []}`,
+  both documented in `$comment` (detection rules, `setup` hook event logged by orch-worktree, exit 4).
+- **Setup failure (exit 4) → ask-user — fixed.** New outcome `setup-failed` on `dispatch` and `implement` → ask-user ask `setup-failed`
+  [retry, skip, abort]; on `final-checks` → final-ask-user ask `setup-failed` [edited, abort]. Options table updated in retries.yaml.
+- **Decision 3 — fixed.** implementation.yaml header: worktrees at `<worktree.dir>/<project-name>/<run>/<T>` (+ `_integration`, `final`), outside
+  the project; state.example.json path updated.
+- **Decision 4 — fixed.** implementation.yaml header + stages: one final model (`final` worktree created at the first final-checks, recorded
+  under state `.final`, all final stages incl. final-fix run in it, fixes edit it directly, `integrate` merges it). Only counter
+  `cycles.final-fix` (limit `cycles.final-limit`); grep finds no `cycles.final` in config/. state.example.json gains `.final {worktree,
+  base-ref, merge-commit}`; retries.yaml already used `cycles.final-fix`.
+- **Decision 6 — fixed (C side).** implementation.yaml header: orchestrator is the only `hook` event logger, except `setup` (orch-worktree).
+- **Decision 7 — fixed.** Wording "handoff count >= max-handoffs-per-task (i.e. reached)" in retries.yaml, context.yaml (header + limit comment)
+  and planning.yaml header.
+- **N6 — fixed.** Task branch `orch-task/<run>/<T>` in implementation.yaml header (with the reason).

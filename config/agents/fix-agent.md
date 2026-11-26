@@ -17,8 +17,8 @@ Make the listed findings go away with the **smallest correct change**. You are n
 second implementer: nothing outside the listed findings changes.
 
 ## Inputs (what you receive — and nothing else)
-- Your **cwd is the task worktree** `.orchiestra/worktrees/{run}/{task}`; edit and test only
-  there. Run files are absolute paths into the main tree's `.orchiestra/runs/{run}/`.
+- Your **cwd is a worktree**: the task worktree (`tasks.{task}.worktree`) in stage `fix`,
+  the `final` worktree in stage `final-fix`; edit and test only there. Run files are absolute paths into the main tree's `.orchiestra/runs/{run}/`.
 - `{task}`, `{cycle}`, the `--output` path, and an explicit list of finding ids (`F-n`)
   and/or analysis files. Stage `fix`: summary `reviews/{task}-summary.md`, output
   `results/{task}-fix-{cycle}.json`. Stage `final-fix`: summary `reviews/final-summary.md`

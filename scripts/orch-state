@@ -45,7 +45,7 @@ case "$cmd" in
       {run:$run, workflow:$wf, stage:$stage, epic:$epic, status:"running",
        "run-base":(if $base=="" then null else $base end), branch:(if $branch=="" then null else $branch end),
        tasks:(($tasks|split(",")|map(select(length>0))) | map({key:., value:{status:"pending",cycles:0,failures:0,handoffs:0,"fix-limit":($lim["fix-cycles-per-task"] // 1),tier:null,"agent-terminal":null,"base-ref":null,worktree:null,result:null}}) | from_entries),
-       cycles:(if $wf=="implementation" then {validation:0,final:0,"final-fix":0,"final-limit":($lim["final-review-cycles"] // 1)} else {} end), failures:{}, handoffs:{}, escalation:null,
+       cycles:(if $wf=="implementation" then {validation:0,"final-fix":0,"final-limit":($lim["final-review-cycles"] // 1)} else {} end), failures:{}, handoffs:{}, escalation:null,
        approvals:{}, updated:$ts}' > "$d/state.json"
     : > "$d/events.jsonl"
     "$0" event "$run" stage-enter --stage "${entry:-}" >/dev/null

@@ -18,9 +18,9 @@
 #   compact   write a handoff (templates/handoff.md) to .orchiestra/runs/{run}/handoffs/<role>[-<task>]-<n>.md,
 #             log event `compaction`, compact/clear the session, re-read ONLY the handoff and continue
 #   handoff   write the handoff, send `handoff <path>` to the parent (never `blocked …`) and stop.
-#             The parent increments handoffs (tasks.<T>.handoffs | handoffs.<stage>); below
-#             limits.max-handoffs-per-task it respawns the same agent fresh with the handoff in its
-#             context pack, at the limit it evaluates retries.yaml with failure-kind context-exhausted.
+#             The parent increments handoffs (tasks.<T>.handoffs | handoffs.<stage>). If the count is
+#             >= limits.max-handoffs-per-task (i.e. reached) -> retries.yaml failure-kind context-exhausted;
+#             otherwise it respawns the same agent fresh with the handoff in its context pack.
 #             Orchestrators (no parent agent) write the handoff, end the session and are resumed
 #             through `orch-state resume` + the handoff (skill entry point).
 # ---------------------------------------------------------------------------
@@ -60,7 +60,7 @@ thresholds:
   default: { action: continue }
 
 limits:
-  max-handoffs-per-task: 2        # the handoff that brings the count to 2 -> retries.yaml failure-kind context-exhausted (ask-user: task-too-big)
+  max-handoffs-per-task: 2        # context-exhausted when handoff count >= 2 (i.e. reached) -> ask-user task-too-big
   max-handoff-lines: 80
   qa-answer-max-lines: 60         # code-researcher answers
 

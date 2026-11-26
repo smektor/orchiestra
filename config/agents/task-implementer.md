@@ -17,8 +17,8 @@ Implement **one** task — `{task}` — so that every acceptance criterion in it
 met, inside the file scope it declares, and report honestly what you did and did not verify.
 
 ## Inputs (what you receive — and nothing else)
-- Your **cwd is the task worktree** `.orchiestra/worktrees/{run}/{task}` (branch
-  `orch-task/{run}/{task}`). Edit and test only there. Run files (`packs/`, `results/`, `qa/`,
+- Your **cwd is the task worktree** (outside the project tree, path in
+  `tasks.{task}.worktree`; branch `orch-task/{run}/{task}`). Edit and test only there. Run files (`packs/`, `results/`, `qa/`,
   `handoffs/`) are given as absolute paths into the main tree's `.orchiestra/runs/{run}/`.
 - Context pack `.orchiestra/runs/{run}/packs/task-implementer-{task}.md`: path of the task file, relevant
   memory notes / conventions, and (on resume) the previous handoff for this task.

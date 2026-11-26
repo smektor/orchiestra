@@ -7,7 +7,7 @@
 #  --attempt N    suffix -N on the herdr name (N>1). Live-name collisions get -2, -3 … automatically.
 #  Children get --outlive-parent (they survive an orchestrator restart/handoff) unless --no-outlive.
 #  Children always get ORCH_PROJECT=<main project tree> (also when cwd is a task worktree) and scripts/ on PATH.
-#  After collecting a child's report, free its terminal with: orch-reap <run> --task T --role R   (hc kill + hc rm)
+#  After collecting a child's report, free ITS terminal by address: orch-reap <run> --terminal <addr>   (never a bare run)
 set -euo pipefail
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
 usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; }
@@ -50,7 +50,10 @@ if [[ "$OUTPUT" == *'*'* ]]; then
   donemsg="write one result file per item to $OUTPUT (replace * with the item id), then run: hc send ${HC_TERMINAL_ID:-<parent>} \"done <the directory holding them>\""
 else donemsg="write your result to $OUTPUT, then run: hc send ${HC_TERMINAL_ID:-<parent>} \"done $OUTPUT\""; fi
 # --- cwd
-if [[ -z "$CWD" && -n "$TASK" && -f "$rundir/state.json" ]]; then CWD="$(jq -r --arg t "$TASK" '.tasks[$t].worktree // empty' "$rundir/state.json")"; fi
+if [[ -z "$CWD" && -n "$TASK" && -f "$rundir/state.json" ]]; then
+  case "$TASK" in final|epic) CWD="$(jq -r '.final.worktree // empty' "$rundir/state.json")";;   # final phase: one `final` worktree
+                  *) CWD="$(jq -r --arg t "$TASK" '.tasks[$t].worktree // empty' "$rundir/state.json")";; esac
+fi
 CWD="${CWD:-$proj}"
 # --- name (lowercase a-z0-9-_, max 32; unique among live terminals)
 live=""; command -v hc >/dev/null && live="$(hc ls --json 2>/dev/null | jq -r '.terminals[]?.name // empty' 2>/dev/null || true)"
@@ -98,6 +101,12 @@ args=(hc run --bg --name "$NAME" --cwd "$CWD")
 for l in "${labels[@]}"; do [[ "${l#*=}" == "" ]] || args+=(--label "$l"); done
 envv=(env "PATH=$ORCH_REPO/scripts:$PATH" "ORCH_RUN=$RUN" "ORCH_STAGE=$STAGE" "ORCH_ROLE=$agent" "ORCH_WORKFLOW=$wf" "ORCH_MODEL=$model" "ORCH_TIER=$TIER" "ORCH_PROJECT_NAME=$pname" "ORCH_PROJECT=$proj")
 [[ -z "$EPIC" ]] || envv+=("ORCH_EPIC=$EPIC"); [[ -z "$TASK" ]] || envv+=("ORCH_TASK=$TASK")
+# prompt-mode agent: pass the EFFECTIVE agent (patches/overrides applied, any cwd) inline, so project layers always take effect
+iflag="$(jq -r '."inline-agents-flag" // empty' <<<"$rjson")"
+if [[ "$pmode_rt" == agent && -n "$iflag" ]]; then
+  ajson="$("$ORCH_REPO/scripts/render-agents.sh" --runtime "$RT" --emit-json "$agent")" || die "cannot build effective agent json for $agent"
+  cmdv+=("$iflag" "$ajson")
+fi
 args+=("${envv[@]}" "${cmdv[@]}" "$full")
 if (( DRY )); then
   printf 'runtime: %s  prompt-mode: %s  prompt file: %s (from %s)\n' "$RT" "$pmode_rt" "$pf" "$src"; printf '%q ' "${args[@]}"; echo; exit 0
@@ -107,4 +116,4 @@ fi
 term="$(hc get "$NAME" --json 2>/dev/null | jq -r '.address // empty' || true)"
 [[ -z "$term" || -z "$TASK" ]] || "$ST" set "$RUN" "tasks.$TASK.agent-terminal" "\"$term\"" >/dev/null 2>&1 || true
 "$ST" event "$RUN" spawn --stage "$STAGE" --task "$TASK" --agent "$agent" --terminal "$term" --data "$(jq -nc --arg n "$NAME" --arg m "$model" --arg t "$TIER" --arg o "$OUTPUT" --arg c "$CWD" '{name:$n,model:$m,tier:$t,output:$o,cwd:$c}')" >/dev/null 2>&1 || true
-echo "spawned $NAME${term:+ ($term)}; collect with hc wait, then: orch-reap $RUN${TASK:+ --task $TASK} --role $agent"
+echo "spawned $NAME${term:+ ($term)}; collect with hc wait, then: orch-reap $RUN --terminal ${term:-<addr>}"

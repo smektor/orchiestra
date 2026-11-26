@@ -28,7 +28,7 @@
       "tier": "deep",
       "agent-terminal": "t118",
       "base-ref": "7b41e0d",
-      "worktree": ".orchiestra/worktrees/i-20261126-1810-auth/T-002",
+      "worktree": "~/.cache/orchiestra/worktrees/myapp/i-20261126-1810-auth/T-002",
       "result": ".orchiestra/runs/i-20261126-1810-auth/results/T-002.json"
     },
     "T-003": {
@@ -44,13 +44,31 @@
       "result": null
     }
   },
-  "cycles": { "final-fix": 0, "final-limit": 1 },
+  "cycles": {
+    "final-fix": 0,
+    "final-limit": 1
+  },
+  "final": {
+    "worktree": null,
+    "base-ref": null,
+    "merge-commit": null
+  },
   "failures": {},
   "handoffs": {},
   "escalation": null,
   "approvals": {
-    "plan": { "decision": "approved", "by": "user", "ts": "2026-11-26T16:02:11Z", "run": "p-20261126-1530-auth" },
-    "tasks": { "decision": "approved", "by": "user", "ts": "2026-11-26T16:40:05Z", "run": "p-20261126-1530-auth" },
+    "plan": {
+      "decision": "approved",
+      "by": "user",
+      "ts": "2026-11-26T16:02:11Z",
+      "run": "p-20261126-1530-auth"
+    },
+    "tasks": {
+      "decision": "approved",
+      "by": "user",
+      "ts": "2026-11-26T16:40:05Z",
+      "run": "p-20261126-1530-auth"
+    },
     "final": null
   },
   "updated": "2026-11-26T18:24:37Z",
@@ -58,6 +76,8 @@
     "counters": "All counters start at 0 (absent = 0) and are never incremented by resume. cycles.<stage> = re-entries of a stage with max-cycles (planning: cycles.discovery, cycles.architect, cycles.revise-tasks, cycles.approve-tasks); cycles.<stage>-limit overrides the bound after a user `continue`. tasks.<T>.cycles = fix cycles; fix-limit / cycles.final-limit start from orchiestra.json limits and grow by 1 per user `extra-fix`. failures.<stage> / handoffs.<stage> are the non-task equivalents.",
     "escalation": "{stage, task, ask} set before entering an ask-user gate; cleared after the answer.",
     "task-status": "pending | running | review | checks | fixing | merging | done | escalated | skipped | failed",
-    "run-status": "running | waiting-user | done | aborted | replan | failed"
+    "run-status": "running | waiting-user | done | aborted | replan | failed",
+    "final": "Epic-level pseudo-task, written by orch-worktree (create at the first final-checks / merge at integrate). orch-spawn --task final|epic uses .final.worktree as cwd. Its only counter is cycles.final-fix (bound cycles.final-limit); there is no cycles.final.",
+    "worktree": "Worktree paths are <orchiestra.json worktree.dir>/<project-name>/<run>/<task>, outside the project tree; task branches are orch-task/<run>/<T>, the integration branch is orch/<run>."
   }
 }

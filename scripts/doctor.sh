@@ -88,6 +88,9 @@ for s in orch-plan orch-implement; do [[ -f "$C/skills/$s/SKILL.md" ]] && ok "sk
 if [[ -L "$HOME/.config/orchiestra" ]]; then
   ORCH_HOME="$C" "$ORCH_REPO/scripts/render-agents.sh" --check 2>&1 | sed 's/^/      /'; [[ ${PIPESTATUS[0]} -eq 0 ]] && ok "rendered agents in sync" || wn "rendered agents out of sync: run apply-system.sh"
 else wn "system layer not applied (~/.config/orchiestra is not a symlink)"; fi
+if [[ -n "$PRJ" ]] && compgen -G "$PRJ/.claude/agents/orch-*.md" >/dev/null; then
+  "$ORCH_REPO/scripts/render-agents.sh" --project "$PRJ" --check >/dev/null 2>&1 && ok "project agent renders in sync" || wn "project renders in $PRJ/.claude/agents are stale (orch-spawn passes effective agents inline, but interactive use needs: apply-system.sh --project $PRJ)"
+fi
 for x in orch-config orch-state orch-spawn orch-worktree orch-reap; do command -v $x >/dev/null && ok "on PATH: $x" || wn "$x not on PATH (apply-system.sh links it into ~/.local/bin)"; done
 hc ls >/dev/null 2>&1 && ok "hc reachable" || wn "hc not reachable (herdr core not running?)"
 echo "-- $fails failure(s), $warns warning(s)"; exit $(( fails > 0 ))

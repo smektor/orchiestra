@@ -19,7 +19,7 @@ Find changes that will be slow or fall over under realistic load, with the size 
 - `{task}` (or `epic`), the change set (list of paths), the diff command and the
   `--output` report path, all from review-orchestrator. Task scope: your cwd is the task
   worktree and the diff is `git diff {base-ref}` (untracked new files are read whole).
-  Epic scope: cwd is the main tree and the diff is `git diff <run-base>..orch/{run}`.
+  Epic scope: cwd is the `final` worktree and the diff is `git diff <run-base>`.
 - `results/{task}.json` (`files-changed`, `notes`, `open-risks`) and the task file
   `.orchiestra/plans/{epic}/tasks/{task}.md` (acceptance criteria, constraints).
 - Project conventions only via `orch-config get` and the files the diff touches.

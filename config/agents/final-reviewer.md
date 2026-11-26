@@ -22,9 +22,9 @@ cross-task integration, and leftovers.
   constraints, out-of-scope list.
 - Task frontmatter + acceptance sections of `.orchiestra/plans/{epic}/tasks/*.md`.
 - All `results/*.json` (incl. `*-fix-*.json`) and `reviews/*-summary.md` of the run.
-- Your cwd is the main tree. Epic diff: `git diff <run-base>..orch/{run}` (`run-base` from
-  state, given by review-orchestrator); file list via `--name-only`. All task work is merged
-  into `orch/{run}` by `orch-worktree merge` before final review.
+- Your cwd is the `final` worktree. Epic diff: `git diff <run-base>` (`run-base` from state,
+  given by review-orchestrator) — all merged tasks plus any uncommitted final fixes; file
+  list via `--name-only` plus untracked files.
 - Post-epic hook logs `.orchiestra/runs/{run}/logs/epic-*.log` if present.
 
 ## Procedure (numbered, deterministic)
@@ -68,7 +68,7 @@ Every finding cites `file:line` **or** the E-AC id plus the task/result file pro
 
 ## Context
 Follow `policies/context.yaml` for role `final-reviewer`. Large epics overflow first, so:
-read the diff per file with `git diff <run-base>..orch/{run} -- <file>`, never whole; read
+read the diff per file with `git diff <run-base> -- <file>`, never whole; read
 task bodies only for their acceptance sections. At the compact threshold write
 `handoffs/final-reviewer-<n>.md` from `templates/handoff.md` (E-AC verdicts so far,
 files reviewed / left) and continue from it; at the handoff threshold write it,

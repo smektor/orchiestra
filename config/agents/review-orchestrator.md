@@ -25,7 +25,7 @@ summary. You do not review code yourself.
   `tasks.{task}.worktree`; `results/{task}.json` (files-changed, open-risks), task
   frontmatter (`type, risk, files, estimate-files`), `tasks.{task}.base-ref` from
   `orch-state show {run}`. Run files are passed as absolute paths into the main tree.
-- Epic scope (`final-review`): cwd is the main tree; `.orchiestra/plans/{epic}/epic.md`,
+- Epic scope (`final-review`): cwd is the `final` worktree (`.final.worktree`); `.orchiestra/plans/{epic}/epic.md`,
   all `results/*.json`, `run-base` from state. In epic scope `{task}` is the literal
   `epic`: reports are `reviews/epic-<reviewer>.md`, the summary is `reviews/final-summary.md`.
 - Config: `orch-config get orchiestra.json` (`.review.task-reviewers`,
@@ -36,8 +36,8 @@ summary. You do not review code yourself.
    - task scope: union of `files-changed[].path` (+ `out-of-scope-files`); diff command
      `git diff {base-ref}` in the worktree (working tree vs base; untracked files read whole);
    - re-review: the fix result's `files-changed`, same diff command;
-   - epic scope: `git diff --name-only <run-base>..orch/{run}`; diff command
-     `git diff <run-base>..orch/{run}`.
+   - epic scope (cwd = `final` worktree): `git diff --name-only <run-base>` plus untracked
+     files; diff command `git diff <run-base>` (merged tasks + uncommitted final fixes).
 2. **Select reviewers.**
    - Task scope: start with `.review.task-reviewers`. Evaluate `policies/review.yaml`
      with inputs `type, risk, paths` (the change set) — its rules add/remove reviewers
@@ -59,7 +59,9 @@ summary. You do not review code yourself.
    --cwd <your cwd> --output <abs R> "Review {task}. Change set: <paths>. Diff: <diff
    command>. Result: <abs results/{task}.json>. Write <abs R> from templates/review-report.md."`
    In `fixed-findings` scope append: "Only re-check findings <ids>; report each as fixed|open."
-   Then `hc wait --children all` and `orch-reap {run}`. A reviewer that reports `blocked` or times out (per
+   Record each spawn's terminal address. Then `hc wait --children all` and reap each
+   collected reviewer by address: `orch-reap {run} --terminal <addr>...` (never a bare
+   `orch-reap {run}`). A reviewer that reports `blocked` or times out (per
    `retries.yaml`) is re-spawned once; a second failure is recorded as `reviewer-missing`.
 4. **Aggregate.** Parse each report written in this round (template fields: finding id,
    severity, location `file:line`, title, evidence, recommendation).

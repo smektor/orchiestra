@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
-# orch-worktree create|merge|remove|path <run> <task>   — one git worktree per task (owner decision 1)
-#   create : worktree .orchiestra/worktrees/<run>/<task> on branch orch-task/<run>/<task> from the tip of orch/<run>;
-#            records tasks.<T>.base-ref and tasks.<T>.worktree in state. Prints the worktree path.
+# orch-worktree create|merge|remove|path <run> <task>   — one git worktree per task; <task> may be the pseudo-task `final`
+#   location: <worktree.dir>/<project-name>/<run>/<T>  (default dir ${XDG_CACHE_HOME:-~/.cache}/orchiestra/worktrees; also _integration, final)
+#   create : worktree on branch orch-task/<run>/<task> from the tip of orch/<run>; idempotent. Records <K>.base-ref and <K>.worktree
+#            (K = tasks.<T>, or `final`). base-ref = merge-base(orch/<run>, branch) so a REUSED branch (retry after a merge conflict)
+#            keeps its true fork point. Then runs checks.setup in the new worktree (logged as `hook` event id `setup`;
+#            failure => exit 4, worktree kept) and symlinks each worktree.link path from the main tree. Prints the worktree path.
 #   merge  : THE SCRIPT commits ("<T>: <title>") in the task worktree, then merges it (--no-ff) into orch/<run>.
-#            exit 0 merged (prints merge sha; records tasks.<T>.merge-commit) | exit 3 conflict (merge aborted, files listed) | 1 other error
+#            exit 0 merged / already merged / nothing to merge (prints sha; records <K>.merge-commit) | exit 3 conflict (merge aborted, files listed) | 1 other error
 #   remove : remove the task worktree and its branch.   path: print the worktree path.
 # Agents never commit; only this script does. The integration branch orch/<run> is created by `orch-state new implementation`.
 # NOTE: git cannot hold both refs orch/<run> and orch/<run>/<task>, so task branches live under orch-task/<run>/<task>.
@@ -17,7 +20,11 @@ ST="$ORCH_REPO/scripts/orch-state"; export ORCH_PROJECT="$proj"
 git -C "$proj" rev-parse --git-dir >/dev/null 2>&1 || die "$proj is not a git repository"
 K="tasks.$task"; [[ "$task" == final ]] && K="final"   # pseudo-task `final` (epic-level fixes) is recorded under .final, not .tasks
 integ="orch/$run"; tbranch="orch-task/$run/$task"
-wt="$proj/.orchiestra/worktrees/$run/$task"; iwt="$proj/.orchiestra/worktrees/$run/_integration"
+cfg="$(ORCH_PROJECT="$proj" "$ORCH_REPO/scripts/orch-config" get orchiestra.json)"
+wtdir="$(jq -r '.worktree.dir // "${XDG_CACHE_HOME:-~/.cache}/orchiestra/worktrees"' <<<"$cfg")"
+wtdir="${wtdir//\$\{XDG_CACHE_HOME:-~\/.cache\}/${XDG_CACHE_HOME:-$HOME/.cache}}"; wtdir="${wtdir//\$HOME/$HOME}"; wtdir="${wtdir/#\~/$HOME}"
+pname="$(jq -r '.project.name // empty' <<<"$cfg")"; [[ -n "$pname" ]] || pname="$(basename "$proj")"
+wroot="$wtdir/$pname/$run"; wt="$wroot/$task"; iwt="$wroot/_integration"
 [[ "$cmd" == path ]] || git -C "$proj" rev-parse --verify -q "refs/heads/$integ" >/dev/null || die "integration branch $integ missing (orch-state new implementation creates it)"
 case "$cmd" in
   path) echo "$wt";;
@@ -26,12 +33,23 @@ case "$cmd" in
       git -C "$wt" rev-parse --git-dir >/dev/null 2>&1 || die "$wt exists but is not a worktree"
       echo "$wt"; exit 0
     fi
-    base="$(git -C "$proj" rev-parse "$integ")"
-    mkdir -p "$(dirname "$wt")"
-    if git -C "$proj" rev-parse --verify -q "refs/heads/$tbranch" >/dev/null; then git -C "$proj" worktree add -q "$wt" "$tbranch"   # branch survives from an earlier create
-    else git -C "$proj" worktree add -q -b "$tbranch" "$wt" "$integ"; fi
+    mkdir -p "$wroot"
+    if git -C "$proj" rev-parse --verify -q "refs/heads/$tbranch" >/dev/null; then
+      git -C "$proj" worktree add -q "$wt" "$tbranch"   # branch survives from an earlier create (retry after conflict): keep its work
+      base="$(git -C "$proj" merge-base "$integ" "$tbranch")"
+    else git -C "$proj" worktree add -q -b "$tbranch" "$wt" "$integ"; base="$(git -C "$proj" rev-parse "$integ")"; fi
     "$ST" set "$run" "$K.base-ref" "\"$base\"" ; "$ST" set "$run" "$K.worktree" "\"$wt\""
     "$ST" event "$run" hook --task "$task" --data "{\"worktree\":\"create\",\"base-ref\":\"$base\"}" || true
+    setup="$(jq -r '.checks.setup // empty' <<<"$cfg")"
+    if [[ -n "$setup" ]]; then
+      log="$wroot/$task.setup.log"; set +e; (cd "$wt" && bash -c "$setup") >"$log" 2>&1; rc=$?; set -e
+      "$ST" event "$run" hook --task "$task" --data "$(jq -nc --arg c "$setup" --argjson rc "$rc" --arg l "$log" '{id:"setup",command:$c,exit:$rc,log:$l}')" || true
+      if (( rc != 0 )); then echo "setup failed (exit $rc): $setup — log: $log" >&2; tail -n 15 "$log" >&2; exit 4; fi
+    fi
+    while IFS= read -r l; do   # worktree.link: symlink from the main tree (e.g. node_modules)
+      [[ -n "$l" && -e "$proj/$l" && ! -e "$wt/$l" ]] || continue
+      mkdir -p "$(dirname "$wt/$l")"; ln -s "$proj/$l" "$wt/$l"
+    done < <(jq -r '.worktree.link[]? // empty' <<<"$cfg")
     echo "$wt";;
   merge)
     if git -C "$proj" merge-base --is-ancestor "$tbranch" "$integ" 2>/dev/null && { [[ ! -d "$wt" ]] || [[ -z "$(git -C "$wt" status --porcelain)" ]]; }; then
@@ -49,9 +67,15 @@ case "$cmd" in
     if ! git -C "$wt" diff --cached --quiet; then
       git -C "$wt" -c user.name="${GIT_AUTHOR_NAME:-orchiestra}" -c user.email="${GIT_AUTHOR_EMAIL:-orchiestra@localhost}" commit -q -m "$task: ${title:-task}"
     fi
-    lock="$proj/.orchiestra/worktrees/$run/.merge.lock"; mkdir -p "$(dirname "$lock")"
-    for _ in $(seq 120); do mkdir "$lock" 2>/dev/null && break; sleep 1; done; [[ -d "$lock" ]] || die "merge lock busy"
-    trap 'rmdir "$lock" 2>/dev/null || true' EXIT
+    lock="$wroot/.merge.lock"; mkdir -p "$wroot"
+    for _ in $(seq 120); do   # pid-stamped lock; a lock whose owner is dead is stale and cleared
+      if mkdir "$lock" 2>/dev/null; then echo $$ > "$lock/pid"; break; fi
+      op="$(cat "$lock/pid" 2>/dev/null || true)"
+      if [[ -n "$op" ]] && ! kill -0 "$op" 2>/dev/null; then echo "clearing stale merge lock (pid $op)" >&2; rm -rf "$lock"; continue; fi
+      sleep 1
+    done
+    [[ -d "$lock" && "$(cat "$lock/pid" 2>/dev/null)" == "$$" ]] || die "merge lock busy"
+    trap 'rm -rf "$lock" 2>/dev/null || true' EXIT
     [[ -d "$iwt" ]] || git -C "$proj" worktree add -q "$iwt" "$integ"
     if git -C "$iwt" -c user.name="${GIT_AUTHOR_NAME:-orchiestra}" -c user.email="${GIT_AUTHOR_EMAIL:-orchiestra@localhost}" merge --no-ff -q -m "$task: ${title:-task} (merge)" "$tbranch" >/dev/null 2>&1; then
       sha="$(git -C "$iwt" rev-parse HEAD)"; "$ST" set "$run" "$K.merge-commit" "\"$sha\""

@@ -97,3 +97,11 @@
   `blocked context-handoff` (line 20).
 - D: `orch-state new planning` should initialise `cycles:{}`, `failures:{}`, `handoffs:{}`. The orchestrator
   sets missing keys to 0 itself, but defaults in state are safer.
+
+## Fix round 2
+- **Decision 1 / N1 — fixed.** `planning-orchestrator.md` §4 step 7: after collecting a report it reaps only that
+  child, by its recorded address: `orch-reap <run> --terminal <addr>`. A bare `orch-reap <run>` is explicitly
+  forbidden, because discovery siblings may still be working. This also covers Q&A researcher spawns. No other slice-A agent reaps.
+- **Decision 7 / N7 — fixed.** `planning-orchestrator.md:101`: "context-exhausted when the handoff count is
+  `>= max-handoffs-per-task`" (reached), matching retries.yaml/context.yaml wording.
+- Other N-findings are not assigned to A. No slice-A file mentions `cycles.final`, hook logging or worktrees.

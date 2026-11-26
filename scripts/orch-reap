@@ -1,17 +1,35 @@
 #!/usr/bin/env bash
-# orch-reap <run> [--task T] [--role R] [--all]   — kill+remove finished/idle child terminals of a run after their report was collected.
-# Selects terminals labelled orch.run=<run> (plus orch.task / orch.role filters). Never touches the caller's own terminal
-# ($HC_TERMINAL_ID) and, unless --all, never *-orchestrator roles. Frees the herdr name so a re-spawn can reuse it.
+# orch-reap <run> --terminal <addr>... | --task T [--role R]   [--all]
+# Frees finished child terminals after their report was collected (hc kill + hc rm). A bare `orch-reap <run>` is refused.
+#  --terminal ADDR  reap exactly these terminals (use the address recorded by orch-spawn / tasks.<T>.agent-terminal)
+#  --task T [--role R]  every terminal labelled orch.run=<run> orch.task=T (and orch.role=R)
+# Safety (labels/status read via `hc get <addr> --json`): never the caller ($HC_TERMINAL_ID); never a terminal whose status is `working`
+# (retried 3x, 2s apart — a child that just sent "done" may still be finishing its turn); never *-orchestrator roles unless --all;
+# never a terminal whose orch.run label differs from <run>.
 set -euo pipefail
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
-case "${1:-}" in ""|-h|--help) sed -n '2,4p' "$0" | sed 's/^# \{0,1\}//'; exit 0;; esac
-run="$1"; shift; task=""; role=""; all=0
-while (( $# )); do case "$1" in --task) task="$2"; shift;; --role) role="$2"; shift;; --all) all=1;; *) die "unknown arg $1";; esac; shift; done
-la=(--label "orch.run=$run"); [[ -z "$task" ]] || la+=(--label "orch.task=$task"); [[ -z "$role" ]] || la+=(--label "orch.role=$role")
+case "${1:-}" in ""|-h|--help) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 0;; esac
+run="$1"; shift; task=""; role=""; all=0; addrs=()
+while (( $# )); do case "$1" in --terminal) shift; while (( $# )) && [[ "$1" != --* ]]; do addrs+=("$1"); shift; done; continue;;
+  --task) task="$2"; shift;; --role) role="$2"; shift;; --all) all=1;; *) die "unknown arg $1";; esac; shift; done
+if (( ${#addrs[@]} == 0 )); then
+  [[ -n "$task" ]] || die "refusing a bare 'orch-reap $run': pass --terminal <addr>... or --task T [--role R]"
+  la=(--label "orch.run=$run" --label "orch.task=$task"); [[ -z "$role" ]] || la+=(--label "orch.role=$role")
+  mapfile -t addrs < <(hc ls "${la[@]}" --json | jq -r '.terminals[].address')
+fi
 n=0
-while IFS=$'\t' read -r addr r; do
-  [[ -n "$addr" && "$addr" != "${HC_TERMINAL_ID:-}" ]] || continue
-  (( all )) || [[ "$r" != *-orchestrator ]] || continue
-  hc kill "$addr" >/dev/null 2>&1 || true; hc rm "$addr" >/dev/null 2>&1 || true; echo "reaped $addr ($r)"; n=$((n+1))
-done < <(hc ls "${la[@]}" --json | jq -r '.terminals[]|[.address,(.labels["orch.role"]//"")]|@tsv')
+for a in "${addrs[@]}"; do
+  [[ "$a" != "${HC_TERMINAL_ID:-}" ]] || { echo "skip $a (caller)"; continue; }
+  for try in 1 2 3; do
+    info="$(hc get "$a" --json 2>/dev/null)" || { info=""; break; }
+    [[ "$(jq -r '.status.state // ""' <<<"$info")" == working ]] || break
+    (( try == 3 )) || sleep 2
+  done
+  [[ -n "$info" ]] || { echo "skip $a (not found)"; continue; }
+  r="$(jq -r '.labels["orch.role"] // ""' <<<"$info")"; rr="$(jq -r '.labels["orch.run"] // ""' <<<"$info")"
+  [[ "$rr" == "$run" ]] || { echo "skip $a (not a child of $run)"; continue; }
+  (( all )) || [[ "$r" != *-orchestrator ]] || { echo "skip $a ($r is an orchestrator)"; continue; }
+  [[ "$(jq -r '.status.state // ""' <<<"$info")" != working ]] || { echo "skip $a (still working; reap later)"; continue; }
+  hc kill "$a" >/dev/null 2>&1 || true; hc rm "$a" >/dev/null 2>&1 || true; echo "reaped $a ($r)"; n=$((n+1))
+done
 echo "reaped $n terminal(s)"

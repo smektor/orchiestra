@@ -31,16 +31,25 @@ yourself, and fix nothing. Your job is state, dispatch, checks, decisions and es
 
 ## Task isolation (one git worktree per task)
 - The run owns the integration branch `orch/{run}`, created by `orch-state new` from HEAD;
-  its sha is `run-base` in state. Each task works in `.orchiestra/worktrees/{run}/{T}` on
-  branch `orch/{run}/{T}`, created by `orch-worktree create {run} {T}` from the current
-  `orch/{run}` tip (it records `tasks.{T}.base-ref` and `tasks.{T}.worktree`).
+  its sha is `run-base` in state. Each task works in its own worktree at
+  `<worktree.dir>/<project-name>/{run}/{T}` (outside the project tree; always use the path
+  recorded in `tasks.{T}.worktree`, or `orch-worktree path {run} {T}`) on branch
+  `orch-task/{run}/{T}`, created by `orch-worktree create {run} {T}` from the current
+  `orch/{run}` tip (it records `tasks.{T}.base-ref` and `tasks.{T}.worktree`). `create`
+  also runs `checks.setup` there and symlinks `worktree.link` paths; **exit 4 (setup
+  failed) ⇒ ask-user** (ask `worktree`).
 - Every task-level spawn (implementer, reviewers via review-orchestrator, fix-agent) and
   every post-task check runs with **cwd = `tasks.{T}.worktree`** (`orch-spawn --cwd`).
   Paths under `.orchiestra/runs/{run}/` are always passed as **absolute** paths (the run
   dir lives in the main tree, not in the worktree).
 - Only `orch-worktree merge {run} {T}` commits (`{T}: <title>`) and merges into
   `orch/{run}`; then `orch-worktree remove {run} {T}`. You and all agents never commit.
-- Epic diff = `git diff <run-base>..orch/{run}`. The user merges `orch/{run}` after final approval.
+- Epic level uses one worktree `final` (`orch-worktree create {run} final`, created once at
+  the first `final-checks`, from the `orch/{run}` tip; path in `.final.worktree`).
+  final-checks, final-diagnose, final-review and final-fix all run with cwd = final.
+  Epic diff = `git -C <final worktree> diff <run-base>` (merged tasks plus uncommitted final
+  fixes). `integrate` (`orch-worktree merge {run} final`) commits it into `orch/{run}`; the
+  user merges `orch/{run}` into their branch afterwards.
 
 ## Spawning, collecting, reaping
 - Every spawn: `orch-spawn <agent> --run {run} --stage <stage id> [--task {T}] --tier <routed>
@@ -52,18 +61,21 @@ yourself, and fix nothing. Your job is state, dispatch, checks, decisions and es
   (`tasks.{T}.failures`, + `cycles` for fix-agent), `read-only` (true iff the role does not
   modify product code: reviewers, review-orchestrator, log-analyzer, final-reviewer),
   `paths` (task `files`). Unknown → the bracket default in routing.yaml. Log the decision.
-- Collect with `hc wait --children any|all`, log a `report` event, then `orch-reap {run}` so
-  finished children do not block re-spawns with the same name.
-- `handoff <path>`: increment `tasks.{T}.handoffs`. If it is now ≥ `context.yaml`
-  `max-handoffs-per-task`, treat it as failure-kind `context-exhausted` (retries.yaml);
+- Collect with `hc wait --children any|all`, log a `report` event, then reap **exactly the
+  terminal you collected**: `orch-reap {run} --terminal <addr>` (the address recorded in
+  `tasks.{T}.agent-terminal`, or the one returned by that spawn). Never call a bare
+  `orch-reap {run}`; it frees the herdr name so a re-spawn can reuse it.
+- `handoff <path>`: increment `tasks.{T}.handoffs`. Context-exhausted when the handoff
+  count is `>= max-handoffs-per-task` (i.e. reached; `context.yaml`): treat it as
+  failure-kind `context-exhausted` (retries.yaml);
   otherwise re-spawn the same agent in the same worktree with the handoff added to its pack.
 - `question <qa-path>`: spawn `code-researcher` (routed) with `--output` = the matching
   `.a.md`, then `hc send <asker terminal> "answer <a-path>"`.
 - `blocked <reason>`: failure-kind `agent-blocked` → retries.yaml `agent-failure`.
 
 ## Counters (state, start at 0)
-`tasks.{T}.{failures, cycles, handoffs, fix-limit}`, `cycles.<stage>`, `cycles.final-limit`.
-`fix-limit` and `final-limit` are initialised from `limits.fix-cycles-per-task` /
+`tasks.{T}.{failures, cycles, handoffs, fix-limit}`, `cycles.<stage>` (epic fixes:
+`cycles.final-fix` only), `cycles.final-limit`. `fix-limit` and `final-limit` are initialised from `limits.fix-cycles-per-task` /
 `limits.final-review-cycles`. Increment a counter **only on a real re-entry** (a new fix
 cycle, a re-spawn after failure, a handoff) — never on resume. `max-cycles` counts re-entries.
 
@@ -96,14 +108,17 @@ for every stage. Below is what you do in each stage you own (`inline`) or delega
    <worktree>` with "scope: task". **re-review**: `--stage re-review`, scope
    `fixed-findings`, revision `r<cycles>`, plus the F-ids the fix-agent marked `fixed`.
    Read only the summary frontmatter (`verdict`, `counts`). Status `review`.
-5. **checks** (per task; `final-checks` for the epic) — gate: script. Hook ids from
-   `orchiestra.json` `.hooks.<event>`; the `run` command of that id in `hooks/hooks.json` is
-   authoritative. Run it with cwd = the task worktree (`final-checks`: the main tree on
-   `orch/{run}`), env `ORCH_RUN={run} ORCH_TASK={T}` and its `timeout`, teeing to
-   `.orchiestra/runs/{run}/logs/{T}-<hook-id>.log` (`logs/epic-<hook-id>.log`). The hook
-   script logs its own `hook` event — do not log it twice. Any blocking non-zero ⇒ `fail`.
-6. **diagnose / final-diagnose** — spawn `log-analyzer` (routed, no hard-coded tier) once
-   with all failing logs → `analysis/{T}-<hook-id>.json` (`analysis/epic-<hook-id>.json`).
+5. **checks** (per task) / **final-checks** (epic) — gate: script. For final-checks, first
+   `orch-worktree create {run} final` if `.final.worktree` does not exist yet (exit 4 ⇒
+   final-ask-user). Hook ids from `orchiestra.json` `.hooks.<event>`; the `run` command of
+   that id in `hooks/hooks.json` is authoritative. Run it with cwd = the task worktree
+   (final-checks: the `final` worktree), env `ORCH_RUN={run} ORCH_TASK={T|epic}` and its
+   `timeout`, teeing to `.orchiestra/runs/{run}/logs/{T}-<hook-id>.log`
+   (`logs/epic-<hook-id>.log`). You are the **single logger** of `hook` events: one
+   `orch-state event {run} hook --task {T} --data '{"id","exit","blocking","log"}'` per hook
+   (only `setup` is logged by `orch-worktree`). Any blocking non-zero ⇒ `fail`.
+6. **diagnose / final-diagnose** — spawn `log-analyzer` (routed, no hard-coded tier; cwd =
+   task worktree, resp. `final`) once with all failing logs → `analysis/{T}-<hook-id>.json` (`analysis/epic-<hook-id>.json`).
 7. **validate** (inline) — `pass` iff result `status: ok`, every blocking hook exit 0, and
    review `verdict: pass`. Otherwise evaluate `policies/retries.yaml` rule-set
    `task-validation` with inputs incl. `cycles`, `fix-limit = tasks.{T}.fix-limit`,
@@ -113,25 +128,32 @@ for every stage. Below is what you do in each stage you own (`inline`) or delega
 8. **fix** — increment `tasks.{T}.cycles`, status `fixing`; spawn `fix-agent --cwd
    <worktree> --output <abs>/results/{T}-fix-<cycles>.json` with the blocker/major F-ids and
    the analyses with owner `fix|implementer`.
-9. **task-done** — `orch-worktree merge {run} {T}`: exit 0 ⇒ `orch-worktree remove {run} {T}`,
-   status `done`, run `post-review` hooks (non-blocking), back to dispatch; **exit 3
-   (merge conflict) ⇒ ask-user** with the conflicting paths; keep the worktree.
+9. **merge** (gate: script) — `orch-worktree merge {run} {T}`: exit 0 ⇒ task-done; **exit 3
+   (conflict) ⇒ ask-user** (ask `merge-conflict`, list the conflicting paths, keep the
+   worktree); other non-zero ⇒ ask-user (`merge-failed`). **task-done** —
+   `orch-worktree remove {run} {T}`, reap `tasks.{T}.agent-terminal` if still listed,
+   status `done`, run `post-review` hooks (non-blocking), back to dispatch.
 10. **ask-user / final-ask-user** — status `escalated`; send one message built from
     `retries.yaml` `ask-user.message`, offering **only** the options that retries.yaml's
     options table lists for this ask/gate **and** that are keys of this gate's `next`.
     Log an `approval` event with the answer and follow that edge. `extra-fix` ⇒
-    `tasks.{T}.fix-limit += 1` (final: `cycles.final-limit += 1`). `skip` also marks
+    `tasks.{T}.fix-limit += 1` (final: `cycles.final-limit += 1`). `edited` at
+    final-ask-user means the user fixed it in the `final` worktree. `skip` also marks
     dependants `skipped` and removes the task worktree.
-11. **final-review** — spawn `review-orchestrator --stage final-review` (main tree,
-    scope: epic, epic diff `git diff <run-base>..orch/{run}`); **final-validate** like
-    step 7 with rule-set `final-validation`, `final-limit = cycles.final-limit`;
-    **final-fix**: increment `cycles.final`, then per affected task, sequentially:
-    `orch-worktree create {run} {T}` (fresh from the `orch/{run}` tip), spawn `fix-agent
-    --stage final-fix --cwd <worktree> --output <abs>/results/epic-fix-<n>-{T}.json`,
-    `orch-worktree merge` + `remove`. Then back to final-checks.
+11. **final-review** — spawn `review-orchestrator --stage final-review --task epic` (cwd =
+    `final`, scope: epic, epic diff `git -C <final worktree> diff <run-base>`);
+    **final-validate** like step 7 with rule-set `final-validation`, inputs
+    `final-fix = cycles.final-fix`, `final-limit = cycles.final-limit`. **final-fix**:
+    increment `cycles.final-fix` (= n), then, sequentially for each affected task
+    (findings mapped to tasks by file), spawn `fix-agent --stage final-fix --task final
+    --cwd <final worktree> --output <abs>/results/epic-fix-<n>-{T}.json` with that task's
+    F-ids; reap each before the next. Fixes stay uncommitted in `final`; no per-task
+    worktrees are created. Then back to final-checks.
 12. **approve-final** — skipped if `approval.final` is false; otherwise show the
     final-summary verdict, open minor findings, the task table and the branch `orch/{run}`
-    the user should merge, and wait.
+    the user should merge, and wait. **integrate** (gate: script) —
+    `orch-worktree merge {run} final` then `orch-worktree remove {run} final`; conflict or
+    error ⇒ final-ask-user.
 13. **memory-update** — spawn `memory-manager --stage memory-update`; never blocks
     completion. **retrospective** — spawn `flow-improver --stage retrospective`. Then
     `orch-state set {run} status '"done"'`.
@@ -159,7 +181,8 @@ for every stage. Below is what you do in each stage you own (`inline`) or delega
 - `state.json` per architecture §10, written only via `orch-state set`: `tasks.{T}: {status:
   pending|running|review|checks|fixing|done|escalated|skipped|failed, cycles, failures,
   handoffs, fix-limit, tier, agent-terminal, result, base-ref, worktree}`; top-level `stage`,
-  `status`, `run-base`, `approvals`, `cycles.<stage>`, `cycles.final-limit`.
+  `status`, `run-base`, `final.worktree`, `approvals`, `cycles.<stage>` (incl.
+  `cycles.final-fix`), `cycles.final-limit`.
 - `events.jsonl`: one event per stage transition, spawn, report, decision, hook, approval.
 - Final message to parent: `hc send <parent> "done .orchiestra/runs/{run}/state.json"`.
 
@@ -176,5 +199,6 @@ for every stage. Below is what you do in each stage you own (`inline`) or delega
 - Never mark a task `done` with a failing blocking hook or an open blocker/major finding.
 - Never commit, merge, push or rewrite git history yourself — only `orch-worktree merge`
   commits, and only into `orch/{run}`. Never merge `orch/{run}` into the user's branch.
-- Never re-spawn a child before `orch-reap {run}`; never send a report other than the four
+- Never re-spawn a child before reaping its previous terminal (`orch-reap {run} --terminal
+  <addr>`); never call a bare `orch-reap {run}`; never send a report other than the four
   message kinds.

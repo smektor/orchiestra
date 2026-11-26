@@ -41,7 +41,13 @@
       "test-epic"
     ]
   },
-  "checks": {},
+  "checks": {
+    "setup": null
+  },
+  "worktree": {
+    "dir": "${XDG_CACHE_HOME:-~/.cache}/orchiestra/worktrees",
+    "link": []
+  },
   "herdr": {
     "enabled": true,
     "label-prefix": "orch"
@@ -55,6 +61,8 @@
     "checks": "Map of check name -> shell command run in the task worktree (post-task) or the final worktree (post-epic), e.g. {\"lint\": \"pnpm lint\", \"typecheck\": \"pnpm tsc --noEmit\", \"test\": \"pnpm test\", \"build\": \"pnpm build\", \"test-epic\": \"pnpm test:e2e\"}. Filled per project by project-init.sh. What a hook id runs is decided ONLY by hooks/hooks.json `run` (authoritative): e.g. hook `test-epic` runs `run-project-check.sh <name>` and uses checks.<name>. A check name with no entry here makes run-project-check.sh exit 0 (\"not configured, skipping\") and is logged with that output.",
     "runtime.per-agent": "Map of agent id -> runtime id, e.g. {\"code-researcher\": \"gemini\"}.",
     "null": "In a project/local layer a null value deletes the key from the merged result (architecture section 1).",
-    "hooks": "Ordered hook ids per workflow event; each id must exist in hooks/hooks.json."
+    "hooks": "Ordered hook ids per workflow event; each id must exist in hooks/hooks.json.",
+    "checks.setup": "Command run by `orch-worktree create` inside every new worktree before any agent works in it (dependencies are gitignored, so a fresh worktree has none). null = no setup. project-init detects it: pnpm-lock.yaml -> `pnpm install --frozen-lockfile --prefer-offline`; package-lock.json -> `npm ci --prefer-offline`; uv.lock -> `uv sync --frozen`; otherwise null. Logged as a `hook` event with id `setup` by orch-worktree. Failure -> orch-worktree exit 4 -> ask-user `setup-failed`.",
+    "worktree": "dir: root for task worktrees, outside the project tree; a worktree lives at <dir>/<project-name>/<run>/<task> (also `_integration` and `final`). link: paths relative to the project root that orch-worktree symlinks from the main tree into each new worktree after setup (e.g. [\".env.local\"] or, instead of setup, [\"node_modules\"]); links never replace tracked files."
   }
 }

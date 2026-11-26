@@ -4,20 +4,31 @@
 # Execution rules, stage keys, counters, child messages (done/question/handoff/blocked),
 # `end-status` and resume semantics: see the header of workflows/planning.yaml — they apply
 # here unchanged. Additional keys:
-#   hooks: <event>  workflow hook event (architecture §9) run by the orchestrator. Hook ids come from
+#   hooks: <event>  workflow hook event (architecture §9) run by the orchestrator, which is the ONLY logger
+#                   of `hook` events (one per hook: {id, exit, blocking, log}); exception: `setup`, logged by
+#                   orch-worktree. Hook scripts never log. Hook ids come from
 #                   orchiestra.json `.hooks.<event>`; what runs is hooks/hooks.json `run` (authoritative).
 #   scope           passed to review-orchestrator: task | fixed-findings | epic
 #
 # Isolation (owner decision 1): one git worktree per task.
 #   - `orch-state new` created branch `orch/<run>` at `run-base`. Nothing is ever committed by agents.
-#   - dispatch: `orch-worktree create <run> <T>` -> .orchiestra/worktrees/<run>/<T> on branch
-#     orch/<run>/<T> from the current orch/<run> tip; records tasks.<T>.base-ref and .worktree.
+#   - Worktrees live OUTSIDE the project: <worktree.dir>/<project-name>/<run>/<T> (also `_integration`, `final`);
+#     worktree.dir from orchiestra.json (default ${XDG_CACHE_HOME:-~/.cache}/orchiestra/worktrees).
+#   - dispatch: `orch-worktree create <run> <T>` -> worktree on branch orch-task/<run>/<T> (git cannot hold
+#     orch/<run> and orch/<run>/<T> together) from the current orch/<run> tip; records tasks.<T>.base-ref and
+#     .worktree. create then runs checks.setup in it (logged by orch-worktree as `hook` event id `setup`) and
+#     symlinks every worktree.link path from the main tree. Exit 4 = setup failed -> ask-user `setup-failed`.
 #   - implement, review, checks, diagnose, fix, re-review run with cwd = that worktree.
 #     Task diff = `git -C <worktree> diff <base-ref>` + untracked (`git ls-files --others --exclude-standard`).
 #   - merge: `orch-worktree merge <run> <T>` commits `<T>: <title>` and merges into orch/<run>; exit 3 = conflict.
-#   - Epic level uses worktree `final` (`orch-worktree create <run> final`, created once, from the orch/<run> tip
-#     after the last task merge). Epic diff = `git diff <run-base>..orch/<run>`; after a final-fix, run
-#     `git -C <final worktree> diff <run-base>` (same thing plus the uncommitted fixes).
+#   - Final phase, one model (decision 4): worktree `final` is created at the FIRST final-checks
+#     (`orch-worktree create <run> final`, from the orch/<run> tip after the last task merge; recorded under
+#     state `.final` — orch-spawn --task final|epic takes cwd from .final.worktree). final-checks,
+#     final-diagnose, final-review and final-fix all run in it; final fixes edit it directly (no per-task
+#     worktrees). `orch-worktree merge <run> final` (stage integrate) commits and merges into orch/<run>.
+#     The only final counter is cycles.final-fix (limit cycles.final-limit); there is no cycles.final.
+#     Epic diff = `git -C <final worktree> diff <run-base>` + untracked (= `git diff <run-base>..orch/<run>`
+#     before any final fix).
 #   - After approve-final the `final` worktree is merged; the USER merges orch/<run> into their branch.
 #
 # Task status (state.json tasks.<T>.status):
@@ -50,18 +61,19 @@ stages:
     resume: rerun
     # ok = batch launched; wait = tasks in flight, none ready; none-left = all done/skipped;
     # stuck = nothing in flight, nothing ready, some escalated (ask = run-paused);
-    # fail = worktree create failed (ask = worktree)
-    next: { ok: implement, wait: dispatch, none-left: final-checks, stuck: ask-user, fail: ask-user }
+    # setup-failed = orch-worktree create exit 4 (ask = setup-failed); fail = other create error (ask = worktree)
+    next: { ok: implement, wait: dispatch, none-left: final-checks, stuck: ask-user, setup-failed: ask-user, fail: ask-user }
 
   - id: implement
     per: task
     cwd: worktree                          # missing worktree (resume/retry) -> create it before spawning
     agent: task-implementer
     hooks: pre-task                        # before spawn; a blocking failure -> outcome fail
+    # create exit 4 here (retry/resume) -> outcome setup-failed
     inputs: .orchiestra/runs/{run}/packs/task-implementer-{task}.md   # context pack, policies/context.yaml
     outputs: .orchiestra/runs/{run}/results/{task}.json
     resume: collect
-    next: { ok: review, fail: validate }   # blocked/no report/handoff: planning.yaml header rules
+    next: { ok: review, fail: validate, setup-failed: ask-user }   # blocked/no report/handoff: planning.yaml header rules; ask = setup-failed
 
   - id: review
     per: task
@@ -153,11 +165,11 @@ stages:
   # ---------------- epic completion ----------------
   - id: final-checks
     gate: script
-    cwd: final                             # `orch-worktree create <run> final` if it does not exist yet
+    cwd: final                             # first entry: `orch-worktree create <run> final` (idempotent afterwards)
     hooks: post-epic
     outputs: .orchiestra/runs/{run}/logs/epic-<hook-id>.log
     resume: rerun
-    next: { ok: final-review, fail: final-diagnose }
+    next: { ok: final-review, fail: final-diagnose, setup-failed: final-ask-user }   # setup-failed = create exit 4
 
   - id: final-diagnose
     cwd: final
@@ -182,7 +194,8 @@ stages:
 
   - id: final-fix
     cwd: final
-    agent: fix-agent                       # one spawn per affected task (findings mapped to tasks by file), sequential
+    agent: fix-agent                       # edits the `final` worktree directly; one spawn per affected task
+                                           # (findings mapped to tasks by file), sequential, same cwd
     counter: cycles.final-fix              # bound: retries.yaml `final-fix` (cycles.final-fix < cycles.final-limit)
     outputs: .orchiestra/runs/{run}/results/epic-fix-{n}-{task}.json   # n = cycles.final-fix
     resume: rerun

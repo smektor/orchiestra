@@ -37,5 +37,6 @@
     ]
   },
   "permission-mode": "auto",
-  "prompt-mode": "agent"
+  "prompt-mode": "agent",
+  "inline-agents-flag": "--agents"
 }

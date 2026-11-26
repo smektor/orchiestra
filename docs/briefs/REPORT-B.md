@@ -72,3 +72,22 @@
 1. `orch-spawn --output` must accept a glob-style pattern for log-analyzer (`analysis/<task>-*.json`, one spawn writes one JSON per log), or say which form to use instead.
 2. When cwd is a worktree, `orch-state`/`orch-config` must resolve the project and run dir to the **main** tree. The worktree has its own `.orchiestra/` checkout. Suggestion: `orch-spawn` exports `ORCH_PROJECT=<main tree>`.
 3. I assume `orch-worktree create` is idempotent (it reuses an existing worktree on resume) and that `remove` is safe to call after `skip`.
+
+## Fix round 2
+- **Decision 1 (reaping)**: fixed.
+  - implementation-orchestrator: after each collect it runs `orch-reap {run} --terminal <addr>`, using the address recorded in `tasks.<T>.agent-terminal` or the one returned by that spawn. task-done also reaps the task's terminal.
+  - review-orchestrator: it records every reviewer's address and reaps by `--terminal <addr>...`.
+  - Both prompts forbid a bare `orch-reap {run}`.
+- **Decision 4 (final phase)**: fixed.
+  - Steps 5 and 11 are rewritten. final-checks creates the `final` worktree (`orch-worktree create {run} final`) if it doesn't exist yet. final-checks, final-diagnose, final-review and final-fix all run with cwd = final.
+  - final-fix increments `cycles.final-fix` and spawns fix-agents one after another in `final` (`--task final`, output `results/epic-fix-<n>-<T>.json`). It creates no task worktrees.
+  - `integrate` = `orch-worktree merge {run} final` + `remove` after approve-final.
+  - `cycles.final` is removed everywhere.
+  - The epic diff in review-orchestrator, final-reviewer and all reviewers is now `git diff <run-base>` inside the final worktree (merged tasks + uncommitted fixes).
+  - fix-agent says its cwd is the task worktree in `fix` and the final worktree in `final-fix`.
+- **Decision 2/3 (N9 location, setup)**: fixed. Agents no longer hard-code `.orchiestra/worktrees/...`. They use `tasks.<T>.worktree` / `orch-worktree path` (location `<worktree.dir>/<project>/<run>/<T>`). `create` exit 4 (setup failed) → ask-user (`worktree`).
+- **Decision 6**: fixed. The sentence "hook script logs its own event" is deleted. The orchestrator is the single `hook` logger (except `setup`, which orch-worktree logs).
+- **N6**: fixed. The task branch is `orch-task/{run}/{T}` in implementation-orchestrator and task-implementer.
+- **Decision 7**: fixed. The orchestrator now uses the exact wording "context-exhausted when the handoff count is `>= max-handoffs-per-task` (i.e. reached)".
+- Also: merge is now its own step (exit 3 → ask-user `merge-conflict`, other errors → `merge-failed`), matching C's `merge` stage. `edited` at final-ask-user means the user fixed it in the final worktree.
+- `scripts/doctor.sh`: 0 failures. The 7 warnings are all environment ones (system layer not applied, so scripts aren't on PATH yet).

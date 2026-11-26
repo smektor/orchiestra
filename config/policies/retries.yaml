@@ -8,7 +8,7 @@
 #   stage             current stage id
 #   failure-kind      none | agent-blocked | agent-crash | no-report | context-exhausted | check-fail
 #                     (agent kinds come from child messages, see workflows/planning.yaml header;
-#                      context-exhausted = handoffs reached context.yaml limits.max-handoffs-per-task)
+#                      context-exhausted = handoff count >= context.yaml limits.max-handoffs-per-task (i.e. reached))
 #   owner             log-analyzer verdict for failing checks: implementer | fix | user | flaky | none
 #   result-status     results/{task}.json status: ok | fail | blocked
 #   verdict           review summary verdict: pass | fail | none (no review yet)
@@ -173,6 +173,7 @@ ask-user:
         merge-conflict: [retry-merge, retry, skip, abort]
         merge-failed: [retry-merge, skip, abort]
         worktree: [retry, skip, abort]
+        setup-failed: [retry, skip, abort]            # checks.setup failed in a new worktree (exit 4); fix env/lockfile, then retry
         start-failed: [replan, abort]
       final-ask-user:
         environment: [edited, accept, abort]
@@ -180,6 +181,7 @@ ask-user:
         agent-failed: [extra-fix, edited, accept, abort]
         rejected: [extra-fix, edited, replan, abort]  # user rejected at approve-final
         merge-conflict: [edited, abort]               # integrate failed
+        setup-failed: [edited, abort]                 # final worktree setup failed; user runs setup in it, then edited
       approve-final:
         default: [approved, rejected]
   semantics:

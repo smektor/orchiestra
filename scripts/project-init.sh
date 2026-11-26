@@ -22,6 +22,10 @@ fi
 if [[ -f "$DIR/Makefile" ]]; then
   for t in lint typecheck test build; do grep -qE "^$t:" "$DIR/Makefile" && add "$t" "make $t"; done
 fi
+# worktree dependency setup (checks.setup): detected from lockfiles, otherwise left unset
+if   [[ -f "$DIR/pnpm-lock.yaml" ]]; then add setup "pnpm install --frozen-lockfile --prefer-offline"
+elif [[ -f "$DIR/package-lock.json" ]]; then add setup "npm ci --prefer-offline"
+elif [[ -f "$DIR/uv.lock" ]]; then add setup "uv sync --frozen"; fi
 cfg="$(jq -n --arg n "$name" --argjson c "$checks" '{version:1, project:{name:$n, "memory-project":$n}, checks:$c}')"
 echo "project: $name  checks: $checks"
 if (( DRY )); then echo "would create $O/{orchiestra.json,local/,README.md} and add .orchiestra/local/ to $DIR/.gitignore"; exit 0; fi
