@@ -1,0 +1,271 @@
+# Orchiestra — Architecture & File Contract
+
+This document is the **contract**. Every config file, agent and script in this repo
+must conform to it. Product intent lives in `../overview.md`.
+
+Orchiestra is **configuration**, not a program: agent definitions, reviewers,
+workflow stage graphs, decision policies, hooks, runtime maps, templates and a few
+small bash scripts (deps: `bash`, `jq`, `hc`; nothing else) that apply them.
+
+---
+
+## 1. Layers
+
+```text
+ repo/config/            (system layer, source of truth, git-tracked here)
+      │  scripts/apply-system.sh  → ~/.config/orchiestra  (symlink to repo/config)
+      │                           → ~/.claude/agents/orch-*.md          (rendered)
+      │                           → ~/.config/herdr-core/templates/orch-*.md (rendered)
+      │                           → ~/.claude/settings.json hooks        (managed merge)
+      │                           → mcptoon skills orch-plan, orch-implement
+      ▼
+ <project>/.orchiestra/  (project layer, committed in the project repo)
+      │  scripts/project-init.sh      scaffolds it
+      │  scripts/project-override.sh  copies a system file in for editing
+      │  apply-system.sh --project .  renders project agents → <project>/.claude/agents
+      ▼
+ <project>/.orchiestra/local/   (local layer, gitignored, personal tweaks)
+```
+
+### Resolution rules (implemented once, in `scripts/orch-config`)
+For a relative path `P` (e.g. `policies/routing.yaml`) the effective file is resolved
+local → project → system:
+
+| File kind | Rule |
+|---|---|
+| `*.json` | **deep merge** `system * project * local` (`jq -s 'reduce .[] as $x ({}; . * $x)'`). `null` value deletes a key. |
+| `*.yaml`, `*.md` (non-agent) | **replace**: highest layer that has the file wins. |
+| `agents/<id>.md`, `reviewers/<id>.md` | replace if a full file exists; otherwise a `<id>.patch.md` is applied: its frontmatter keys override the base keys, its body is **appended** under `## Project-specific instructions`. |
+
+`orch-config path <P>` prints the winning path; `orch-config get <P>` prints the effective
+content (merged JSON or resolved file); `orch-config explain <P>` lists which layers contributed.
+Agents read config **only through `orch-config get`**, never by guessing paths.
+
+---
+
+## 2. Repository layout
+
+```text
+overview.md                  product intent
+docs/architecture.md         this contract
+docs/flows/                  planning.md, implementation.md (mermaid)   [slice E]
+docs/decision-algorithm.md, docs/herdr.md, docs/extending.md, docs/config-reference.md [slice E]
+config/
+  orchiestra.json            global settings (see §6)
+  runtimes/<runtime>.json    claude-code.json, gemini.json, pi.json (see §5)
+  agents/<id>.md             runtime-neutral agents (see §3)
+  reviewers/<id>.md          review agents (same format, role: reviewer)
+  workflows/planning.yaml, implementation.yaml     stage graphs (see §7)
+  policies/routing.yaml, decomposition.yaml, context.yaml, retries.yaml, review.yaml (see §8)
+  hooks/hooks.json           hook definitions (see §9)
+  hooks/scripts/*.sh         hook implementations
+  templates/epic.md, task.md, review-report.md, handoff.md, state.example.json
+  skills/orch-plan/SKILL.md, skills/orch-implement/SKILL.md   entry points
+scripts/                     apply-system.sh, project-init.sh, project-override.sh,
+                             orch-config, orch-spawn, orch-state, render-agents.sh, doctor.sh
+```
+
+---
+
+## 3. Agent definition format (`config/agents/<id>.md`)
+
+Runtime-neutral. **No runtime model names or tool names** in source files —
+adapters derive them from `tier` and `capabilities`.
+
+```markdown
+---
+id: task-implementer                 # kebab-case, == filename
+role: task-implementer               # see role list below
+workflow: implementation             # planning | implementation | shared
+description: One sentence; used as the runtime "description" (when to use this agent).
+tier: standard                       # fast | standard | deep  (default; policies may escalate)
+capabilities: read, write, shell     # subset of: read, write, shell, web, memory, delegate
+context-budget: 60                   # % of model window this agent may fill before handoff
+delegates-to: fix-agent, code-researcher   # agent ids it may spawn (needs `delegate`)
+inputs: .orchiestra/plans/{epic}/tasks/{task}.md
+outputs: .orchiestra/runs/{run}/results/{task}.json
+---
+# <Title>
+
+## Mission
+## Inputs (what you receive — and nothing else)
+## Procedure (numbered, deterministic)
+## Decisions (call `orch-config get policies/...` — never decide ad hoc)
+## Output contract (exact file + schema)
+## Done / stop conditions
+## Never
+```
+
+Frontmatter is **flat `key: value`** (one line each, comma lists) so bash/awk can parse it.
+
+Roles (ids): planning — `planning-orchestrator, requirements-analyst, code-researcher,
+planning-architect, task-designer, task-validator`; implementation — `implementation-orchestrator,
+task-implementer, review-orchestrator, fix-agent, log-analyzer, final-reviewer`;
+shared — `memory-manager, flow-improver`. Reviewers (`config/reviewers/`):
+`architecture, security, performance, code-quality, tests` (role: reviewer, id prefixed
+`review-`, e.g. `review-security`).
+
+Rendered name in any runtime: `orch-<id>` (e.g. `orch-task-implementer`).
+
+---
+
+## 4. Delegation & herdr labels
+
+**Every agent session runs in herdr** and carries labels. Orchestrators delegate with
+`scripts/orch-spawn`, not with the runtime's in-process subagent tool. In-process
+subagents are allowed only for short read-only lookups (<~5 tool calls) and must be
+logged in state (`orch-state event subagent ...`).
+
+```bash
+orch-spawn <agent-id> --run <run-id> --stage <stage> [--epic E] [--task T] \
+           [--tier fast|standard|deep] [--runtime claude-code] [--name N] [--dry-run] "<task text>"
+```
+It resolves tier (explicit > policy decision > agent default) → model via the runtime map,
+builds the command, and runs:
+```bash
+hc run --bg --name orch-<run>-<agent>[-<task>] --cwd <project> \
+  --label orch=1 --label orch.project=<name> --label orch.workflow=<planning|implementation> \
+  --label orch.run=<run-id> --label orch.stage=<stage> --label orch.role=<agent-id> \
+  --label orch.epic=<E> --label orch.task=<T> --label orch.model=<model> \
+  --label orch.tier=<tier> --label orch.parent=$HC_TERMINAL_ID \
+  <runtime command> "<agent prompt reference + task + report instruction>"
+```
+The task text always ends with: *write your result to `<output path>`, then
+`hc send <parent> "done <path>"` or `"blocked <reason>"`*. Parents collect with
+`hc wait --children any|all`. Label keys are fixed; empty values are omitted.
+Names: lowercase `a-z0-9-_`, max 32 chars (truncate run-id first).
+
+---
+
+## 5. Runtime map (`config/runtimes/<runtime>.json`)
+
+```json
+{
+  "id": "claude-code",
+  "command": "claude --model {model} --append-system-prompt-file {prompt_file}",
+  "agent-dir": { "system": "~/.claude/agents", "project": ".claude/agents" },
+  "render-agents": true,
+  "models": { "fast": "haiku", "standard": "sonnet", "deep": "opus" },
+  "capabilities": {
+    "read": ["Read", "Grep", "Glob"], "write": ["Edit", "Write"], "shell": ["Bash"],
+    "web": ["WebFetch", "WebSearch"], "memory": ["mcp__basic-memory"], "delegate": ["Bash"]
+  }
+}
+```
+`gemini.json` and `pi.json` follow the same shape (`render-agents: false`; their
+prompt is passed via `{prompt_file}` / first message). Adding a runtime = adding one file.
+
+---
+
+## 6. Global settings (`config/orchiestra.json`)
+
+```json
+{
+  "version": 1,
+  "project": { "name": null, "memory-project": null },
+  "runtime": { "default": "claude-code", "per-agent": {} },
+  "limits": { "max-parallel": 3, "fix-cycles-per-task": 1, "final-review-cycles": 1 },
+  "approval": { "plan": true, "tasks": true, "final": true },
+  "review": { "task-reviewers": ["review-code-quality", "review-tests"],
+              "final-reviewers": ["review-architecture", "review-security", "review-performance"] },
+  "hooks": { "pre-task": [], "post-task": ["lint", "typecheck", "test"], "post-epic": ["build", "test"] },
+  "herdr": { "enabled": true, "label-prefix": "orch" },
+  "paths": { "state": ".orchiestra/runs", "plans": ".orchiestra/plans", "proposals": ".orchiestra/proposals" }
+}
+```
+Project `.orchiestra/orchiestra.json` deep-merges over this (§1).
+
+---
+
+## 7. Workflow stage graph (`config/workflows/<name>.yaml`)
+
+```yaml
+id: implementation
+entry: dispatch
+stages:
+  - id: dispatch
+    agent: implementation-orchestrator
+    next: { ok: implement, none-left: final-review }
+  - id: implement
+    agent: task-implementer
+    per: task                 # runs once per task (parallel by policies/decomposition.yaml)
+    next: { ok: review, fail: fix }
+  - id: approve-plan
+    gate: user                # human approval gate
+    next: { approved: design-tasks, rejected: architect }
+```
+Each stage: `id`, `agent` or `gate: user|script`, optional `per`, `parallel`,
+`max-cycles`, `hooks`, `next` (outcome → stage id; `end` terminates).
+
+---
+
+## 8. Decision policies (`config/policies/*.yaml`)
+
+The "predefined algorithm". Ordered rules; **first match wins** unless `accumulate: true`.
+Orchestrators evaluate them literally and log each decision as an event.
+
+```yaml
+id: routing
+inputs: [role, risk, files-estimate, cross-module, prior-failures, read-only]
+rules:
+  - when: "prior-failures >= 1"
+    then: { tier: escalate }        # fast→standard→deep
+    why: "a retry on the same tier rarely succeeds"
+  - when: "read-only and role in [code-researcher, log-analyzer]"
+    then: { tier: fast }
+default: { tier: agent-default }
+```
+Files: `routing.yaml` (tier/model), `decomposition.yaml` (when to split a task,
+parallelism, max task size), `context.yaml` (compaction / handoff thresholds, context
+packs), `retries.yaml` (cycle limits, escalation, when to stop and ask the user),
+`review.yaml` (which reviewers per task type/risk/paths).
+
+---
+
+## 9. Hooks (`config/hooks/hooks.json`)
+
+```json
+{
+  "hooks": [
+    { "id": "lint", "event": "post-task", "run": "hooks/scripts/run-project-check.sh lint",
+      "blocking": true, "timeout": 300 },
+    { "id": "herdr-label-session", "event": "session-start",
+      "runtime-hook": { "claude-code": "SessionStart" },
+      "run": "hooks/scripts/herdr-label-session.sh" }
+  ]
+}
+```
+Two kinds: **workflow hooks** (events: `pre-task, post-task, post-review, post-epic,
+pre-spawn, post-spawn`) executed by the orchestrator via `orch-state`/scripts, and
+**runtime hooks** (with `runtime-hook`) merged into the runtime's settings by
+`apply-system.sh` inside a managed block (`"_orchiestra": true` marker). Project commands
+come from `.orchiestra/orchiestra.json` → `"checks": {"lint": "pnpm lint", ...}`.
+
+---
+
+## 10. Workflow state (`<project>/.orchiestra/runs/<run-id>/`)
+
+- `state.json` — current snapshot: `{run, workflow, stage, epic, status, tasks: {T-001: {status, cycles, tier, agent-terminal, result}}, approvals, updated}`.
+- `events.jsonl` — append-only: `{ts, run, type, stage, task, agent, terminal, data}`;
+  types: `stage-enter, stage-exit, spawn, report, decision, hook, approval, error, subagent, compaction`.
+- `results/<task>.json`, `reviews/<task>-<reviewer>.md`, `handoffs/*.md`.
+Source of truth for resume: `orch-state resume <run>` prints the next stage + pending tasks.
+Run id: `<workflow-initial>-<YYYYMMDD>-<HHMM>-<slug>`, e.g. `i-20261126-1810-auth`.
+
+Planning artifacts: `.orchiestra/plans/<epic-id>/epic.md`, `tasks/T-NNN.md` (from templates).
+
+---
+
+## 11. Entry points
+
+Skills (registered through mcptoon by `apply-system.sh`): `orch-plan` (starts/continues the
+planning workflow; takes user input + optional existing epic) and `orch-implement <epic>`.
+Each skill: resolve config via `orch-config`, create/resume a run via `orch-state`, then act as
+the respective orchestrator agent.
+
+---
+
+## 12. Conventions
+- Scripts: bash, `set -euo pipefail`, `--help`, `--dry-run` for anything that writes outside the repo, idempotent, no deps beyond `jq` and `hc`.
+- Generated files start with `<!-- generated by orchiestra from <source>; do not edit -->` (or `"_orchiestra"` in JSON).
+- Nothing outside this repo is written without `--yes` or an interactive confirm.
