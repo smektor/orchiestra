@@ -8,7 +8,8 @@ the YAML. The header of that file also defines the **rules shared by both workfl
   edges**. They are handled by the orchestrator: `retries.yaml` rule-set `agent-failure` returns `retry`
   (same-stage re-run, `tier: same|escalate`, not a counted re-entry) or `ask-user`. A `handoff <path>` re-spawns the
   same agent with the handoff in its pack; the parent counts `handoffs.<stage>` and at
-  `context.yaml limits.max-handoffs-per-task` (2) the failure kind becomes `context-exhausted` → ask `task-too-big`.
+  `context.yaml limits.max-handoffs-per-task` (2) — i.e. once the count is `>=` that limit (reached) — the failure kind becomes
+  `context-exhausted` → ask `task-too-big`.
 - Counters live in `state.json` (`cycles.<stage>`, `failures.<stage>`, `handoffs.<stage>`), start at 0 and move only with
   `orch-state incr` on a real re-entry — never on resume or on a same-stage retry. `max-cycles` = maximum number of
   **re**-entries; entering once more takes `next.exhausted`.
@@ -171,7 +172,7 @@ sequenceDiagram
     PO->>H: hc wait --children all
     RA-->>PO: hc send t1 "done .orchiestra/runs/run/results/requirements.md"
     CR-->>PO: hc send t1 "done .../results/research.md"
-    PO->>H: orch-reap run --role requirements-analyst and code-researcher
+    PO->>H: orch-reap run --terminal addr, once per collected child (never a bare run)
     PO->>ST: event report x2, stage-exit discovery ok
     PO->>H: orch-spawn planning-architect --stage architect (tier deep by routing)
     AR-->>PO: hc send t1 "question .../qa/1.q.md"

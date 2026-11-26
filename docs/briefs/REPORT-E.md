@@ -39,3 +39,12 @@ Inconsistencies noticed, not edited (not my files):
 2. `architecture.md` §7 does not list the new stage keys (`cwd, counter, resets, end-status, run`, `@return`).
 3. Mermaid not rendered (no mmdc); checked by hand (no `;` in diagrams, quoted labels).
 4. The worktree/merge flow was documented from help text and reports; I could not run it (command denied).
+
+## Docs refresh 3 (docs3, after fix round 2)
+Updated README, docs/flows/implementation.md (worktree.dir location, checks.setup + worktree.link, exit-4 `setup-failed`
+edges and options, single `final` worktree model with only `cycles.final-fix`, reap by --terminal, orchestrator as single hook
+logger), planning.md (reap, handoff `>= max-handoffs-per-task` wording), decision-algorithm.md, herdr.md (orch-reap rules,
+`--agents` inline effective agent, `--task final|epic` cwd, hook logging), config-reference.md (checks.setup, worktree.dir/link,
+inline-agents-flag, project-init setup detection), extending.md, and docs/architecture.md §4/§5/§7/§10.
+Open: whether an inline `--agents` entry overrides a same-named rendered agent is UNVERIFIED (D's note); docs say so in herdr.md.
+`final-cycles`/`final-limit` remain the retries.yaml input names (= cycles.final-fix / cycles.final-limit); documented as such.

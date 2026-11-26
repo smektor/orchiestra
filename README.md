@@ -19,7 +19,7 @@ scripts/doctor.sh                          # validate config, tools, rendered ag
 # 2. set up a project
 cd ~/code/my-project
 <orchiestra>/scripts/project-init.sh .     # creates .orchiestra/, detects lint/typecheck/test/build checks
-$EDITOR .orchiestra/orchiestra.json        # review "checks", reviewers, limits
+$EDITOR .orchiestra/orchiestra.json        # review "checks" (incl. setup), worktree.link, reviewers, limits
 <orchiestra>/scripts/project-override.sh agents/task-implementer.md --patch   # optional per-project tweak
 <orchiestra>/scripts/apply-system.sh --project .                              # render project agents
 
@@ -44,16 +44,19 @@ Undo the install with `scripts/apply-system.sh --uninstall --yes`.
    a fresh validation loop) → publish → memory update. A hit limit pauses at `ask-user` (`limit-reached`: continue / abort).
    See [docs/flows/planning.md](docs/flows/planning.md).
 2. **Implementation** — every task gets its own **git worktree** (`.orchiestra/worktrees/<run>/<T>`, branch
-   `orch-task/<run>/<T>`). Per task: implement → review (reviewers chosen by policy) → checks (lint/typecheck/test) →
+   `orch-task/<run>/<T>`, created under `~/.cache/orchiestra/worktrees/<project>/<run>/`, outside your project; `checks.setup`
+   installs dependencies in each new worktree and `worktree.link` symlinks e.g. `node_modules`). Per task: implement → review (reviewers chosen by policy) → checks (lint/typecheck/test) →
    validate → fix (default 1 cycle) → re-review → `orch-worktree merge` into the integration branch `orch/<run>` → done;
-   then epic checks, final review, *your approval*, integrate, memory update, retrospective. Agents never commit — the
+   then epic checks, final review and fixes in one `final` worktree, *your approval*, integrate, memory update,
+   retrospective. Agents never commit — the
    script does — and **you merge `orch/<run>`** into your branch at the end.
    See [docs/flows/implementation.md](docs/flows/implementation.md).
 3. **Decisions are policies, not improvisation** — tiers, splitting, parallelism, compaction, retries and reviewer
    selection come from `config/policies/*.yaml`: [docs/decision-algorithm.md](docs/decision-algorithm.md).
 4. **Delegation over herdr** — `orch-spawn` starts every agent as a labelled `hc` session (`--output`, `--cwd`,
-   `--attempt`, `--outlive-parent`), children report with `done | blocked | question | handoff` (parent replies `answer`),
-   and `orch-reap` frees finished terminals. Counters move only via `orch-state incr`. See [docs/herdr.md](docs/herdr.md).
+   `--attempt`, `--outlive-parent`; the effective agent incl. project patches is passed inline with `--agents`), children
+   report with `done | blocked | question | handoff` (parent replies `answer`), and `orch-reap <run> --terminal <addr>`
+   frees exactly the terminals the orchestrator collected. The orchestrator is the single logger of hook events. Counters move only via `orch-state incr`. See [docs/herdr.md](docs/herdr.md).
 5. **Layered config** — system `config/` ← project `.orchiestra/` ← local `.orchiestra/local/`:
    [docs/config-reference.md](docs/config-reference.md).
 
@@ -83,7 +86,7 @@ scripts/                      apply-system.sh  project-init.sh  project-override
 ```
 
 Per project (created by `project-init.sh`): `.orchiestra/orchiestra.json`, `plans/` (committed epics and tasks),
-`runs/` (state, events, reviews, logs — gitignored), `worktrees/` (per-task git worktrees — gitignored),
+`runs/` (state, events, reviews, logs — gitignored), `worktrees/` (legacy in-tree location, still gitignored; worktrees now live under `worktree.dir`),
 `proposals/` (flow-improver), `local/` (gitignored tweaks).
 
 ## Everyday tools
@@ -92,7 +95,7 @@ Per project (created by `project-init.sh`): `.orchiestra/orchiestra.json`, `plan
 orch-config explain policies/routing.yaml    # which layer wins
 orch-state show <run> --events 20            # state + recent events
 orch-state resume <run>                      # next stage, per-task status/worktree/terminal (never increments)
-orch-reap <run>                              # free finished child terminals of a run
+orch-reap <run> --terminal <addr>            # free a collected child terminal (a bare `orch-reap <run>` is refused)
 hc ls --label orch.run=<run>                 # live sessions of a run
 scripts/doctor.sh --project .                # validate system + project config
 ```

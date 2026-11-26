@@ -42,7 +42,12 @@ claude --agent orch-<id> --model <haiku|sonnet|opus> --permission-mode auto "<ta
 
 The command comes from `runtimes/<runtime>.json` (`command`, `permission-mode`, `prompt-mode: agent`); override the
 permission mode per agent (frontmatter `permission-mode:`, patchable) or per project (`.orchiestra/runtimes/claude-code.json`).
-The rendered agent carries the prompt and tools, so there is no `--append-system-prompt-file`. Runtimes with
+For `prompt-mode: agent`, `orch-spawn` builds the **effective** agent (`orch-config get agents/<id>.md`, i.e. system +
+project patches/overrides, rendered for the runtime with `render-agents.sh --emit-json <id>`) and passes it inline next
+to the name: `claude --agents '{"orch-<id>": {description, model, tools, prompt}}' --agent orch-<id> …`. The runtime key
+`inline-agents-flag` (`--agents` for claude-code) names the flag. Project overrides therefore apply inside worktrees and
+without any project render; `doctor.sh` warns when `<project>/.claude/agents/orch-*.md` renders are stale. (Whether an
+inline entry beats a same-named rendered file is unverified; if not, the inline key would need renaming.) Runtimes with
 `prompt-mode: file | first-message` (pi, gemini) get the effective prompt from `runs/<run>/prompts/<agent>.md` instead.
 
 ## Spawning
@@ -56,13 +61,13 @@ orch-spawn <agent-id> --run <run> --stage <stage> [--epic E] [--task T] [--tier 
 |---|---|
 | `--tier` | explicit > routing-policy decision (the orchestrator passes it) > agent default; the runtime map turns it into a model |
 | `--output PATH` | the result file the child must write. **Required** when the agent's `outputs` has placeholders other than `{run} {task} {epic}` or several paths. Relative paths resolve against the **main** project root (never a worktree). `*` in the path (e.g. `analysis/T-001-*.json`) means the child writes one file per item |
-| `--cwd DIR` | the child's working directory; default = `tasks.<T>.worktree` from state when `--task` has one, else the project root |
+| `--cwd DIR` | the child's working directory; default = `tasks.<T>.worktree` from state when `--task` has one, `.final.worktree` for `--task final` or `--task epic`, else the project root |
 | `--attempt N` | name suffix `-N`; live-name collisions get `-2`, `-3` automatically |
 | `--no-outlive` | children get `hc run --outlive-parent` by default so they survive an orchestrator restart / handoff; this turns it off |
 | `--dry-run` | print the exact `hc run --bg …` command and the prompt file |
 
 Children always get `ORCH_PROJECT=<main project tree>` (also when `cwd` is a task worktree, so `orch-state` /
-`orch-config` use the main tree's `.orchiestra/`), and `<repo>/scripts` on `PATH`. `apply-system.sh` also links
+`orch-config` use the main tree's `.orchiestra/`; worktrees live outside the project, under `worktree.dir`), and `<repo>/scripts` on `PATH`. `apply-system.sh` also links
 `scripts/orch-*` into `~/.local/bin`. After a spawn, `orch-spawn` records the terminal address in
 `tasks.<T>.agent-terminal` and in the `spawn` event. The task text always ends with the reporting instruction (below).
 
@@ -71,11 +76,16 @@ Children always get `ORCH_PROJECT=<main project tree>` (also when `cwd` is a tas
 Parents collect with `hc wait --children any|all`, read the report, then free the terminal:
 
 ```bash
-orch-reap <run> [--task T] [--role R] [--all]   # hc kill + hc rm for matching labelled terminals of the run
+orch-reap <run> --terminal <addr>...             # the normal form: reap exactly the terminals you collected
+orch-reap <run> --task T [--role R] [--all]      # by label; a bare `orch-reap <run>` is refused
 ```
 
-It never touches the caller's own terminal and, unless `--all`, never `*-orchestrator` roles. Both orchestrators and the
-review-orchestrator call it after every collect, which also frees the herdr name for a re-spawn.
+Orchestrators reap by the address they recorded (`tasks.<T>.agent-terminal`, or the address printed by the spawn they
+just collected) — never the whole run, because siblings (e.g. discovery's parallel children, other reviewers) may still be
+working. `orch-reap` reads role, run and status with `hc get <addr> --json` (labels are not in `hc ls --json`) and
+skips: the caller's own terminal, any terminal whose status is `working` (3 tries, 2 s apart), terminals whose `orch.run`
+is not `<run>`, and `*-orchestrator` roles unless `--all`. It then does `hc kill` + `hc rm`, which also frees the herdr name
+for a re-spawn. `orch-spawn` prints the exact `orch-reap <run> --terminal <addr>` line for its child.
 
 ## Filtering and tracking sessions
 
@@ -106,7 +116,7 @@ One vocabulary. A child writes its result file, then sends exactly one message t
 | `done <path>` | child → parent | result written to `<path>` | log `report`, continue the stage |
 | `blocked <reason>` | child → parent | cannot continue | `retries.yaml` rule-set `agent-failure`: `retry` (same tier or escalated) or ask-user |
 | `question <qa-path>` | child → parent | needs an answer (`qa/<n>.q.md`) | route the tier, spawn `code-researcher` with `--output qa/<n>.a.md`, then reply `answer` |
-| `handoff <path>` | child → parent | context exhausted, handoff written | count `handoffs`; below 2 re-spawn the same agent with the handoff in its pack, at 2 it is `context-exhausted` → ask `task-too-big` |
+| `handoff <path>` | child → parent | context exhausted, handoff written | count `handoffs`; below `max-handoffs-per-task` (2) re-spawn the same agent with the handoff in its pack, **`>= max-handoffs-per-task` (i.e. reached)** is `context-exhausted` → ask `task-too-big` |
 | `answer <a-path>` | parent → child | reply to a `question` | the asker reads the answer and continues |
 
 Nothing ever sends `blocked context-handoff`: the parent decides `context-exhausted` from its own handoff count.
@@ -122,8 +132,9 @@ File names: handoffs `handoffs/<role>[-<task>]-<n>.md`; packs `packs/<role>-<tas
 
 Event types in `events.jsonl` (`{ts, run, type, stage, task, agent, terminal, data}`): `stage-enter, stage-exit, spawn,
 report, decision, hook, approval, error, subagent, compaction`, written with `orch-state event`. The runtime hooks
-`log-session-start` / `log-session-end` add `hook` events for labelled sessions; the **orchestrator** logs check results
-(`run-project-check.sh` itself does not log).
+`log-session-start` / `log-session-end` add `hook` events for labelled sessions. The **orchestrator is the single logger**
+of workflow-hook results (one `hook` event per check: `{id, exit, blocking, log}`; `run-project-check.sh` never logs); the
+one exception is `setup`, which `orch-worktree create` logs itself.
 
 Counters live in `state.json` and start at 0: `tasks.<T>.{failures,cycles,handoffs,fix-limit}`, `cycles.<stage>`,
 `failures.<stage>`, `handoffs.<stage>`, `cycles.final-fix`, `cycles.final-limit`. They move **only** with

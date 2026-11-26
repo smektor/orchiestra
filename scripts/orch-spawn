@@ -23,7 +23,7 @@ while (( $# )); do case "$1" in
 [[ -n "$RUN" && -n "$STAGE" && -n "$TEXT" ]] || die "need --run, --stage and task text"
 proj="$(find_project)"; [[ -n "$proj" ]] || die "no .orchiestra/ above $PWD"
 export ORCH_PROJECT="$proj"; OC="$ORCH_REPO/scripts/orch-config"; ST="$ORCH_REPO/scripts/orch-state"
-sub=agents; [[ "$agent" == review-* ]] && sub=reviewers
+sub=agents; "$ORCH_REPO/scripts/orch-config" path "agents/$agent.md" >/dev/null 2>&1 || sub=reviewers   # by existence: review-orchestrator is an agent
 src="$("$OC" path "$sub/$agent.md")" || exit 1
 eff="$(mktemp)"; trap 'rm -f "$eff"' EXIT; "$OC" get "$sub/$agent.md" > "$eff"
 cfg="$("$OC" get orchiestra.json)"
@@ -61,7 +61,7 @@ mkname() { # $1 = attempt suffix ("" or "-N")
   local suffix="-$agent"; [[ -n "$TASK" ]] && suffix+="-$TASK"; suffix+="$1"
   suffix="$(tr 'A-Z' 'a-z' <<<"$suffix" | tr -c 'a-z0-9_\n-' '-')"
   local runp room; runp="$(tr 'A-Z' 'a-z' <<<"$RUN" | tr -c 'a-z0-9_\n-' '-')"; runp="${runp#?-????????-}"; room=$(( 32 - 5 - ${#suffix} ))   # drop "<wf>-YYYYMMDD-": HHMM-slug is distinctive; full id is in orch.run
-  if (( room < 1 )); then cut -c1-32 <<<"orch$suffix"; else echo "orch-${runp:0:room}$suffix"; fi
+  if (( room < 4 )); then cut -c1-32 <<<"orch$suffix"; else echo "orch-${runp:0:room}$suffix"; fi
 }
 if [[ -z "$NAME" ]]; then
   n="$ATT"; while :; do
@@ -105,6 +105,7 @@ envv=(env "PATH=$ORCH_REPO/scripts:$PATH" "ORCH_RUN=$RUN" "ORCH_STAGE=$STAGE" "O
 iflag="$(jq -r '."inline-agents-flag" // empty' <<<"$rjson")"
 if [[ "$pmode_rt" == agent && -n "$iflag" ]]; then
   ajson="$("$ORCH_REPO/scripts/render-agents.sh" --runtime "$RT" --emit-json "$agent")" || die "cannot build effective agent json for $agent"
+  ajson="$(jq -c --arg m "$model" 'map_values(.model = $m)' <<<"$ajson")"   # routed tier wins over the frontmatter default
   cmdv+=("$iflag" "$ajson")
 fi
 args+=("${envv[@]}" "${cmdv[@]}" "$full")

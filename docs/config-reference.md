@@ -44,6 +44,9 @@ Agents read config **only** through `orch-config get`. The project is the neares
 | `review.final-reviewers` | architecture, security, performance | added to `final-reviewer` for `scope: epic` |
 | `hooks.pre-task` / `post-task` / `post-epic` | `[]` / lint,typecheck,test / build,test-epic | check ids run at that event |
 | `checks` | `{}` | check name → shell command, run **in the task worktree** (post-task) or the `final` worktree (post-epic). `test-epic` falls back to `checks.test` when unset |
+| `checks.setup` | `null` | command run once in every **new** worktree (task and `final`) before anything else, e.g. `pnpm install --frozen-lockfile --prefer-offline`. `project-init.sh` detects it: pnpm-lock → that, package-lock → `npm ci --prefer-offline`, uv.lock → `uv sync --frozen`, else unset. Logged as `hook` id `setup` by `orch-worktree`; failure exits 4 → ask-user `setup-failed` |
+| `worktree.dir` | `${XDG_CACHE_HOME:-~/.cache}/orchiestra/worktrees` | where worktrees live: `<dir>/<project-name>/<run>/<T>` (also `_integration`, `final`) — outside the project tree. `${XDG_CACHE_HOME:-~/.cache}`, `$HOME` and `~` are expanded; absent key = this default |
+| `worktree.link` | `[]` | paths (e.g. `node_modules`, `.env`) symlinked from the main tree into each new worktree after setup. JSON arrays are replaced, not merged, across layers |
 | `herdr.enabled`, `herdr.label-prefix` | true, `orch` | herdr integration |
 | `paths.state` / `plans` / `proposals` | `.orchiestra/runs` / `plans` / `proposals` | artifact locations |
 
@@ -62,12 +65,13 @@ No model or tool names — adapters derive them from `tier` and `capabilities`. 
 
 `id`, `command` (placeholders `{id} {model} {permission_mode} {prompt_file} {tier}`; the template is split into an argv
 array **before** substitution, so paths with spaces survive), `agent-dir.{system,project}`, `render-agents`,
-`models.{fast,standard,deep}`, `capabilities.<cap>` (runtime tool names), `settings-file`, and:
+`models.{fast,standard,deep}`, `capabilities.<cap>` (runtime tool names), `settings-file`, `inline-agents-flag`
+(`--agents` for claude-code: the flag `orch-spawn` uses to pass the effective agent inline), and:
 
 | Key | Meaning |
 |---|---|
 | `permission-mode` | `auto` for spawned agents (claude-code); override per agent (frontmatter) or per project (`.orchiestra/runtimes/<id>.json`) |
-| `prompt-mode` | `agent` — the runtime loads the rendered agent (`claude --agent orch-{id}`); `file` — prompt via `{prompt_file}`; `first-message` — prompt prepended to the task |
+| `prompt-mode` | `agent` — the agent is selected by name (`claude --agent orch-{id}`) and `orch-spawn` passes the **effective** agent (system + project layers) inline via `inline-agents-flag`, so project overrides apply in any worktree; `file` — prompt via `{prompt_file}`; `first-message` — prompt prepended to the task |
 
 Shipped: `claude-code` (`claude --agent orch-{id} --model {model} --permission-mode {permission_mode}`, haiku/sonnet/opus,
 renders agents), `pi` (file), `gemini` (EXPERIMENTAL, unverified flags).
@@ -101,7 +105,7 @@ Workflow hooks (`pre-task, post-task, post-review, post-epic, pre-spawn, post-sp
 what a hook id runs is decided **only** by `hooks.json` `run` (authoritative): `run-project-check.sh <name> [WORKDIR]`
 executes `checks.<name>` from the effective `orchiestra.json` in WORKDIR (the task / final worktree); an unconfigured check
 exits 0 with "not configured, skipping", and `test-epic` falls back to `checks.test`. The orchestrator is the single logger
-of `hook` results. Runtime hooks (`runtime-hook`) are merged by `apply-system.sh` into `~/.claude/settings.json` as managed
+of `hook` results (exception: `setup`, logged by `orch-worktree`). Runtime hooks (`runtime-hook`) are merged by `apply-system.sh` into `~/.claude/settings.json` as managed
 hook groups identified by the command prefix `~/.config/orchiestra/hooks/` (no marker key): `SessionStart` (label +
 log) and `SessionEnd` (logged as type `hook`). Shipped scripts: `herdr-label-session.sh`, `log-event.sh`,
 `run-project-check.sh`.
@@ -120,7 +124,7 @@ Entry points registered through mcptoon by `apply-system.sh` (skipped if already
 
 ```bash
 cd my-project
-<orchiestra>/scripts/project-init.sh .                         # scaffold .orchiestra/, detect checks; gitignores
+<orchiestra>/scripts/project-init.sh .                         # scaffold .orchiestra/, detect checks + setup; gitignores
                                                                # .orchiestra/{local,runs,worktrees}/
 <orchiestra>/scripts/project-override.sh <relpath> [--patch] [--local]
 ```
@@ -134,8 +138,9 @@ cd my-project
 | Personal tweak | add `--local` | writes under `.orchiestra/local/` (gitignored) |
 
 After changing agents run `apply-system.sh --project .` to render project agents into `.claude/agents/`
-(`--project . --uninstall` removes them). System rendering ignores the project layer. Caveat: worktrees contain only
-committed files, so commit `.claude/agents/` if task agents must use project-rendered agents.
+(`--project . --uninstall` removes them). System rendering ignores the project layer. `orch-spawn` passes the effective agent
+inline, so spawned agents honour project patches even inside worktrees and without a project render (`doctor.sh` warns when
+`<project>/.claude/agents/orch-*.md` renders are stale).
 `project-override.sh` refuses to overwrite an existing file.
 
 Examples:
@@ -145,6 +150,8 @@ Examples:
 { "project": {"name": "shop", "memory-project": "shop"},
   "checks": { "lint": "pnpm lint", "typecheck": "pnpm tsc --noEmit", "test": "pnpm test", "build": "pnpm build" },
   "limits": { "max-parallel": 2 },
+  "checks": { "setup": "pnpm install --frozen-lockfile --prefer-offline" },
+  "worktree": { "link": [".env"] },
   "review": { "task-reviewers": ["review-code-quality", "review-tests", "review-security"] },
   "approval": { "final": false } }
 ```

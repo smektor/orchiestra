@@ -123,7 +123,9 @@ orch-spawn <agent-id> --run <run-id> --stage <stage> [--epic E] [--task T] \
 ```
 `--output` is required when the agent's frontmatter `outputs` has placeholders other than
 `{run,task,epic}` or several paths; relative paths resolve against the **main** project root;
-`*` means one file per item. `--cwd` defaults to the task worktree (`tasks.<T>.worktree`).
+`*` means one file per item. `--cwd` defaults to the task worktree (`tasks.<T>.worktree`); `--task final|epic` uses
+`.final.worktree`. For prompt-mode `agent`, `orch-spawn` passes the **effective** agent (`orch-config get agents/<id>.md`,
+rendered for the runtime) inline: `claude --agents '<json>' --agent orch-<id>`, so project patches apply in worktrees too.
 It resolves tier (explicit > policy decision > agent default) → model via the runtime map,
 builds the command, and runs:
 ```bash
@@ -140,7 +142,9 @@ messages exist: `"question <qa-path>"` (route to code-researcher, see its Q&A pr
 `"handoff <path>"` (context exhausted: parent re-spawns the same agent with that handoff as pack).
 Spawned sessions also receive `ORCH_RUN, ORCH_STAGE, ORCH_ROLE, ORCH_WORKFLOW, ORCH_MODEL,
 ORCH_TIER, ORCH_EPIC, ORCH_TASK, ORCH_PROJECT_NAME` (env prefix) so runtime hooks can see them. Parents collect with
-`hc wait --children any|all`, then reap finished children with `orch-reap <run> [--task T] [--role R]`.
+`hc wait --children any|all`, then reap each collected child with `orch-reap <run> --terminal <addr>` (or
+`--task T [--role R]`; a bare `orch-reap <run>` is refused; it never kills a `working` terminal, nor orchestrators
+without `--all`).
 Parent→child: `"answer <a-path>"` (Q&A reply). Children also get `ORCH_PROJECT=<main tree>` and
 `PATH=<repo>/scripts:$PATH`. The agent's terminal address is recorded in `tasks.<T>.agent-terminal`
 and in the `spawn` event. Label keys are fixed; empty values are omitted.
@@ -157,6 +161,7 @@ already live gets `-2`, `-3`… (or `--attempt N`).
   "command": "claude --agent orch-{id} --model {model} --permission-mode {permission_mode}",
   "permission-mode": "auto",
   "prompt-mode": "agent",
+  "inline-agents-flag": "--agents",
   "agent-dir": { "system": "~/.claude/agents", "project": ".claude/agents" },
   "render-agents": true,
   "models": { "fast": "haiku", "standard": "sonnet", "deep": "opus" },
@@ -168,7 +173,7 @@ already live gets `-2`, `-3`… (or `--attempt N`).
 ```
 Placeholders: `{id} {model} {permission_mode} {prompt_file} {tier}`. `prompt-mode`:
 `agent` (runtime loads the rendered agent), `file` (prompt passed via `{prompt_file}`),
-`first-message` (prompt prepended to the task). `permission-mode` can be overridden per agent
+`first-message` (prompt prepended to the task). `inline-agents-flag` names the flag used to pass the effective agent. `permission-mode` can be overridden per agent
 (frontmatter `permission-mode:`, patchable) and per project (runtimes json layer).
 `gemini.json` (experimental, unverified) and `pi.json` follow the same shape with
 `render-agents: false`. Adding a runtime = adding one file.
@@ -217,7 +222,9 @@ Each stage: `id`, `agent` or `gate: user|script`, optional `per`, `parallel`,
 Extended keys: `parallel: [stage ids]` on a join stage whose children carry `join: <id>`;
 `skip-if` / `skip-outcome`; `inputs` / `outputs`; `resume: rerun|ask|continue`; `scope`;
 `services` (on-demand helpers, e.g. Q&A); `max-cycles: retries:<id>` (limit from retries.yaml)
-with `next.exhausted` taken when exceeded.
+with `next.exhausted` taken when exceeded (`max-cycles` = maximum number of re-entries); `cwd: worktree|final`;
+`counter`, `resets` (loop counters); `run:` (script gates, e.g. `orch-worktree merge {run} {task}`); `end-status`
+(`{outcome: status}` for edges into `end`); `next` targets may be `end` or `@return` (re-enter `escalation.stage`).
 
 ---
 
@@ -282,10 +289,16 @@ come from `.orchiestra/orchiestra.json` → `"checks": {"lint": "pnpm lint", ...
   All counters start at 0 and move only via `orch-state incr` on a real re-entry (never on
   resume). `max-cycles` = maximum number of re-entries. See `templates/state.example.json`.
 - **Task isolation:** `orch-state new implementation` creates the integration branch `orch/<run>`.
-  `orch-worktree create <run> <T>` → `.orchiestra/worktrees/<run>/<T>` on `orch-task/<run>/<T>`;
+  `orch-worktree create <run> <T>` → `<worktree.dir>/<project>/<run>/<T>` (default
+  `${XDG_CACHE_HOME:-~/.cache}/orchiestra/worktrees`, outside the project; also `_integration`, `final`) on
+  `orch-task/<run>/<T>`; it then runs `checks.setup` there (logged as `hook` id `setup`, exit 4 on failure → ask-user)
+  and symlinks the `worktree.link` paths from the main tree;
   `merge` (the script commits `<T>: <title>`, `--no-ff` into `orch/<run>`, idempotent, exit 3 on
   conflict → ask-user); `remove`. Agents never commit. Epic diff = `git diff <run-base>..orch/<run>`.
-  The user merges `orch/<run>` after final approval.
+  The final phase uses one pseudo-task worktree `final` (state `.final`, created at the first `final-checks`):
+  final-checks / review / final-fix run in it, fixes edit it directly, `orch-worktree merge <run> final` integrates it;
+  the only counter is `cycles.final-fix` (limit `cycles.final-limit`). The user merges `orch/<run>` after final approval.
+  The orchestrator is the single logger of `hook` events (except `setup`).
 - Run subdirs: `input/` (request), `draft/` (planning drafts until publish), `results/`, `reviews/`,
   `packs/` (`<role>-<task>.md` or `<role>.md`; Q&A `code-researcher-qa-<n>.md`), `handoffs/` (`<role>[-<task>]-<n>.md`), `qa/` (`<n>.q.md`/`<n>.a.md`),
   `feedback/` (gate feedback), `logs/` (hook output), `analysis/` (log-analyzer), `prompts/` (effective agent prompts).

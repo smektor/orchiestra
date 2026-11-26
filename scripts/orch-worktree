@@ -26,12 +26,27 @@ wtdir="${wtdir//\$\{XDG_CACHE_HOME:-~\/.cache\}/${XDG_CACHE_HOME:-$HOME/.cache}}
 pname="$(jq -r '.project.name // empty' <<<"$cfg")"; [[ -n "$pname" ]] || pname="$(basename "$proj")"
 wroot="$wtdir/$pname/$run"; wt="$wroot/$task"; iwt="$wroot/_integration"
 [[ "$cmd" == path ]] || git -C "$proj" rev-parse --verify -q "refs/heads/$integ" >/dev/null || die "integration branch $integ missing (orch-state new implementation creates it)"
+link_deps() {   # worktree.link: symlink from the main tree (e.g. node_modules)
+  local l
+  while IFS= read -r l; do   # worktree.link: symlink from the main tree (e.g. node_modules)
+    [[ -n "$l" && -e "$proj/$l" && ! -e "$wt/$l" ]] || continue
+    mkdir -p "$(dirname "$wt/$l")"; ln -s "$proj/$l" "$wt/$l"
+  done < <(jq -r '.worktree.link[]? // empty' <<<"$cfg")
+}
+run_setup() {   # checks.setup in the worktree; marker makes a retry after failure re-run it
+  local setup log rc ok="$wroot/$task.setup-ok"
+  setup="$(jq -r '.checks.setup // empty' <<<"$cfg")"; [[ -n "$setup" && ! -e "$ok" ]] || return 0
+  log="$wroot/$task.setup.log"; set +e; (cd "$wt" && bash -c "$setup") >"$log" 2>&1; rc=$?; set -e
+  "$ST" event "$run" hook --task "$task" --data "$(jq -nc --arg c "$setup" --argjson rc "$rc" --arg l "$log" '{id:"setup",command:$c,exit:$rc,log:$l}')" || true
+  if (( rc != 0 )); then echo "setup failed (exit $rc): $setup — log: $log" >&2; tail -n 15 "$log" >&2; exit 4; fi
+  touch "$ok"
+}
 case "$cmd" in
   path) echo "$wt";;
   create)
     if [[ -e "$wt" ]]; then   # idempotent: reuse on resume
       git -C "$wt" rev-parse --git-dir >/dev/null 2>&1 || die "$wt exists but is not a worktree"
-      echo "$wt"; exit 0
+      run_setup; link_deps; echo "$wt"; exit 0   # re-runs setup if an earlier one failed (no .setup-ok marker)
     fi
     mkdir -p "$wroot"
     if git -C "$proj" rev-parse --verify -q "refs/heads/$tbranch" >/dev/null; then
@@ -40,16 +55,8 @@ case "$cmd" in
     else git -C "$proj" worktree add -q -b "$tbranch" "$wt" "$integ"; base="$(git -C "$proj" rev-parse "$integ")"; fi
     "$ST" set "$run" "$K.base-ref" "\"$base\"" ; "$ST" set "$run" "$K.worktree" "\"$wt\""
     "$ST" event "$run" hook --task "$task" --data "{\"worktree\":\"create\",\"base-ref\":\"$base\"}" || true
-    setup="$(jq -r '.checks.setup // empty' <<<"$cfg")"
-    if [[ -n "$setup" ]]; then
-      log="$wroot/$task.setup.log"; set +e; (cd "$wt" && bash -c "$setup") >"$log" 2>&1; rc=$?; set -e
-      "$ST" event "$run" hook --task "$task" --data "$(jq -nc --arg c "$setup" --argjson rc "$rc" --arg l "$log" '{id:"setup",command:$c,exit:$rc,log:$l}')" || true
-      if (( rc != 0 )); then echo "setup failed (exit $rc): $setup — log: $log" >&2; tail -n 15 "$log" >&2; exit 4; fi
-    fi
-    while IFS= read -r l; do   # worktree.link: symlink from the main tree (e.g. node_modules)
-      [[ -n "$l" && -e "$proj/$l" && ! -e "$wt/$l" ]] || continue
-      mkdir -p "$(dirname "$wt/$l")"; ln -s "$proj/$l" "$wt/$l"
-    done < <(jq -r '.worktree.link[]? // empty' <<<"$cfg")
+    run_setup
+    link_deps
     echo "$wt";;
   merge)
     if git -C "$proj" merge-base --is-ancestor "$tbranch" "$integ" 2>/dev/null && { [[ ! -d "$wt" ]] || [[ -z "$(git -C "$wt" status --porcelain)" ]]; }; then
@@ -63,7 +70,10 @@ case "$cmd" in
     title=""; epic="$("$ST" show "$run" | jq -r .epic)"
     tf="$proj/.orchiestra/plans/$epic/tasks/$task.md"; [[ "$task" == final ]] && title="final fixes"
     [[ -f "$tf" ]] && title="$(sed -n 's/^# *//p' "$tf" | head -1 | sed -E "s/^$task[: -]+//")"
-    git -C "$wt" add -A
+    excl=()   # never commit worktree.link symlinks or symlinks pointing outside the worktree
+    while IFS= read -r l; do [[ -n "$l" ]] && excl+=(":(exclude)$l"); done < <(jq -r '.worktree.link[]? // empty' <<<"$cfg")
+    while IFS= read -r -d '' s; do r="$(readlink -f "$wt/$s" || true)"; [[ "$r" == "$wt"/* ]] || excl+=(":(exclude)$s"); done < <(cd "$wt" && git ls-files -z --others --exclude-standard | while IFS= read -r -d '' f; do [[ -L "$f" ]] && printf '%s\0' "$f"; done)
+    git -C "$wt" add -A -- . "${excl[@]}"
     if ! git -C "$wt" diff --cached --quiet; then
       git -C "$wt" -c user.name="${GIT_AUTHOR_NAME:-orchiestra}" -c user.email="${GIT_AUTHOR_EMAIL:-orchiestra@localhost}" commit -q -m "$task: ${title:-task}"
     fi

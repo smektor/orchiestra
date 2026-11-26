@@ -36,7 +36,7 @@ herdr templates) are never edited by hand.
    through `retries.yaml` `agent-failure`.
 3. The orchestrator spawns it with `orch-spawn <id> --run … --stage … [--task T] --output <primary output> "<text>"`, so
    its `outputs` must be paths the orchestrator can pass (`--output` is required for placeholders other than
-   `{run}/{task}/{epic}` or several paths), and reaps it with `orch-reap` after collecting. If it needs a context pack,
+   `{run}/{task}/{epic}` or several paths), and reaps it after collecting with `orch-reap <run> --terminal <addr>` (never a bare `orch-reap <run>`). If it needs a context pack,
    add an entry to `policies/context.yaml` → `packs` (file `packs/<role>-<task>.md` or `packs/<role>.md`); every spawn must
    also feed it the routing inputs (`role, agent-tier, previous-tier, risk, type, files-estimate, cross-module,
    prior-failures, paths, read-only`) — add a routing rule if it should be treated specially.
@@ -82,7 +82,8 @@ A runtime is one JSON file; no other file changes.
    ```
    `render-agents: false` / `prompt-mode: file` means `orch-spawn` writes the effective agent body to
    `runs/<run>/prompts/<agent>.md` and passes it as `{prompt_file}`; `prompt-mode: agent` (claude-code) instead relies on
-   the rendered agent and `--agent orch-{id}`. `gemini.json` ships with unverified flags
+   `--agent orch-{id}` plus the effective agent passed inline (`inline-agents-flag`, e.g. `--agents`); give a new
+   runtime that flag if its CLI supports inline agent definitions. `gemini.json` ships with unverified flags
    (see its `_note`); check them against your installed CLI.
 2. Use it: global `orchiestra.json` → `"runtime": {"default": "pi"}`, or per agent
    `"runtime": {"per-agent": {"code-researcher": "gemini"}}`, or one spawn: `orch-spawn … --runtime gemini`.
@@ -97,14 +98,15 @@ Runtime hooks (SessionStart / SessionEnd) are only merged for runtimes that have
 
 *Workflow hook* (a check run by the orchestrator):
 1. Add the command to the project: `.orchiestra/orchiestra.json` → `"checks": {"security-scan": "pnpm audit"}`. It runs
-   inside the task worktree (post-task) or the `final` worktree (post-epic).
+   inside the task worktree (post-task) or the `final` worktree (post-epic); dependencies are installed there by
+   `checks.setup` and `worktree.link` (see config-reference).
 2. Add it to an event: `"hooks": {"post-task": ["lint", "typecheck", "test", "security-scan"]}` — arrays are
    replaced on merge, so list them all.
 3. Declare it in `config/hooks/hooks.json` if it is system-wide:
    `{ "id": "security-scan", "event": "post-task", "run": "hooks/scripts/run-project-check.sh security-scan", "blocking": true, "timeout": 300 }`.
    `hooks.json` `run` is authoritative for what a hook id executes; a check name with no `checks` entry exits 0 with
-   "not configured, skipping" (`test-epic` falls back to `checks.test`). The orchestrator logs the `hook` event — the
-   script does not.
+   "not configured, skipping" (`test-epic` falls back to `checks.test`). The orchestrator is the single logger of the `hook`
+   event — the script does not (only `orch-worktree` logs `setup`).
 
 *Runtime hook* (runs inside the agent session): add an entry with `"runtime-hook": {"claude-code": "<Event>"}` and a
 script under `hooks/scripts/` (executable), then `apply-system.sh --yes` merges it into `~/.claude/settings.json`

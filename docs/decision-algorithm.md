@@ -115,7 +115,7 @@ read, ÷ window) taking the higher value. First match wins:
 `budget` = agent frontmatter `context-budget` (implementer 60); defaults `budget 60, kind worker, task-progress partial`.
 `handoff` means: write `handoffs/<role>[-<task>]-<n>.md`, send `handoff <path>` to the parent (never `blocked …`) and stop.
 The **parent** counts it (`tasks.<T>.handoffs` / `handoffs.<stage>`) and decides: below `max-handoffs-per-task` (2) it
-re-spawns the same agent with the handoff in its pack; the handoff that brings the count to 2 is failure kind
+re-spawns the same agent with the handoff in its pack; a handoff count `>= max-handoffs-per-task` (i.e. reached) is failure kind
 `context-exhausted` → `retries` ask `task-too-big`. Orchestrators have no parent agent: they write the handoff, end the
 session and are resumed through `orch-state resume` + the handoff (skill entry point). Handoff ≤ 80 lines, Q&A answer
 ≤ 60 lines. `packs`
@@ -140,7 +140,7 @@ max-escalated-tasks 2, report timeout 15/30/45 min (fast/standard/deep; silence 
   `retry`) → `needs-user` (owner user → `environment`) → `flaky` (rerun checks once, no fix cycle consumed) →
   `same-failure-again` (same failure and `fix-cycles ≥ 1` → `fix-ineffective`) → `fix-cycle` (`fix-cycles < fix-limit`) →
   `only-minors-left` (no open blocker/major, not a check failure → accept-with-notes) → default ask-user `cycles-exhausted`.
-- `final-validation`: pass → needs-user → `final-fix` (`final-cycles < final-limit`) → only-minors-left → ask-user.
+- `final-validation`: pass → needs-user → `final-fix` (`final-cycles` = `cycles.final-fix` below `final-limit` = `cycles.final-limit`; fixes edit the `final` worktree directly) → only-minors-left → ask-user.
 
 Planning loops no longer have a rule-set: the workflow's `max-cycles: retries:<limit>` plus `next.exhausted` send the run to
 `ask-user` with ask `limit-reached`, `validation-exhausted` or `task-gate-exhausted`.
@@ -184,7 +184,8 @@ read-files 5, 5 acceptance criteria, 2 modules, 2 layers, 0 independent modules.
    (4 files, 3 read: 20000 + 32000 + 9000 = 61 000 ✓ ≤ 80 000) and **T-002** `src/api` (3 files, 2 read: 50 000 ✓),
    T-002 `depends-on: T-001`. Both are under every limit (files ≤ 8, modules 1).
 2. **Parallel?** T-002 depends on T-001 → `require` fails → batch of one. T-001 runs in worktree
-   `.orchiestra/worktrees/<run>/T-001` and is merged into `orch/<run>` before T-002's worktree is created from the new tip.
+   `<worktree.dir>/<project>/<run>/T-001` (default `~/.cache/orchiestra/worktrees`, outside the project; `checks.setup` runs
+   there first) and is merged into `orch/<run>` before T-002's worktree is created from the new tip.
 3. **Tier for T-001** (implementer, risk high, paths `src/auth/**`, prior-failures 0): `repeated-failure` ✗,
    `retry-escalates` ✗, `architect-deep` ✗, **`high-risk-writers` ✓ → deep** (opus). `high-risk-alone`: batch-cap 1.
 4. **Tier for T-002** (risk medium, `src/api/routes/*`): no rule matches (no security-path glob, files < 6) →
