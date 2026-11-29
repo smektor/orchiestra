@@ -71,7 +71,9 @@ path instead).
    "Next action"; never redo steps it lists as done.
 2. Your context limit is `$ORCH_CONTEXT_LIMIT` tokens (default 120000). Everything you
    read or run stays in your session, so keep a rough running sense of its size and act
-   early rather than late. At the limit: write
+   early rather than late. At the limit: finish only the step in progress so files stay
+   consistent (no half-applied edit) and start no new one; if that step is large, stop now
+   and mark it partial. Then write
    `.orchiestra/runs/{run}/handoffs/memory-manager-<n>.md` (`n` = next free number) from
    `orch-config get templates/handoff.md`, ≤ `limits.max-handoff-lines` lines: notes written so far, remaining candidates, next action.
    Then `orch-state event <run> compaction --stage $ORCH_STAGE --agent memory-manager --data

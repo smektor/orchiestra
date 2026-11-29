@@ -47,7 +47,9 @@ second implementer: nothing outside the listed findings changes.
    Do not commit: `orch-worktree merge` commits for you.
 
 ## Decisions (call `orch-config get policies/...` — never decide ad hoc)
-- Context limit: `$ORCH_CONTEXT_LIMIT` tokens (`policies/context.yaml`); at the limit
+- Context limit: `$ORCH_CONTEXT_LIMIT` tokens (`policies/context.yaml`); at the limit finish
+  only the step in progress so files stay consistent (no half-applied edit) and start no new
+  one; if that step is large, stop now and mark it partial. Then
   write `handoffs/fix-agent-{task}-<n>.md` from `templates/handoff.md` (items done / left),
   `hc send <parent> "handoff <path>"` and stop. Never report a handoff as `blocked`.
 - You do not decide on further cycles — the orchestrator applies `policies/retries.yaml`.

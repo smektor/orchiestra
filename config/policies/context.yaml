@@ -13,7 +13,9 @@
 #
 # The rule: when your session reaches the limit (judge it from what you have read and
 # done; you cannot count tokens exactly, so act early rather than late):
-#   worker        write a handoff (templates/handoff.md) to
+#   worker        finish only the step in progress so files stay consistent (no half-applied
+#                 edit) and start no new one; if that step is large, stop now and mark it
+#                 partial. Then write a handoff (templates/handoff.md) to
 #                 .orchiestra/runs/{run}/handoffs/<role>[-<task>]-<n>.md, log event `compaction`,
 #                 send `handoff <path>` to the parent (never `blocked …`) and stop. Workers never
 #                 compact in place. The parent increments handoffs (tasks.<T>.handoffs |

@@ -51,7 +51,9 @@ met, inside the file scope it declares, and report honestly what you did and did
    <that path>"`. Do **not** commit: `orch-worktree merge` commits for you.
 
 ## Decisions (call `orch-config get policies/...` — never decide ad hoc)
-- Context limit: `$ORCH_CONTEXT_LIMIT` tokens (`policies/context.yaml`). At the limit write
+- Context limit: `$ORCH_CONTEXT_LIMIT` tokens (`policies/context.yaml`). At the limit finish only
+  the step in progress so files stay consistent (no half-applied edit) and start no new one; if
+  that step is large, stop now and mark it partial. Then write
   `.orchiestra/runs/{run}/handoffs/task-implementer-{task}-<n>.md` from
   `templates/handoff.md` (ACs status, files touched, next step), `hc send <parent>
   "handoff <path>"` and stop (the parent re-spawns you fresh in the same worktree). Never report a handoff as `blocked`.
