@@ -9,8 +9,8 @@ usage:
   orch-state event <run> <type> [--stage S] [--task T] [--agent A] [--terminal ID] [--data JSON|text]
   orch-state set <run> <jq-path> <value>      e.g. set r tasks.T-001.status '"done"'  (value is JSON; bare words become strings)
   orch-state incr <run> <path> [n]            increment a numeric counter (real re-entries only; resume never calls this)
-  orch-state handoff <run> <counter-path>     count a worker handoff (e.g. tasks.T-001.handoffs | handoffs.<stage>) -> prints
-                                              "respawn <n>/<max>" or "exhausted <n>/<max>" (max = orchiestra.json context.max-handoffs, default 2)
+  orch-state handoff <run> <agent> [--task T]  count a handoff of one worker chain (state key handoffs.<agent>[-<task>]; orch-spawn resets it
+                                              on a fresh spawn) -> prints "respawn <n>/<max>" or "exhausted <n>/<max>" (max = orchiestra.json context.max-handoffs, default 2)
   orch-state resume <run>                     prints run stage, per-task status/stage + pending tasks (never increments)
 run dir: <project>/<paths.state>/<run>   (project = nearest .orchiestra/ ancestor; ORCH_PROJECT overrides)
 types: stage-enter stage-exit spawn report decision hook approval error subagent compaction
@@ -74,7 +74,9 @@ case "$cmd" in
     upd "$(rdir "$run")/state.json" --argjson n "$n" --arg p "$path" --arg ts "$(now)" 'setpath(($p|split(".")); ((getpath($p|split("."))//0)+$n)) | .updated=$ts'
     jq -r --arg p "$path" 'getpath($p|split("."))' "$(rdir "$run")/state.json";;
   handoff)
-    run="${1:?run}"; path="${2:?counter-path}"; need "$run"
+    run="${1:?run}"; agent="${2:?agent}"; shift 2; task=""
+    while (( $# )); do case "$1" in --task) task="$2"; shift;; *) die "unknown arg $1";; esac; shift; done
+    need "$run"; path="handoffs.$agent${task:+-$task}"
     max="$(ORCH_PROJECT="$proj" "$ORCH_REPO/scripts/orch-config" get orchiestra.json | jq -r '.context."max-handoffs" // 2')"
     n="$("$0" incr "$run" "$path")"
     if (( n > max )); then echo "exhausted $n/$max"; else echo "respawn $n/$max"; fi;;
@@ -86,6 +88,7 @@ case "$cmd" in
       (reduce $ev[] as $e ({}; .[$e.task]=$e.stage)) as $ls
       | .tasks|to_entries[]
       | "  \(.key): \(.value.status) c=\(.value.cycles // 0) f=\(.value.failures // 0) stage=\($ls[.key] // "-") term=\(.value["agent-terminal"] // "-") wt=\(.value.worktree // "-")"' "$f"
+    jq -r '(.handoffs // {}) | to_entries | map(select(.value > 0) | "\(.key)=\(.value)") | if length > 0 then "handoffs: " + join(" ") else empty end' "$f"
     echo "pending: $(jq -r '[.tasks|to_entries[]|select(.value.status|IN("done","passed","skipped")|not)|.key]|join(", ")|if .=="" then "none" else . end' "$f")"
     echo "last events:"; tail -n 5 "$ev" | jq -c '{ts,type,stage,task,agent}';;
   *) usage; exit 2;;

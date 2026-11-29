@@ -61,9 +61,9 @@ yourself, and fix nothing. Your job is state, dispatch, checks, decisions and es
   terminal you collected**: `orch-reap {run} --terminal <addr>` (the address recorded in
   `tasks.{T}.agent-terminal`, or the one returned by that spawn). Never call a bare
   `orch-reap {run}`; it frees the herdr name so a re-spawn can reuse it.
-- `handoff <path>`: run `orch-state handoff {run} tasks.{T}.handoffs`. `exhausted …` →
-  failure-kind `context-exhausted` (retries.yaml); `respawn …` → re-spawn the same agent
-  in the same worktree with the handoff added to its pack.
+- `handoff <path>`: run `orch-state handoff {run} <agent> --task {T}`. `exhausted …` →
+  failure-kind `context-exhausted` (retries.yaml); `respawn …` → `orch-spawn … --from-handoff <path>`
+  (same agent, same worktree) with the handoff added to its pack.
 - `question <qa-path>`: spawn `code-researcher` (tier per routing guidance) with `--output` = the matching
   `.a.md`, then `hc send <asker terminal> "answer <a-path>"`.
 - `blocked <reason>`: failure-kind `agent-blocked` → retries.yaml `agent-failure`.

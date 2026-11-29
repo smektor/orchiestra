@@ -63,6 +63,7 @@ orch-spawn <agent-id> --run <run> --stage <stage> [--epic E] [--task T] [--tier 
 | `--output PATH` | the result file the child must write. **Required** when the agent's `outputs` has placeholders other than `{run} {task} {epic}` or several paths. Relative paths resolve against the **main** project root (never a worktree). `*` in the path (e.g. `analysis/T-001-*.json`) means the child writes one file per item |
 | `--cwd DIR` | the child's working directory; default = `tasks.<T>.worktree` from state when `--task` has one, `.final.worktree` for `--task final` or `--task epic`, else the project root |
 | `--attempt N` | name suffix `-N`; live-name collisions get `-2`, `-3` automatically |
+| `--from-handoff PATH` | this spawn continues a worker chain after `handoff PATH` (`orch-state handoff` said `respawn`); without it every spawn is a fresh chain and `handoffs.<agent>[-<task>]` is reset to 0. The handoff goes into the pack |
 | `--no-outlive` | children get `hc run --outlive-parent` by default so they survive an orchestrator restart / handoff; this turns it off |
 | `--dry-run` | print the exact `hc run --bg …` command and the prompt file |
 
@@ -116,10 +117,10 @@ One vocabulary. A child writes its result file, then sends exactly one message t
 | `done <path>` | child → parent | result written to `<path>` | log `report`, continue the stage |
 | `blocked <reason>` | child → parent | cannot continue | `retries.yaml` rule-set `agent-failure`: `retry` (same tier or escalated) or ask-user |
 | `question <qa-path>` | child → parent | needs an answer (`qa/<n>.q.md`) | route the tier, spawn `code-researcher` with `--output qa/<n>.a.md`, then reply `answer` |
-| `handoff <path>` | child → parent | context exhausted, handoff written | `orch-state handoff` counts it; up to `context.max-handoffs` (2) re-spawn the same agent with the handoff in its pack, one more is `context-exhausted` → ask `task-too-big` |
+| `handoff <path>` | child → parent | context exhausted, handoff written | `orch-state handoff <run> <agent> [--task T]` counts it per worker chain; up to `context.max-handoffs` (2) re-spawn the same agent (`--from-handoff <path>`) with the handoff in its pack, one more is `context-exhausted` → ask `task-too-big` |
 | `answer <a-path>` | parent → child | reply to a `question` | the asker reads the answer and continues |
 
-Nothing ever sends `blocked context-handoff`: the parent decides `context-exhausted` from its own handoff count.
+Nothing ever sends `blocked context-handoff`: the parent decides `context-exhausted` from the chain's handoff count.
 Agents that lost `delegate` (implementer, architect, designer) ask via `question` instead of spawning the researcher.
 Parents collect with `hc wait --children any` (next report) or `--children all`. No message within
 `retries.yaml` `report-timeout-min` (15/30/45 min for fast/standard/deep) is failure kind `no-report`. A task whose recorded

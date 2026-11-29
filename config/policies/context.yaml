@@ -18,11 +18,11 @@
 #                 partial. Then write a handoff (templates/handoff.md) to
 #                 .orchiestra/runs/{run}/handoffs/<role>[-<task>]-<n>.md, log event `compaction`,
 #                 send `handoff <path>` to the parent (never `blocked …`) and stop. Workers never
-#                 compact in place. The parent runs `orch-state handoff <run>
-#                 tasks.<T>.handoffs | handoffs.<stage>`: "respawn" -> respawn the same agent
-#                 fresh with the handoff in its context pack; "exhausted" (more than
-#                 orchiestra.json context.max-handoffs, default 2) -> retries.yaml
-#                 failure-kind context-exhausted.
+#                 compact in place. The parent runs `orch-state handoff <run> <agent>
+#                 [--task T]`: "respawn" -> `orch-spawn --from-handoff <path>` (same agent, fresh
+#                 session, handoff in its context pack); "exhausted" (more than orchiestra.json
+#                 context.max-handoffs, default 2, handoffs of ONE worker chain; a fresh spawn
+#                 resets it) -> retries.yaml failure-kind context-exhausted.
 #   orchestrator  write the same handoff, log `compaction`, compact the session (/compact or
 #                 equivalent), re-read ONLY the handoff + `orch-state resume <run>`, continue.
 #                 If compaction is unavailable: end the session; the skill resumes it through

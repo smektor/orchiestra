@@ -45,9 +45,9 @@
 #   done <path>        read the output, outcome = its status/verdict (ok | fail | pass | questions …)
 #   question <qa-path> spawn the `services` agent (code-researcher) with that question; send the
 #                      answer path back to the child: `hc send <child> "answer <a-path>"`
-#   handoff <path>     `orch-state handoff <run> handoffs.<stage>`: "exhausted" -> failure-kind
-#                      context-exhausted, "respawn" -> re-spawn the same agent (same stage)
-#                      with the handoff in its context pack
+#   handoff <path>     `orch-state handoff <run> <agent>`: "exhausted" -> failure-kind
+#                      context-exhausted, "respawn" -> `orch-spawn --from-handoff <path>` (same agent,
+#                      same stage) with the handoff in its context pack
 #   blocked <reason> / no report within retries.yaml limits.report-timeout-min
 #                      -> failures counter += 1 and evaluate retries.yaml `agent-failure`:
 #                         {action: retry, tier: same|escalate} -> re-spawn this stage

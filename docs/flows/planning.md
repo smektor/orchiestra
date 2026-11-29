@@ -8,7 +8,7 @@ the YAML. The header of that file also defines the **rules shared by both workfl
 - `blocked`, a crash, no report within `retries.yaml` `report-timeout-min`, `handoff` and `question` are **never graph
   edges**. They are handled by the orchestrator: `retries.yaml` rule-set `agent-failure` returns `retry`
   (same-stage re-run, `tier: same|escalate`, not a counted re-entry) or `ask-user`. A `handoff <path>` re-spawns the
-  same agent with the handoff in its pack; the parent runs `orch-state handoff`, and once a worker hands off more than
+  same agent (`--from-handoff`) with the handoff in its pack; the parent runs `orch-state handoff <run> <agent>`, and once one worker chain hands off more than
   `orchiestra.json context.max-handoffs` (2) times the failure kind becomes
   `context-exhausted` → ask `task-too-big`.
 - Counters live in `state.json` (`cycles.<stage>`, `failures.<stage>`), start at 0 and move only with

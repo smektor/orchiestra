@@ -37,8 +37,8 @@ flowchart TD
     P --> R{"choose tier<br/>(routing guidance)"}
     R -->|"tier"| S["orch-spawn task-implementer<br/>with context pack (context.packs)"]
     S --> C{"context limit<br/>(default 120k tokens):<br/>worker hands off"}
-    C -->|"handoff, handoffs below 2"| S
-    C -->|"handoffs reach 2: context-exhausted"| AU
+    C -->|"handoff, chain below 2"| S
+    C -->|"chain reaches 2: context-exhausted"| AU
     C -->|done| RV{"review.yaml<br/>base set + matching rules,<br/>cap max-reviewers"}
     RV --> CH["post-task hooks in the task worktree<br/>lint, typecheck, test"]
     CH --> V{"retries.task-validation<br/>first match"}
@@ -103,8 +103,8 @@ The `context-limit` PostToolUse hook measures the real size from the transcript 
 | orchestrator | `compact` (write `handoffs/<role>-<n>.md`, log `compaction`, compact, re-read only the handoff); if compaction is unavailable, `handoff` |
 
 `handoff` means: write `handoffs/<role>[-<task>]-<n>.md`, send `handoff <path>` to the parent (never `blocked …`) and stop.
-The **parent** runs `orch-state handoff <run> tasks.<T>.handoffs | handoffs.<stage>`: up to `context.max-handoffs` (2) it
-re-spawns the same agent with the handoff in its pack; one more handoff is failure kind
+The **parent** runs `orch-state handoff <run> <agent> [--task T]`: up to `context.max-handoffs` (2) per worker chain it
+re-spawns the same agent (`orch-spawn --from-handoff <path>`) with the handoff in its pack; one more handoff is failure kind
 `context-exhausted` → `retries` ask `task-too-big`. Orchestrators have no parent agent: they write the handoff, end the
 session and are resumed through `orch-state resume` + the handoff (skill entry point). Handoff ≤ 80 lines, Q&A answer
 ≤ 60 lines. `packs`

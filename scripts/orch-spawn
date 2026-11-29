@@ -1,24 +1,26 @@
 #!/usr/bin/env bash
 # orch-spawn <agent-id> --run R --stage S [--epic E] [--task T] [--tier fast|standard|deep] [--runtime RT]
-#            [--name N] [--attempt N] [--output PATH] [--cwd DIR] [--no-outlive] [--dry-run] "<task text>"      (architecture §4)
+#            [--name N] [--attempt N] [--output PATH] [--cwd DIR] [--from-handoff PATH] [--no-outlive] [--dry-run] "<task text>"      (architecture §4)
 #  --output PATH  result file the child must write. Required if the agent's `outputs` has a placeholder other than {run},{task},{epic}
 #                 or several paths. PATH may contain `*` (e.g. analysis/T-001-*.json): the child then writes one file per item, `*` = item id.
 #  --cwd DIR      working dir of the child (default: tasks.<T>.worktree from state if --task has one, else the project root)
 #  --attempt N    suffix -N on the herdr name (N>1). Live-name collisions get -2, -3 … automatically.
+#  --from-handoff PATH  this spawn continues a worker chain after `handoff PATH` (orch-state handoff said "respawn"). Without it every
+#                 spawn is a fresh chain: handoffs.<agent>[-<task>] is reset to 0. Put the handoff in the pack / task text yourself.
 #  Children get --outlive-parent (they survive an orchestrator restart/handoff) unless --no-outlive.
 #  Children get ORCH_CONTEXT_LIMIT (tokens; orchiestra.json context) and always ORCH_PROJECT=<main project tree> (also when cwd is a task worktree) and scripts/ on PATH.
 #  After collecting a child's report, free ITS terminal by address: orch-reap <run> --terminal <addr>   (never a bare run)
 set -euo pipefail
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
-usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; }
 [[ $# -ge 1 ]] || { usage; exit 2; }
 case "$1" in -h|--help) usage; exit 0;; esac
 agent="$1"; shift
-RUN=""; STAGE=""; EPIC=""; TASK=""; TIER=""; RT=""; NAME=""; DRY=0; TEXT=""; OUTPUT=""; CWD=""; ATT=1; OUTLIVE=1
+RUN=""; STAGE=""; EPIC=""; TASK=""; TIER=""; RT=""; NAME=""; DRY=0; TEXT=""; OUTPUT=""; CWD=""; ATT=1; OUTLIVE=1; FROMH=""
 while (( $# )); do case "$1" in
   --run) RUN="$2"; shift;; --stage) STAGE="$2"; shift;; --epic) EPIC="$2"; shift;; --task) TASK="$2"; shift;;
   --tier) TIER="$2"; shift;; --runtime) RT="$2"; shift;; --name) NAME="$2"; shift;; --output) OUTPUT="$2"; shift;;
-  --cwd) CWD="$2"; shift;; --attempt) ATT="$2"; shift;; --no-outlive) OUTLIVE=0;; --dry-run) DRY=1;;
+  --cwd) CWD="$2"; shift;; --attempt) ATT="$2"; shift;; --from-handoff) FROMH="$2"; shift;; --no-outlive) OUTLIVE=0;; --dry-run) DRY=1;;
   -h|--help) usage; exit 0;; --) shift; TEXT="$*"; break;; -*) die "unknown arg $1";; *) TEXT="$1";; esac; shift; done
 [[ -n "$RUN" && -n "$STAGE" && -n "$TEXT" ]] || die "need --run, --stage and task text"
 proj="$(find_project)"; [[ -n "$proj" ]] || die "no .orchiestra/ above $PWD"
@@ -114,6 +116,7 @@ if (( DRY )); then
   printf 'runtime: %s  prompt-mode: %s  prompt file: %s (from %s)\n' "$RT" "$pmode_rt" "$pf" "$src"; printf '%q ' "${args[@]}"; echo; exit 0
 fi
 [[ "$pmode_rt" != file ]] || { mkdir -p "$(dirname "$pf")"; fm_body "$eff" > "$pf"; }
+[[ -n "$FROMH" || ! -f "$rundir/state.json" ]] || "$ST" set "$RUN" "handoffs.$agent${TASK:+-$TASK}" 0 >/dev/null 2>&1 || true   # fresh chain
 "${args[@]}" || die "hc run failed (name $NAME)"
 term="$(hc get "$NAME" --json 2>/dev/null | jq -r '.address // empty' || true)"
 [[ -z "$term" || -z "$TASK" ]] || "$ST" set "$RUN" "tasks.$TASK.agent-terminal" "\"$term\"" >/dev/null 2>&1 || true

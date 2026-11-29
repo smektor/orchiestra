@@ -96,9 +96,9 @@ Load `orch-config get workflows/planning.yaml` once per (re)start. For the curre
      planning-architect → `questions` if `plan.md` `status: needs-answers`, else `ok`;
      otherwise `ok`.
    - `question <qa-path>`: Q&A service (§4a); then keep waiting for this child.
-   - `handoff <path>`: run `orch-state handoff {run} handoffs.<stage>`. `exhausted …` →
-     failure kind `context-exhausted` (step 6); `respawn …` → respawn the same agent
-     (same tier) with the handoff added to its pack. Not a failure, not a re-entry.
+   - `handoff <path>`: run `orch-state handoff {run} <agent>`. `exhausted …` →
+     failure kind `context-exhausted` (step 6); `respawn …` → `orch-spawn … --from-handoff <path>`
+     (same agent, same tier) with the handoff added to its pack. Not a failure, not a re-entry.
    - `blocked <reason>`, or no report / missing or empty output / terminal gone → step 6.
 6. **Agent failure** (never routed through the graph): record `error` with
    `failure-kind` (`agent-blocked` | `agent-crash` | `no-report` | `context-exhausted`),
