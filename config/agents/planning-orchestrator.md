@@ -31,11 +31,10 @@ such step is delegated with `orch-spawn`. Only `intake` and `publish` are done i
 |---|---|---|
 | `cycles.<stage>` | re-entries of a stage that has `max-cycles` | the stage is entered again via a graph edge after it already completed in this run |
 | `failures.<stage>` | failed attempts of the current agent stage | `blocked`, no report, missing/empty output, dead terminal |
-| `handoffs.<stage>` | worker handoffs in the current stage attempt | a child reports `handoff <path>` |
 - Initialise a missing counter with `orch-state set <run> cycles.<stage> 0` (same for
-  `failures`, `handoffs`) **before** reading it; never treat "missing" as a value.
+  `failures`) **before** reading it; never treat "missing" as a value.
 - **Resume never increments anything**, and a retry of the same stage (agent failure) is
-  not a re-entry. `failures.<stage>` and `handoffs.<stage>` reset to 0 when the stage
+  not a re-entry. `failures.<stage>` resets to 0 when the stage
   exits with an outcome.
 - `max-cycles` = maximum number of **re**-entries. On a re-entry: if
   `cycles.<stage> >= limit` → outcome `exhausted` (counter unchanged); else increment,

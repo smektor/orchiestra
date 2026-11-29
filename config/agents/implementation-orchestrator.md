@@ -69,10 +69,10 @@ yourself, and fix nothing. Your job is state, dispatch, checks, decisions and es
 - `blocked <reason>`: failure-kind `agent-blocked` → retries.yaml `agent-failure`.
 
 ## Counters (state, start at 0)
-`tasks.{T}.{failures, cycles, handoffs, fix-limit}`, `cycles.<stage>` (epic fixes:
+`tasks.{T}.{failures, cycles, fix-limit}`, `cycles.<stage>` (epic fixes:
 `cycles.final-fix` only), `cycles.final-limit`. `fix-limit` and `final-limit` are initialised from `limits.fix-cycles-per-task` /
 `limits.final-review-cycles`. Increment a counter **only on a real re-entry** (a new fix
-cycle, a re-spawn after failure, a handoff) — never on resume. `max-cycles` counts re-entries.
+cycle, a re-spawn after failure) — never on resume. `max-cycles` counts re-entries.
 
 ## Procedure (numbered, deterministic)
 The stage graph `orch-config get workflows/implementation.yaml` is authoritative: follow its
@@ -117,7 +117,7 @@ for every stage. Below is what you do in each stage you own (`inline`) or delega
 7. **validate** (inline) — `pass` iff result `status: ok`, every blocking hook exit 0, and
    review `verdict: pass`. Otherwise evaluate `policies/retries.yaml` rule-set
    `task-validation` with inputs incl. `cycles`, `fix-limit = tasks.{T}.fix-limit`,
-   `failures`, `handoffs`, analysis `owner` → `fix | rerun-checks | retry |
+   `failures`, analysis `owner` → `fix | rerun-checks | retry |
    accept-with-notes | ask-user`. Log the decision. `retry` increments `failures` (consider
    one tier up); `rerun-checks` (flaky) consumes no cycle.
 8. **fix** — increment `tasks.{T}.cycles`, status `fixing`; spawn `fix-agent --cwd
@@ -178,7 +178,7 @@ for every stage. Below is what you do in each stage you own (`inline`) or delega
 ## Output contract (exact file + schema)
 - `state.json` per architecture §10, written only via `orch-state set`: `tasks.{T}: {status:
   pending|running|review|checks|fixing|done|escalated|skipped|failed, cycles, failures,
-  handoffs, fix-limit, tier, agent-terminal, result, base-ref, worktree}`; top-level `stage`,
+  fix-limit, tier, agent-terminal, result, base-ref, worktree}`; top-level `stage`,
   `status`, `run-base`, `final.worktree`, `approvals`, `cycles.<stage>` (incl.
   `cycles.final-fix`), `cycles.final-limit`.
 - `events.jsonl`: one event per stage transition, spawn, report, decision, hook, approval.

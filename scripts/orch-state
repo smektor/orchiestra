@@ -46,8 +46,8 @@ case "$cmd" in
     jq -n --argjson lim "$lim" --arg run "$run" --arg wf "$wf" --arg stage "${entry:-}" --arg epic "$epic" --arg ts "$(now)" --arg tasks "$tasks" --arg base "$base" --arg branch "$branch" '
       {run:$run, workflow:$wf, stage:$stage, epic:$epic, status:"running",
        "run-base":(if $base=="" then null else $base end), branch:(if $branch=="" then null else $branch end),
-       tasks:(($tasks|split(",")|map(select(length>0))) | map({key:., value:{status:"pending",cycles:0,failures:0,handoffs:0,"fix-limit":($lim["fix-cycles-per-task"] // 1),tier:null,"agent-terminal":null,"base-ref":null,worktree:null,result:null}}) | from_entries),
-       cycles:(if $wf=="implementation" then {validation:0,"final-fix":0,"final-limit":($lim["final-review-cycles"] // 1)} else {} end), failures:{}, handoffs:{}, escalation:null,
+       tasks:(($tasks|split(",")|map(select(length>0))) | map({key:., value:{status:"pending",cycles:0,failures:0,"fix-limit":($lim["fix-cycles-per-task"] // 1),tier:null,"agent-terminal":null,"base-ref":null,worktree:null,result:null}}) | from_entries),
+       cycles:(if $wf=="implementation" then {validation:0,"final-fix":0,"final-limit":($lim["final-review-cycles"] // 1)} else {} end), failures:{}, escalation:null,
        approvals:{}, updated:$ts}' > "$d/state.json"
     : > "$d/events.jsonl"
     "$0" event "$run" stage-enter --stage "${entry:-}" >/dev/null
@@ -81,11 +81,11 @@ case "$cmd" in
   resume)
     run="${1:?run}"; need "$run"; f="$(rdir "$run")/state.json"; ev="$(rdir "$run")/events.jsonl"
     jq -r '"run:        \(.run)\nworkflow:   \(.workflow)\nstatus:     \(.status)\nrun stage:  \(.stage)\nrun-base:   \(.["run-base"] // "-")  branch: \(.branch // "-")\ncycles:     \(.cycles // {} | tojson)"' "$f"
-    echo "tasks (status, cycles/failures/handoffs, last stage, terminal, worktree):"
+    echo "tasks (status, cycles/failures, last stage, terminal, worktree):"
     jq -r --slurpfile ev <(jq -c 'select(.task!=null and .type=="stage-enter")|{task,stage}' "$ev" 2>/dev/null) '
       (reduce $ev[] as $e ({}; .[$e.task]=$e.stage)) as $ls
       | .tasks|to_entries[]
-      | "  \(.key): \(.value.status) c=\(.value.cycles // 0) f=\(.value.failures // 0) h=\(.value.handoffs // 0) stage=\($ls[.key] // "-") term=\(.value["agent-terminal"] // "-") wt=\(.value.worktree // "-")"' "$f"
+      | "  \(.key): \(.value.status) c=\(.value.cycles // 0) f=\(.value.failures // 0) stage=\($ls[.key] // "-") term=\(.value["agent-terminal"] // "-") wt=\(.value.worktree // "-")"' "$f"
     echo "pending: $(jq -r '[.tasks|to_entries[]|select(.value.status|IN("done","passed","skipped")|not)|.key]|join(", ")|if .=="" then "none" else . end' "$f")"
     echo "last events:"; tail -n 5 "$ev" | jq -c '{ts,type,stage,task,agent}';;
   *) usage; exit 2;;

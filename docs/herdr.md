@@ -136,8 +136,8 @@ report, decision, hook, approval, error, subagent, compaction`, written with `or
 of workflow-hook results (one `hook` event per check: `{id, exit, blocking, log}`; `run-project-check.sh` never logs); the
 one exception is `setup`, which `orch-worktree create` logs itself.
 
-Counters live in `state.json` and start at 0: `tasks.<T>.{failures,cycles,handoffs,fix-limit}`, `cycles.<stage>`,
-`failures.<stage>`, `handoffs.<stage>`, `cycles.final-fix`, `cycles.final-limit`. They move **only** with
+Counters live in `state.json` and start at 0: `tasks.<T>.{failures,cycles,fix-limit}`, `cycles.<stage>`,
+`failures.<stage>`, `cycles.final-fix`, `cycles.final-limit`. They move **only** with
 
 ```bash
 orch-state incr <run> tasks.T-001.cycles        # +1; optional amount: orch-state incr <run> <path> 2

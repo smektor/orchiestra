@@ -286,8 +286,8 @@ come from `.orchiestra/orchiestra.json` → `"checks": {"lint": "pnpm lint", ...
 - `events.jsonl` — append-only: `{ts, run, type, stage, task, agent, terminal, data}`;
   types: `stage-enter, stage-exit, spawn, report, decision, hook, approval, error, subagent, compaction`.
 - state.json also carries `run-base`, `branch`, `escalation`, per task
-  `{cycles, failures, handoffs, fix-limit, base-ref, worktree, agent-terminal}`, and maps
-  `cycles.<stage>` (incl. `final-fix`, `final-limit`), `failures.<stage>`, `handoffs.<stage>`.
+  `{cycles, failures, fix-limit, base-ref, worktree, agent-terminal}`, and maps
+  `cycles.<stage>` (incl. `final-fix`, `final-limit`), `failures.<stage>`.
   All counters start at 0 and move only via `orch-state incr` on a real re-entry (never on
   resume). `max-cycles` = maximum number of re-entries. See `templates/state.example.json`.
 - **Task isolation:** `orch-state new implementation` creates the integration branch `orch/<run>`.

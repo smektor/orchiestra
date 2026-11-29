@@ -28,7 +28,7 @@ created: <ISO timestamp>
 
 ## Open state
 <!-- Orchestrators: task table (id: status, cycles, tier, agent-terminal), open gates,
-     pending feedback paths, counters (cycles.<stage>, cycles.final-fix, tasks.<T>.{cycles,failures,handoffs,fix-limit}),
+     pending feedback paths, counters (cycles.<stage>, cycles.final-fix, tasks.<T>.{cycles,failures,fix-limit}),
      escalation, task worktree paths.
      Workers: worktree path, changed (uncommitted) files, failing tests with names, assumptions made. -->
 

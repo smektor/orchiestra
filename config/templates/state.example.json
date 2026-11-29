@@ -11,7 +11,6 @@
       "status": "done",
       "cycles": 0,
       "failures": 0,
-      "handoffs": 0,
       "fix-limit": 1,
       "tier": "standard",
       "agent-terminal": null,
@@ -23,7 +22,6 @@
       "status": "review",
       "cycles": 1,
       "failures": 0,
-      "handoffs": 1,
       "fix-limit": 1,
       "tier": "deep",
       "agent-terminal": "t118",
@@ -35,7 +33,6 @@
       "status": "pending",
       "cycles": 0,
       "failures": 0,
-      "handoffs": 0,
       "fix-limit": 1,
       "tier": null,
       "agent-terminal": null,
@@ -54,7 +51,6 @@
     "merge-commit": null
   },
   "failures": {},
-  "handoffs": {},
   "escalation": null,
   "approvals": {
     "plan": {
@@ -73,7 +69,7 @@
   },
   "updated": "2026-11-26T18:24:37Z",
   "_doc": {
-    "counters": "All counters start at 0 (absent = 0) and are never incremented by resume. cycles.<stage> = re-entries of a stage with max-cycles (planning: cycles.discovery, cycles.architect, cycles.revise-tasks, cycles.approve-tasks); cycles.<stage>-limit overrides the bound after a user `continue`. tasks.<T>.cycles = fix cycles; fix-limit / cycles.final-limit start from orchiestra.json limits and grow by 1 per user `extra-fix`. failures.<stage> / handoffs.<stage> are the non-task equivalents.",
+    "counters": "All counters start at 0 (absent = 0) and are never incremented by resume. cycles.<stage> = re-entries of a stage with max-cycles (planning: cycles.discovery, cycles.architect, cycles.revise-tasks, cycles.approve-tasks); cycles.<stage>-limit overrides the bound after a user `continue`. tasks.<T>.cycles = fix cycles; fix-limit / cycles.final-limit start from orchiestra.json limits and grow by 1 per user `extra-fix`. failures.<stage> is the non-task equivalent.",
     "escalation": "{stage, task, ask} set before entering an ask-user gate; cleared after the answer.",
     "task-status": "pending | running | review | checks | fixing | merging | done | escalated | skipped | failed",
     "run-status": "running | waiting-user | done | aborted | replan | failed",

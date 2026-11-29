@@ -38,7 +38,6 @@
 #   cycles.<stage>        re-entries of a stage with max-cycles. `cycles.<stage>-limit`, when set,
 #                         overrides the configured bound (the user's `continue` sets it to count+1).
 #   failures.<stage> / tasks.<T>.failures    agent failures (blocked, crash, no report)
-#   handoffs.<stage> / tasks.<T>.handoffs    `handoff <path>` messages received
 #   Resume NEVER increments a counter: re-entering the stage recorded in state.stage after
 #   `orch-state resume` is not a re-entry.
 #
