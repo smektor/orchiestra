@@ -221,7 +221,7 @@ Paths relative to `.orchiestra/runs/<run>/` unless starting with `.orchiestra/`.
 | `final-ask-user` | gate: user | — | decision | extra-fix→final-fix · edited→final-checks · accept→approve-final · replan/abort→end |
 | `approve-final` | gate: user (skipped if `approval.final` false) | verdict, open minors, skipped tasks, branch `orch/<run>` | approval event | approved→integrate · rejected→final-ask-user |
 | `integrate` | script gate `orch-worktree merge {run} final` | `final` worktree | final fixes committed into `orch/<run>`; worktree removed | ok→memory-update · conflict/fail→final-ask-user |
-| `memory-update` | memory-manager | epic.md, results, final-summary, decision events | `results/memory.md` | ok/fail→retrospective |
+| `memory-update` | memory-manager | epic.md, results, review summaries, analysis, decision events | `results/memory.md` | ok/fail→retrospective |
 | `retrospective` | flow-improver | `events.jsonl`, `state.json` | `.orchiestra/proposals/<date>-<slug>.md` | ok/fail→end (status done; the user is told to merge `orch/<run>`) |
 
 Names of context files: handoffs `handoffs/<role>[-<task>]-<n>.md`; packs `packs/<role>-<task>.md` (e.g.

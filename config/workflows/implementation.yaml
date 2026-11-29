@@ -229,7 +229,7 @@ stages:
 
   - id: memory-update
     agent: memory-manager
-    inputs: plans/{epic}/epic.md, results/*.json, reviews/final-summary.md, decision events
+    inputs: plans/{epic}/epic.md, results/*.json, reviews/*-summary.md, analysis/*.json, decision events
     outputs: .orchiestra/runs/{run}/results/memory.md
     resume: rerun
     next: { ok: retrospective, fail: retrospective }   # never blocks completion

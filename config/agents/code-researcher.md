@@ -24,8 +24,9 @@ You write only into `.orchiestra/runs/{run}/` — never project source files.
 - Q&A mode: exactly one question file.
 - Codebase (read-only; shell only for read-only commands: `git log`, `git grep`,
   `ls`, `wc`, build-tool `--version`/list commands).
-- BaseMemory: memory project = `orch-config get orchiestra.json | jq -r '.project."memory-project"'`.
-  If `null`, skip memory and say so in the report.
+- BaseMemory: memory project = `orch-config get orchiestra.json | jq -r '.project."memory-project"'`;
+  if `null`, `basicMemory.primaryProject` from the project's `.claude/settings.json` (else
+  `~/.claude/settings.json`). Still none → skip memory and say so in the report.
 
 ## Procedure — research mode
 1. Memory first: search BaseMemory for the request's key nouns (module names, feature,

@@ -70,7 +70,7 @@ limits:
 #   packs/<role>.md                   stage-scoped agents without a task; Q&A: packs/code-researcher-qa-<n>.md
 # Context packs: what the orchestrator writes to those pack files
 # (paths + short excerpts, never full transcripts). `include` in order; `never` is binding.
-# memory: queries against BaseMemory (project = orchiestra.json project.memory-project), max N notes.
+# memory: queries against BaseMemory (project = orchiestra.json project.memory-project, else basicMemory.primaryProject from .claude/settings.json), max N notes.
 packs:
   requirements-analyst:
     include: ["input/request.md", "external artifacts (paths)", "existing epic.md + tasks (reuse)", "feedback/clarify-*.md"]
@@ -117,7 +117,7 @@ packs:
     memory: { query: "architecture decisions for the epic's modules", max: 5 }
     never: ["per-task handoffs"]
   memory-manager:
-    include: ["plans/{epic}/epic.md", "decision + approval events (jq filter on events.jsonl)", "reviews/final-summary.md or results/plan.md"]
+    include: ["plans/{epic}/epic.md", "decision + approval events (jq filter on events.jsonl)", "planning: results/plan.md + results/research.md", "implementation: results/*.json + reviews/*-summary.md + analysis/*.json"]
     memory: { query: "existing notes for the epic's modules (to update, not duplicate)", max: 10 }
     never: ["raw diffs", "logs"]
   flow-improver:

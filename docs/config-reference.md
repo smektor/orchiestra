@@ -34,7 +34,7 @@ Agents read config **only** through `orch-config get`. The project is the neares
 
 | Key | Default | Meaning |
 |---|---|---|
-| `project.name`, `project.memory-project` | `null` | project name (labels) and BaseMemory project |
+| `project.name`, `project.memory-project` | `null` | project name (labels) and BaseMemory project; `null` falls back to `basicMemory.primaryProject` in `.claude/settings.json` |
 | `runtime.default`, `runtime.per-agent` | `claude-code`, `{}` | runtime id; per-agent map `{"code-researcher": "gemini"}` |
 | `limits.max-parallel` | 3 | batch cap for parallel tasks |
 | `limits.fix-cycles-per-task` | 1 | initial `tasks.<T>.fix-limit` (`extra-fix` adds 1 per task) |
