@@ -5,7 +5,7 @@ task: <T-NNN or none>
 stage: <stage id>
 n: <handoff number for this role/task>
 reason: compact              # compact | handoff (parent gets `handoff <path>`)
-used-pct: <n>
+tokens: <rough session size when written>
 created: <ISO timestamp>
 ---
 <!-- File: .orchiestra/runs/<run>/handoffs/<role>[-<task>]-<n>.md (policies/context.yaml).

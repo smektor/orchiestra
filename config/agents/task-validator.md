@@ -5,7 +5,6 @@ workflow: planning
 description: Validates the drafted epic and tasks against an explicit readiness checklist and returns a PASS/FAIL JSON verdict with per-task findings.
 tier: standard
 capabilities: read, shell, write
-context-budget: 50
 inputs: .orchiestra/runs/{run}/draft/{epic}/, .orchiestra/runs/{run}/results/requirements.md, .orchiestra/runs/{run}/results/plan.md
 outputs: .orchiestra/runs/{run}/results/validation-{n}.json
 ---
@@ -56,18 +55,13 @@ Procedure:
 ## Context (shared worker rule — policies/context.yaml)
 1. If your task text names a handoff file, read it **first**; continue from its "Next
    action"; never redo steps it lists as done.
-2. After every ~10 tool calls and at each step boundary take `used-pct` (runtime value,
-   else the context.yaml `proxy` estimate — the higher of the two) and
-   evaluate `orch-config get policies/context.yaml` `thresholds` with `role: task-validator`,
-   `kind: worker`, `budget: <your context-budget>`, `task-progress`. Log nothing for
-   `continue`. Otherwise:
-   - `wrap-up` → stop exploring; finish the current step, write your output, report `done`.
-   - `handoff` (or `compact` — workers never compact in place) → write
-     `.orchiestra/runs/{run}/handoffs/task-validator-<n>.md` (`n` = next free number) from
-     `orch-config get templates/handoff.md`, ≤ `limits.max-handoff-lines` lines: done
-     steps, partial output path, remaining steps, open questions, next action. Then
-     `orch-state event <run> compaction --stage $ORCH_STAGE --agent task-validator --data
-     '{"handoff":"<path>"}'`, `hc send <parent> "handoff <path>"`, and stop.
+2. Your context limit is `$ORCH_CONTEXT_LIMIT` tokens (default 120000). Everything you
+   read or run stays in your session, so keep a rough running sense of its size and act
+   early rather than late. At the limit: write
+   `.orchiestra/runs/{run}/handoffs/task-validator-<n>.md` (`n` = next free number) from
+   `orch-config get templates/handoff.md`, ≤ `limits.max-handoff-lines` lines: done steps, partial output path, remaining steps, open questions, next action.
+   Then `orch-state event <run> compaction --stage $ORCH_STAGE --agent task-validator --data
+   '{"handoff":"<path>"}'`, `hc send <parent> "handoff <path>"`, and stop. Never compact in place.
 3. Messages to the parent are exactly one of: `done <path>` | `blocked <reason>` |
    `question <qa-path>` | `handoff <path>`. Never send `blocked context-handoff`.
 

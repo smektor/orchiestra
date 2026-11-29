@@ -19,7 +19,7 @@ You become the **implementation-orchestrator** for this session.
 8. Respect `limits` from `orchiestra.json` (max-parallel, fix-cycles-per-task); on limit exhaustion follow `policies/retries.yaml` (usually: stop and ask the user).
 
 ## Self-handoff (context limit)
-If your context reaches the handoff threshold in `policies/context.yaml`, write a handoff from `templates/handoff.md` to `.orchiestra/runs/$run/handoffs/`, log a `compaction` event, then either `/compact` and continue from the handoff, or (when compaction is unavailable) tell the user to start a fresh session with this skill and the run id, which resumes from state + handoff.
+If your session reaches its context limit (`orchiestra.json` `context`: per-agent value, else `handoff-at-tokens`, default 120000 tokens; rule in `policies/context.yaml`), write a handoff from `templates/handoff.md` to `.orchiestra/runs/$run/handoffs/`, log a `compaction` event, then either `/compact` and continue from the handoff, or (when compaction is unavailable) tell the user to start a fresh session with this skill and the run id, which resumes from state + handoff.
 Children may report `done <path>`, `blocked <reason>`, `question <qa-path>` or `handoff <path>`; on `handoff` re-spawn the same agent with that handoff file as its context pack.
 
 ## Never

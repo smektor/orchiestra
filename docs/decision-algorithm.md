@@ -23,7 +23,7 @@ an input with neither value nor default makes its comparison false. Never guess 
 | `decomposition.yaml` | Is this task too big? How to split? May these run in parallel? | task-designer / task-validator (size), orchestrator (parallelism) | planning; every `dispatch` |
 | `routing.yaml` | Which model tier for this spawn? (guidance, judged) | task-designer (per task), orchestrators | before **every** `orch-spawn` |
 | `review.yaml` | Which reviewers run, and what verdict? | review-orchestrator | `review`, `re-review`, `final-review` |
-| `context.yaml` | Keep going, wrap up, compact or hand off? | every agent for itself | stage boundaries / every ~10 tool calls |
+| `context.yaml` | Compact or hand off? (one token limit) | every agent for itself | stage boundaries / while working |
 | `retries.yaml` | After a failure: retry, fix, escalate or ask the user? | orchestrators | `validate`, `final-validate`, any agent failure |
 
 ## One decision diagram
@@ -36,7 +36,7 @@ flowchart TD
     D1 -->|no| P{"parallelism: ready tasks,<br/>no dep path, disjoint files,<br/>no serial path, batch cap"}
     P --> R{"choose tier<br/>(routing guidance)"}
     R -->|"tier"| S["orch-spawn task-implementer<br/>with context pack (context.packs)"]
-    S --> C{"context.thresholds<br/>worker: wrap-up at budget-10,<br/>handoff at budget or 85%"}
+    S --> C{"context limit<br/>(default 120k tokens):<br/>worker hands off"}
     C -->|"handoff, handoffs below 2"| S
     C -->|"handoffs reach 2: context-exhausted"| AU
     C -->|done| RV{"review.yaml<br/>base set + matching rules,<br/>cap max-reviewers"}
@@ -92,19 +92,15 @@ paths keep those merges conflict-free. Then accumulating caps, lowest wins:
 
 ## 3. Compaction / handoff (`context.yaml`)
 
-`used-pct` comes from the runtime if shown, else estimated (chars × 0.25 + 1 500/tool call + 4 000/whole-file
-read, ÷ window) taking the higher value. First match wins:
+One limit per agent, in tokens: `orchiestra.json` `context.per-agent.<id>` → `context.handoff-at-tokens` →
+**120000**. A project overrides either in `.orchiestra/orchiestra.json`. `orch-spawn` exports it as `ORCH_CONTEXT_LIMIT`.
+The agent judges its own session size against it (it cannot count tokens exactly, so it acts early rather than late).
 
-| Kind | Rule | Action |
-|---|---|---|
-| orchestrator | used ≥ 70 | `handoff` (fresh session from state.json) |
-| orchestrator | used ≥ 50 | `compact` (write `handoffs/<role>-<n>.md`, log `compaction`, re-read only the handoff) |
-| worker | used ≥ 85 | `handoff` |
-| worker | used ≥ budget and progress ≠ complete | `handoff` |
-| worker | used ≥ budget − 10 | `wrap-up` |
-| any | otherwise | `continue` |
+| Kind | At the limit |
+|---|---|
+| worker | `handoff` |
+| orchestrator | `compact` (write `handoffs/<role>-<n>.md`, log `compaction`, compact, re-read only the handoff); if compaction is unavailable, `handoff` |
 
-`budget` = agent frontmatter `context-budget` (implementer 60); defaults `budget 60, kind worker, task-progress partial`.
 `handoff` means: write `handoffs/<role>[-<task>]-<n>.md`, send `handoff <path>` to the parent (never `blocked …`) and stop.
 The **parent** counts it (`tasks.<T>.handoffs` / `handoffs.<stage>`) and decides: below `max-handoffs-per-task` (2) it
 re-spawns the same agent with the handoff in its pack; a handoff count `>= max-handoffs-per-task` (i.e. reached) is failure kind

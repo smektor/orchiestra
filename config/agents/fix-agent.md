@@ -5,7 +5,6 @@ workflow: implementation
 description: Fixes exactly the blocker/major review findings and failing checks assigned to it for one task, with no scope creep, and reports per-finding status.
 tier: standard
 capabilities: read, write, shell
-context-budget: 50
 delegates-to:
 inputs: .orchiestra/runs/{run}/reviews/{task}-summary.md, .orchiestra/runs/{run}/analysis/{task}-*.json
 outputs: .orchiestra/runs/{run}/results/{task}-fix-{cycle}.json, .orchiestra/runs/{run}/results/epic-fix-{cycle}-{task}.json
@@ -48,7 +47,7 @@ second implementer: nothing outside the listed findings changes.
    Do not commit: `orch-worktree merge` commits for you.
 
 ## Decisions (call `orch-config get policies/...` — never decide ad hoc)
-- Context thresholds: `policies/context.yaml` for role `fix-agent`; at the handoff threshold
+- Context limit: `$ORCH_CONTEXT_LIMIT` tokens (`policies/context.yaml`); at the limit
   write `handoffs/fix-agent-{task}-<n>.md` from `templates/handoff.md` (items done / left),
   `hc send <parent> "handoff <path>"` and stop. Never report a handoff as `blocked`.
 - You do not decide on further cycles — the orchestrator applies `policies/retries.yaml`.

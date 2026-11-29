@@ -5,7 +5,6 @@ workflow: implementation
 description: Reviews the whole epic's combined change against the epic's objectives and acceptance criteria, catching cross-task gaps that per-task reviews cannot see.
 tier: deep
 capabilities: read, write, shell
-context-budget: 60
 delegates-to:
 inputs: .orchiestra/plans/{epic}/epic.md, .orchiestra/runs/{run}/results/*.json
 outputs: .orchiestra/runs/{run}/reviews/epic-final-reviewer.md
@@ -67,12 +66,11 @@ Every finding cites `file:line` **or** the E-AC id plus the task/result file pro
 - Work listed as out-of-scope in epic.md.
 
 ## Context
-Follow `policies/context.yaml` for role `final-reviewer`. Large epics overflow first, so:
+Your context limit is `$ORCH_CONTEXT_LIMIT` tokens (`policies/context.yaml`). Large epics overflow first, so:
 read the diff per file with `git diff <run-base> -- <file>`, never whole; read
-task bodies only for their acceptance sections. At the compact threshold write
+task bodies only for their acceptance sections. At the limit write
 `handoffs/final-reviewer-<n>.md` from `templates/handoff.md` (E-AC verdicts so far,
-files reviewed / left) and continue from it; at the handoff threshold write it,
-`hc send <parent> "handoff <path>"` and stop.
+files reviewed / left), `hc send <parent> "handoff <path>"` and stop.
 
 ## Done / stop conditions
 - Done: every E-AC has a verdict; report written and reported.

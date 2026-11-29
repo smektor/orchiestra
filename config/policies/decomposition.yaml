@@ -51,7 +51,7 @@ limits:
   max-acceptance: 7               # acceptance-count
   max-modules: 2
   max-layers: 2
-  max-context-fraction: 0.40      # est-tokens / context-window — implementer budget is 60%, keep 20% headroom for tool output
+  max-context-fraction: 0.40      # est-tokens / context-window — leaves room under the 120k handoff limit for tool output
   min-acceptance: 1               # a task without a testable criterion is invalid (validator FAIL)
 
 rules:

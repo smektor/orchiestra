@@ -36,6 +36,7 @@ Agents read config **only** through `orch-config get`. The project is the neares
 |---|---|---|
 | `project.name`, `project.memory-project` | `null` | project name (labels) and BaseMemory project; `null` falls back to `basicMemory.primaryProject` in `.claude/settings.json` |
 | `runtime.default`, `runtime.per-agent` | `claude-code`, `{}` | runtime id; per-agent map `{"code-researcher": "gemini"}` |
+| `context.handoff-at-tokens`, `context.per-agent` | `120000`, `{}` | session size (tokens) at which an agent hands off (worker) or compacts (orchestrator); per-agent map `{"task-implementer": 150000}`. Resolved per-agent → `handoff-at-tokens` → 120000; `orch-spawn` exports it as `ORCH_CONTEXT_LIMIT` |
 | `limits.max-parallel` | 3 | batch cap for parallel tasks |
 | `limits.fix-cycles-per-task` | 1 | initial `tasks.<T>.fix-limit` (`extra-fix` adds 1 per task) |
 | `limits.final-review-cycles` | 1 | initial `cycles.final-limit` (epic-level fix rounds) |
@@ -55,7 +56,7 @@ Agents read config **only** through `orch-config get`. The project is the neares
 Flat frontmatter (`key: value`, comma lists) + a body with fixed sections (Mission, Inputs, Procedure, Decisions,
 Output contract, Done / stop conditions, Never). Keys: `id` (= filename), `role`, `workflow`
 (planning|implementation|shared), `description`, `tier` (fast|standard|deep), `capabilities` (subset of
-read, write, shell, web, memory, delegate), `context-budget` (%), `delegates-to`, `inputs`, `outputs`, optional
+read, write, shell, web, memory, delegate), `delegates-to`, `inputs`, `outputs`, optional
 `permission-mode` (overrides the runtime's mode for this agent; patchable per project). `outputs` has no inline `#`
 comments; when it has placeholders other than `{run}/{task}/{epic}` or several paths, `orch-spawn --output` is required.
 No model or tool names — adapters derive them from `tier` and `capabilities`. Rendered as `orch-<id>`

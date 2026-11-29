@@ -80,7 +80,6 @@ workflow: implementation             # planning | implementation | shared
 description: One sentence; used as the runtime "description" (when to use this agent).
 tier: standard                       # fast | standard | deep  (default; the orchestrator may choose another)
 capabilities: read, write, shell     # subset of: read, write, shell, web, memory, delegate
-context-budget: 60                   # % of model window this agent may fill before handoff
 delegates-to: fix-agent, code-researcher   # agent ids it may spawn (needs `delegate`)
 inputs: .orchiestra/plans/{epic}/tasks/{task}.md
 outputs: .orchiestra/runs/{run}/results/{task}.json
@@ -187,6 +186,7 @@ Placeholders: `{id} {model} {permission_mode} {prompt_file} {tier}`. `prompt-mod
   "version": 1,
   "project": { "name": null, "memory-project": null },
   "runtime": { "default": "claude-code", "per-agent": {} },
+  "context": { "handoff-at-tokens": 120000, "per-agent": {} },
   "limits": { "max-parallel": 3, "fix-cycles-per-task": 1, "final-review-cycles": 1 },
   "approval": { "plan": true, "tasks": true, "final": true },
   "review": { "task-reviewers": ["review-code-quality", "review-tests"],
@@ -252,8 +252,8 @@ Variants: `retries.yaml` groups rules as `rule-sets.<name>.{rules,default}`;
 `decomposition.yaml` header (comparisons, and/or/not, `in [..]`, `paths any-match|all-match [globs]`;
 an unknown input makes a comparison false).
 Files: `routing.yaml` (tier guidance), `decomposition.yaml` (when to split a task,
-parallelism, max task size), `context.yaml` (compaction / handoff thresholds, context
-packs), `retries.yaml` (cycle limits, escalation, when to stop and ask the user),
+parallelism, max task size), `context.yaml` (compaction / handoff rule at the
+`orchiestra.json` `context` token limit, context packs), `retries.yaml` (cycle limits, escalation, when to stop and ask the user),
 `review.yaml` (which reviewers per task type/risk/paths).
 
 ---

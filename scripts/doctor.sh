@@ -25,7 +25,7 @@ for sub in agents reviewers; do for f in "$C/$sub"/*.md "$PL/$sub"/*.md; do
   if [[ "$f" == *.patch.md ]]; then [[ "$(head -1 "$f")" == "---" ]] || bad "${f#$ORCH_REPO/}: patch has no frontmatter"; [[ -f "$C/$sub/${b%.patch}.md" || -f "$PL/$sub/${b%.patch}.md" ]] || bad "${f#$ORCH_REPO/}: patch without base agent"; continue; fi
   n="$sub/$b"; [[ "$f" == "$PL"/* ]] && n="project:$n"; e=0
   [[ "$(head -1 "$f")" == "---" ]] || { bad "$n: no frontmatter"; continue; }
-  for k in id role workflow description tier capabilities context-budget; do [[ -n "$(fm_get "$f" $k)" ]] || { bad "$n: missing '$k'"; e=1; }; done
+  for k in id role workflow description tier capabilities; do [[ -n "$(fm_get "$f" $k)" ]] || { bad "$n: missing '$k'"; e=1; }; done
   [[ "$(fm_get "$f" id)" == "$b" ]] || { bad "$n: id != filename"; e=1; }
   [[ " $roles " == *" $(fm_get "$f" role) "* ]] || { bad "$n: unknown role '$(fm_get "$f" role)'"; e=1; }
   [[ "$(fm_get "$f" workflow)" =~ ^(planning|implementation|shared)$ ]] || { bad "$n: bad workflow"; e=1; }

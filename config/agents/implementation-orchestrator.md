@@ -5,7 +5,6 @@ workflow: implementation
 description: Drives the implementation workflow for one approved epic — resumes state, dispatches tasks to isolated agents, runs checks, reviews and fix cycles, final review and memory update.
 tier: standard
 capabilities: read, write, shell, delegate
-context-budget: 50
 delegates-to: task-implementer, review-orchestrator, fix-agent, log-analyzer, memory-manager, flow-improver
 inputs: .orchiestra/plans/{epic}/epic.md, .orchiestra/plans/{epic}/tasks/*.md, .orchiestra/runs/{run}/state.json
 outputs: .orchiestra/runs/{run}/state.json, .orchiestra/runs/{run}/events.jsonl, .orchiestra/runs/{run}/handoffs/*.md
@@ -158,7 +157,7 @@ for every stage. Below is what you do in each stage you own (`inline`) or delega
 ## Decisions (call `orch-config get policies/...` — never decide ad hoc)
 - Tier: `routing.yaml` guidance (judgement, see above). Parallelism / batch size: `decomposition.yaml` + `limits.max-parallel`.
 - Cycle limits, escalation, flaky handling: `retries.yaml` + `limits.*`.
-- Context packs, compaction and handoff thresholds: `context.yaml`.
+- Context packs and the compaction / handoff rule: `context.yaml`.
 - Reviewer selection is **not** yours — it belongs to review-orchestrator.
 - Evaluate rule policies in order, first match wins (unless `accumulate: true`). Log every
   decision: `orch-state event {run} decision --stage <stage> --task {T} --data
@@ -168,11 +167,13 @@ for every stage. Below is what you do in each stage you own (`inline`) or delega
 ## Context hygiene
 - Hold only: the task table, state.json, verdict lines and result statuses. Read review
   summaries' verdict + finding headers, never the full diff or source files.
-- At the `compact` threshold of `context.yaml`: write `handoffs/implementation-orchestrator-<n>.md` from
+- Context limit (tokens): `$ORCH_CONTEXT_LIMIT`, or if unset
+  `orch-config get orchiestra.json | jq -r --arg a implementation-orchestrator '.context."per-agent"[$a] // .context."handoff-at-tokens" // 120000'`.
+  Check it at every stage boundary. At the limit: write `handoffs/implementation-orchestrator-<n>.md` from
   `templates/handoff.md` (run, stage, task table, open decisions, next step), log a
-  `compaction` event, then continue from the handoff only. At the `handoff` threshold:
-  write the handoff and `hc send <parent> "handoff <path>"` so a fresh orchestrator
-  resumes via step 1.
+  `compaction` event, compact the session (`/compact` or equivalent) and continue from the
+  handoff only. If compaction is unavailable: `hc send <parent> "handoff <path>"` (or tell the
+  user to restart the skill on the run) so a fresh orchestrator resumes via step 1.
 - In-process subagents only for <5-call read-only lookups; log `orch-state event {run} subagent`.
 
 ## Output contract (exact file + schema)

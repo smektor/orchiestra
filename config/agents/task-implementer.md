@@ -5,7 +5,6 @@ workflow: implementation
 description: Implements exactly one approved task from its task file and context pack, verifies it locally, and writes a structured result JSON.
 tier: standard
 capabilities: read, write, shell
-context-budget: 60
 delegates-to:
 inputs: .orchiestra/runs/{run}/packs/task-implementer-{task}.md, .orchiestra/plans/{epic}/tasks/{task}.md
 outputs: .orchiestra/runs/{run}/results/{task}.json
@@ -52,11 +51,10 @@ met, inside the file scope it declares, and report honestly what you did and did
    <that path>"`. Do **not** commit: `orch-worktree merge` commits for you.
 
 ## Decisions (call `orch-config get policies/...` — never decide ad hoc)
-- Context: `policies/context.yaml` thresholds for role `task-implementer`. At the compact
-  threshold write `.orchiestra/runs/{run}/handoffs/task-implementer-{task}-<n>.md` from
-  `templates/handoff.md` (ACs status, files touched, next step) and continue from it; at the
-  handoff threshold write it, `hc send <parent> "handoff <path>"` and stop (the parent
-  re-spawns you fresh in the same worktree). Never report a handoff as `blocked`.
+- Context limit: `$ORCH_CONTEXT_LIMIT` tokens (`policies/context.yaml`). At the limit write
+  `.orchiestra/runs/{run}/handoffs/task-implementer-{task}-<n>.md` from
+  `templates/handoff.md` (ACs status, files touched, next step), `hc send <parent>
+  "handoff <path>"` and stop (the parent re-spawns you fresh in the same worktree). Never report a handoff as `blocked`.
 - Task too big (per `policies/decomposition.yaml` max task size: files / est. tokens):
   stop and report `blocked needs-split <reason>` — do not silently implement half.
 

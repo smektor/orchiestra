@@ -6,7 +6,7 @@
 #  --cwd DIR      working dir of the child (default: tasks.<T>.worktree from state if --task has one, else the project root)
 #  --attempt N    suffix -N on the herdr name (N>1). Live-name collisions get -2, -3 … automatically.
 #  Children get --outlive-parent (they survive an orchestrator restart/handoff) unless --no-outlive.
-#  Children always get ORCH_PROJECT=<main project tree> (also when cwd is a task worktree) and scripts/ on PATH.
+#  Children get ORCH_CONTEXT_LIMIT (tokens; orchiestra.json context) and always ORCH_PROJECT=<main project tree> (also when cwd is a task worktree) and scripts/ on PATH.
 #  After collecting a child's report, free ITS terminal by address: orch-reap <run> --terminal <addr>   (never a bare run)
 set -euo pipefail
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
@@ -29,6 +29,7 @@ eff="$(mktemp)"; trap 'rm -f "$eff"' EXIT; "$OC" get "$sub/$agent.md" > "$eff"
 cfg="$("$OC" get orchiestra.json)"
 [[ -n "$RT" ]] || RT="$(jq -r --arg a "$agent" '.runtime."per-agent"[$a] // .runtime.default // "claude-code"' <<<"$cfg")"
 rjson="$("$OC" get "runtimes/$RT.json")"
+ctxlimit="$(jq -r --arg a "$agent" '.context."per-agent"[$a] // .context."handoff-at-tokens" // 120000' <<<"$cfg")"
 [[ -n "$TIER" ]] || TIER="$(fm_get "$eff" tier)"; TIER="${TIER:-standard}"
 model="$(jq -r --arg t "$TIER" '.models[$t] // empty' <<<"$rjson")"; [[ -n "$model" ]] || die "no model for tier $TIER in runtime $RT"
 pmode="$(fm_get "$eff" permission-mode)"; [[ -n "$pmode" ]] || pmode="$(jq -r '."permission-mode" // empty' <<<"$rjson")"
@@ -99,7 +100,7 @@ labels=(orch=1 "orch.project=$pname" "orch.workflow=$wf" "orch.run=$RUN" "orch.s
 args=(hc run --bg --name "$NAME" --cwd "$CWD")
 (( OUTLIVE )) && args+=(--outlive-parent)
 for l in "${labels[@]}"; do [[ "${l#*=}" == "" ]] || args+=(--label "$l"); done
-envv=(env "PATH=$ORCH_REPO/scripts:$PATH" "ORCH_RUN=$RUN" "ORCH_STAGE=$STAGE" "ORCH_ROLE=$agent" "ORCH_WORKFLOW=$wf" "ORCH_MODEL=$model" "ORCH_TIER=$TIER" "ORCH_PROJECT_NAME=$pname" "ORCH_PROJECT=$proj")
+envv=(env "PATH=$ORCH_REPO/scripts:$PATH" "ORCH_RUN=$RUN" "ORCH_STAGE=$STAGE" "ORCH_ROLE=$agent" "ORCH_WORKFLOW=$wf" "ORCH_MODEL=$model" "ORCH_TIER=$TIER" "ORCH_CONTEXT_LIMIT=$ctxlimit" "ORCH_PROJECT_NAME=$pname" "ORCH_PROJECT=$proj")
 [[ -z "$EPIC" ]] || envv+=("ORCH_EPIC=$EPIC"); [[ -z "$TASK" ]] || envv+=("ORCH_TASK=$TASK")
 # prompt-mode agent: pass the EFFECTIVE agent (patches/overrides applied, any cwd) inline, so project layers always take effect
 iflag="$(jq -r '."inline-agents-flag" // empty' <<<"$rjson")"

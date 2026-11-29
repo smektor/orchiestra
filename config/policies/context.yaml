@@ -1,63 +1,29 @@
 # ---------------------------------------------------------------------------
-# Context policy — compaction / handoff thresholds and context packs (architecture §8).
-# Used by: every agent for its own context hygiene; orchestrators to build context packs.
+# Context policy — when an agent hands off / compacts, and what goes into context packs
+# (architecture §8). Used by: every agent for its own context hygiene; orchestrators to
+# build context packs.
 #
-# Inputs:
-#   role             agent id
-#   used-pct         % of the model window currently used. Read it from the runtime if it
-#                    shows it; otherwise estimate with `proxy` below and take the HIGHER value.
-#   budget           agent frontmatter `context-budget` (%)                    [60]
-#   kind             orchestrator | worker  (orchestrator = *-orchestrator ids)
-#   task-progress    worker only: none | partial | complete
+# The limit: one token count per agent, from orchiestra.json `context`:
+#   context.per-agent.<id>  ->  context.handoff-at-tokens  ->  120000
+# orch-spawn exports it as $ORCH_CONTEXT_LIMIT. An orchestrator started by a skill (no
+# orch-spawn) resolves it itself:
+#   orch-config get orchiestra.json | jq -r --arg a <id> '.context."per-agent"[$a] // .context."handoff-at-tokens" // 120000'
 #
-# Expression language: see policies/decomposition.yaml header. `thresholds.rules`: first match
-# wins, evaluated at every stage boundary (orchestrators) or after every ~10 tool calls (workers).
-# Actions:
-#   continue  nothing to do
-#   wrap-up   stop exploring; finish the current step, write output, report
-#   compact   write a handoff (templates/handoff.md) to .orchiestra/runs/{run}/handoffs/<role>[-<task>]-<n>.md,
-#             log event `compaction`, compact/clear the session, re-read ONLY the handoff and continue
-#   handoff   write the handoff, send `handoff <path>` to the parent (never `blocked …`) and stop.
-#             The parent increments handoffs (tasks.<T>.handoffs | handoffs.<stage>). If the count is
-#             >= limits.max-handoffs-per-task (i.e. reached) -> retries.yaml failure-kind context-exhausted;
-#             otherwise it respawns the same agent fresh with the handoff in its context pack.
-#             Orchestrators (no parent agent) write the handoff, end the session and are resumed
-#             through `orch-state resume` + the handoff (skill entry point).
+# The rule: when your session reaches the limit (judge it from what you have read and
+# done; you cannot count tokens exactly, so act early rather than late):
+#   worker        write a handoff (templates/handoff.md) to
+#                 .orchiestra/runs/{run}/handoffs/<role>[-<task>]-<n>.md, log event `compaction`,
+#                 send `handoff <path>` to the parent (never `blocked …`) and stop. Workers never
+#                 compact in place. The parent increments handoffs (tasks.<T>.handoffs |
+#                 handoffs.<stage>); if the count is >= limits.max-handoffs-per-task (i.e.
+#                 reached) -> retries.yaml failure-kind context-exhausted; otherwise it respawns
+#                 the same agent fresh with the handoff in its context pack.
+#   orchestrator  write the same handoff, log `compaction`, compact the session (/compact or
+#                 equivalent), re-read ONLY the handoff + `orch-state resume <run>`, continue.
+#                 If compaction is unavailable: end the session; the skill resumes it through
+#                 `orch-state resume` + the handoff.
 # ---------------------------------------------------------------------------
 id: context
-inputs: [role, used-pct, budget, kind, task-progress]
-defaults: { budget: 60, kind: worker, task-progress: partial }   # used-pct unknown -> use `proxy`
-
-proxy:
-  # rough estimate when the runtime does not show context usage (200k window)
-  tokens-per-char: 0.25           # transcript chars / 4
-  per-tool-call: 1500             # average incl. result
-  per-file-read: 4000             # whole-file read without line ranges
-  rule: "used-pct = 100 * estimated-tokens / context-window"
-
-thresholds:
-  rules:
-    - id: orchestrator-handoff
-      when: "kind == orchestrator and used-pct >= 70"
-      then: { action: handoff }
-      why: "an orchestrator past 70% starts losing early decisions; a fresh session from state.json is cheaper"
-    - id: orchestrator-compact
-      when: "kind == orchestrator and used-pct >= 50"
-      then: { action: compact }
-      why: "orchestrators live the whole run; compacting at 50% keeps room for long dispatch loops"
-    - id: worker-hard-stop
-      when: "kind == worker and used-pct >= 85"
-      then: { action: handoff }
-      why: "beyond 85% output quality and tool-call reliability drop sharply"
-    - id: worker-over-budget
-      when: "kind == worker and used-pct >= budget and task-progress != complete"
-      then: { action: handoff }
-      why: "a worker over its budget must not compact away the details of a half-done change"
-    - id: worker-near-budget
-      when: "kind == worker and used-pct >= budget - 10"
-      then: { action: wrap-up }
-      why: "the last 10% of budget is for finishing and reporting, not exploring"
-  default: { action: continue }
 
 limits:
   max-handoffs-per-task: 2        # context-exhausted when handoff count >= 2 (i.e. reached) -> ask-user task-too-big

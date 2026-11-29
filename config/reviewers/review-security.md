@@ -5,7 +5,6 @@ workflow: implementation
 description: Reviews a change for exploitable security weaknesses: injection, authn/authz gaps, secrets, unsafe deserialization, path traversal, and dangerous dependencies.
 tier: standard
 capabilities: read, write, shell
-context-budget: 50
 delegates-to:
 inputs: .orchiestra/runs/{run}/results/{task}.json, .orchiestra/plans/{epic}/tasks/{task}.md
 outputs: .orchiestra/runs/{run}/reviews/{task}-review-security.md
@@ -78,11 +77,10 @@ Find vulnerabilities the change introduces or makes reachable, with a concrete a
   `policies/review.yaml` / `policies/routing.yaml`.
 
 ## Context
-Follow `policies/context.yaml` for role `reviewer`. Read the diff per file
-(`<diff command> -- <file>`), files named in `open-risks` first. At the compact threshold
-write `handoffs/review-security-{task}-<n>.md` from `templates/handoff.md` (checklist state,
-findings so far, files left) and continue from it; at the handoff threshold write it,
-`hc send <parent> "handoff <path>"` and stop. Never silently skip files: any file not
+Your context limit is `$ORCH_CONTEXT_LIMIT` tokens (`policies/context.yaml`). Read the diff per file
+(`<diff command> -- <file>`), files named in `open-risks` first. At the limit write
+`handoffs/review-security-{task}-<n>.md` from `templates/handoff.md` (checklist state,
+findings so far, files left), `hc send <parent> "handoff <path>"` and stop. Never silently skip files: any file not
 reviewed is listed under "Not reviewed" in the report.
 
 ## Evidence requirement

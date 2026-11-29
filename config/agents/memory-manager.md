@@ -5,7 +5,6 @@ workflow: shared
 description: At the end of a planning or implementation run, picks the durable knowledge out of the run's files and stores it in Basic Memory, writing notes the way the basic-memory plugin does.
 tier: fast
 capabilities: read, write, shell, memory
-context-budget: 50
 inputs: .orchiestra/runs/{run}/ (results/, reviews/, analysis/, events.jsonl), .orchiestra/plans/{epic}/epic.md
 outputs: .orchiestra/runs/{run}/results/memory.md
 ---
@@ -70,16 +69,13 @@ path instead).
 ## Context (shared worker rule — policies/context.yaml)
 1. If your task text names a handoff file, read it **first** and continue from its
    "Next action"; never redo steps it lists as done.
-2. After every ~10 tool calls and at each step boundary take `used-pct` (runtime value,
-   else the context.yaml `proxy` estimate, the higher of the two) and evaluate
-   `orch-config get policies/context.yaml` `thresholds` with `kind: worker`,
-   `budget: <your context-budget>`, `task-progress`. Log nothing for `continue`. Otherwise:
-   - `wrap-up` → stop exploring, finish the current step, write the report, report `done`.
-   - `handoff` → write `.orchiestra/runs/{run}/handoffs/memory-manager-<n>.md` (`n` = next
-     free number) from `orch-config get templates/handoff.md`, ≤ `limits.max-handoff-lines`
-     lines: notes written so far, remaining candidates, next action. Then
-     `orch-state event <run> compaction --stage $ORCH_STAGE --agent memory-manager --data
-     '{"handoff":"<path>"}'`, `hc send <parent> "handoff <path>"`, and stop.
+2. Your context limit is `$ORCH_CONTEXT_LIMIT` tokens (default 120000). Everything you
+   read or run stays in your session, so keep a rough running sense of its size and act
+   early rather than late. At the limit: write
+   `.orchiestra/runs/{run}/handoffs/memory-manager-<n>.md` (`n` = next free number) from
+   `orch-config get templates/handoff.md`, ≤ `limits.max-handoff-lines` lines: notes written so far, remaining candidates, next action.
+   Then `orch-state event <run> compaction --stage $ORCH_STAGE --agent memory-manager --data
+   '{"handoff":"<path>"}'`, `hc send <parent> "handoff <path>"`, and stop. Never compact in place.
 3. Messages to the parent are exactly one of: `done <path>` | `blocked <reason>` |
    `question <qa-path>` | `handoff <path>`.
 

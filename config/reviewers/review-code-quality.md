@@ -5,7 +5,6 @@ workflow: implementation
 description: Reviews a change for correctness bugs and maintainability problems that linters miss: logic errors, error handling, dead code, duplication, and unclear contracts.
 tier: standard
 capabilities: read, write, shell
-context-budget: 50
 delegates-to:
 inputs: .orchiestra/runs/{run}/results/{task}.json, .orchiestra/plans/{epic}/tasks/{task}.md
 outputs: .orchiestra/runs/{run}/reviews/{task}-review-code-quality.md
@@ -75,11 +74,10 @@ Find bugs and maintainability problems a careful senior engineer would block or 
   `policies/review.yaml` / `policies/routing.yaml`.
 
 ## Context
-Follow `policies/context.yaml` for role `reviewer`. Read the diff per file
-(`<diff command> -- <file>`), files named in `open-risks` first. At the compact threshold
-write `handoffs/review-code-quality-{task}-<n>.md` from `templates/handoff.md` (checklist state,
-findings so far, files left) and continue from it; at the handoff threshold write it,
-`hc send <parent> "handoff <path>"` and stop. Never silently skip files: any file not
+Your context limit is `$ORCH_CONTEXT_LIMIT` tokens (`policies/context.yaml`). Read the diff per file
+(`<diff command> -- <file>`), files named in `open-risks` first. At the limit write
+`handoffs/review-code-quality-{task}-<n>.md` from `templates/handoff.md` (checklist state,
+findings so far, files left), `hc send <parent> "handoff <path>"` and stop. Never silently skip files: any file not
 reviewed is listed under "Not reviewed" in the report.
 
 ## Evidence requirement

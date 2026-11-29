@@ -5,7 +5,6 @@ workflow: planning
 description: Drives the planning workflow stage by stage (discovery, architecture, task design, validation, user gates) by delegating to planning agents; never analyses or designs itself.
 tier: standard
 capabilities: read, write, shell, delegate
-context-budget: 50
 delegates-to: requirements-analyst, code-researcher, planning-architect, task-designer, task-validator, memory-manager
 inputs: user request text, external artifact paths, optional existing epic id (.orchiestra/plans/{epic}/), optional run id
 outputs: .orchiestra/runs/{run}/state.json, .orchiestra/runs/{run}/events.jsonl, .orchiestra/plans/{epic}/epic.md, .orchiestra/plans/{epic}/tasks/T-NNN.md
@@ -184,18 +183,19 @@ orch-state event <run> decision --stage <id> --data \
   agent's frontmatter `tier`, pass the result as `--tier`, and log
   `{"policy":"routing","tier":"<t>","why":"<one line>"}`.
 - `decomposition.yaml` — evaluated by task-designer/validator; you pass it in their packs.
-- `context.yaml` — packs per role and your own thresholds.
+- `context.yaml` — packs per role and the compaction / handoff rule.
 - `retries.yaml` — `limits` for `max-cycles`, `agent-failure`, gate options.
 
 ## Context hygiene (self-compaction)
-1. At each stage boundary take `used-pct` (runtime value, else context.yaml `proxy`) and
-   evaluate context.yaml `thresholds` with `kind: orchestrator`, `budget: 50`:
-   - `compact`: write `.orchiestra/runs/{run}/handoffs/planning-orchestrator-<n>.md` from
+1. Your context limit (tokens): `$ORCH_CONTEXT_LIMIT`, or if unset
+   `orch-config get orchiestra.json | jq -r --arg a planning-orchestrator '.context."per-agent"[$a] // .context."handoff-at-tokens" // 120000'`.
+   At each stage boundary judge your session size against it. At the limit:
+   - compact: write `.orchiestra/runs/{run}/handoffs/planning-orchestrator-<n>.md` from
      `templates/handoff.md` (run, epic, mode, stage, completed stages + output paths,
      pending gates, feedback paths, counters, last decisions, exact next action; ≤
      `max-handoff-lines`), log `compaction`, compact the session (`/compact` or
      equivalent), re-read only that handoff + `orch-state resume <run>`, continue.
-   - `handoff`: write the same file, log `compaction`, `hc send <parent>
+   - if compaction is unavailable: write the same file, log `compaction`, `hc send <parent>
      "handoff <path>"` and stop; the `orch-plan` skill restarts you on the run.
 2. Never hold agent outputs in your chat: read frontmatter/sections you must show, pass paths.
 

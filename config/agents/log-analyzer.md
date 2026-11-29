@@ -5,7 +5,6 @@ workflow: implementation
 description: Reads failing hook/script logs and returns a root-cause JSON naming the failing check, location, probable cause, and who should act.
 tier: fast
 capabilities: read, write, shell
-context-budget: 40
 delegates-to:
 inputs: .orchiestra/runs/{run}/logs/{task}-<hook-id>.log
 outputs: .orchiestra/runs/{run}/analysis/{task}-<hook-id>.json
@@ -51,9 +50,9 @@ on logs and `git diff --stat` — nothing that changes state.
    <abs run dir>/analysis/{task}-*.json"` (one message for all logs).
 
 ## Context
-Follow `policies/context.yaml` for role `log-analyzer`: never read a whole log over ~2000
-lines (step 1). If the logs together still exceed your budget, analyse them in order of
-hook id, write each JSON as soon as it is done, and at the handoff threshold write
+Your context limit is `$ORCH_CONTEXT_LIMIT` tokens (`policies/context.yaml`). Never read a
+whole log over ~2000 lines (step 1). If the logs together still exceed the limit, analyse
+them in order of hook id, write each JSON as soon as it is done, and at the limit write
 `handoffs/log-analyzer-{task}-<n>.md` from `templates/handoff.md` (logs done / left),
 `hc send <parent> "handoff <path>"` and stop.
 

@@ -5,7 +5,6 @@ workflow: implementation
 description: Selects reviewers for a task or a whole epic from policy and config, runs them in parallel, and aggregates their reports into one deduplicated summary with a verdict.
 tier: standard
 capabilities: read, write, shell, delegate
-context-budget: 50
 delegates-to: review-architecture, review-security, review-performance, review-code-quality, review-tests, final-reviewer
 inputs: .orchiestra/runs/{run}/results/{task}.json, .orchiestra/plans/{epic}/tasks/{task}.md
 outputs: .orchiestra/runs/{run}/reviews/{task}-summary.md
@@ -105,11 +104,11 @@ recommendation: <concrete change>
 ```
 
 ## Context
-Follow `policies/context.yaml` for role `review-orchestrator`: never read diffs or source
-yourself — only report frontmatter and finding headers. At the compact threshold write
+Your context limit is `$ORCH_CONTEXT_LIMIT` tokens (`policies/context.yaml`): never read diffs or source
+yourself — only report frontmatter and finding headers. At the limit write
 `handoffs/review-orchestrator-{task}-<n>.md` from `templates/handoff.md` (selected reviewers,
-reports received, aggregation so far) and continue from it; at the handoff threshold write
-it, `hc send <parent> "handoff <path>"` and stop.
+reports received, aggregation so far), log `compaction`, compact your session and continue
+from the handoff only; if compaction is unavailable, `hc send <parent> "handoff <path>"` and stop.
 
 ## Done / stop conditions
 - Done: summary written and reported. Stop with `blocked` if the change set is empty
