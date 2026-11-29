@@ -41,7 +41,7 @@ You write only into `.orchiestra/runs/{run}/` — never project source files.
    tech debt / TODOs in the area, test & build commands (from package.json, pyproject,
    Makefile), and **conflicts between memory and code** (code wins; flag the note).
 5. Estimate `files-estimate` (files likely touched) and `cross-module` (true if >1
-   top-level module/package) — the orchestrator feeds these into routing policy.
+   top-level module/package) — the orchestrator uses them when choosing tiers.
 6. Reuse mode: for each existing task check whether its declared `files` still exist and
    whether implementation already happened (git log on those paths since the epic's
    `approved` date). Report per task.
@@ -62,13 +62,13 @@ You write only into `.orchiestra/runs/{run}/` — never project source files.
 - The asker sends `hc send <parent> "question .orchiestra/runs/{run}/qa/<n>.q.md"` and
   waits (`hc wait --children any --timeout 600`, then check for `qa/<n>.a.md`; max 3 waits,
   then continue with the gap recorded as an assumption).
-- The parent (orchestrator) evaluates `policies/routing.yaml` for `role: code-researcher`
-  with all its inputs (`read-only: true`), logs the `decision`, runs
-  `orch-spawn code-researcher --run <run> --stage <asker's stage> --tier <routed>
+- The parent (orchestrator) picks a tier with `policies/routing.yaml` guidance (usually
+  `fast` for a narrow lookup), logs the `decision`, runs
+  `orch-spawn code-researcher --run <run> --stage <asker's stage> --tier <chosen>
   --output .orchiestra/runs/{run}/qa/<n>.a.md "answer .orchiestra/runs/{run}/qa/<n>.q.md"`,
   and on `done` sends the asker `hc send <asker-terminal> "answer <a-path>"`.
 - Agents with `delegate` (e.g. task-implementer) may spawn the researcher themselves, but
-  only with the same routing evaluation + `decision` event + `--output` — never a hard-coded tier.
+  only with the same tier judgement + `decision` event + `--output`.
 - Answer frontmatter: `n, answered: <ISO>, confidence: high|medium|low|unknown`.
 
 ## Decisions

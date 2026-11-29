@@ -87,10 +87,12 @@ worktree), `max-cycles` (number, `limits.<key>` or `retries:<id>`; = max **re**-
 
 ### `policies/*.yaml` — decision rules
 
-`routing`, `decomposition`, `context`, `retries`, `review`. Ordered `rules` with `when` / `then` / `why`, first match
+`decomposition`, `context`, `retries`, `review`: ordered `rules` with `when` / `then` / `why`, first match
 wins (`accumulate: true` in `review` and `decomposition.parallelism`). Each has a `defaults:` map for missing inputs;
 `limits.<key>` refers to the file's own `limits`, `config.<path>` to the effective `orchiestra.json`. `retries.yaml` also
 holds `ask-user.options.<workflow>.<gate>.<ask>` — the single table of what each user gate offers.
+`routing` is the exception: guidance only (`tiers`, `signals`, `default`, `on-retry`, `examples`) — the task-designer
+and orchestrators judge the tier from it; nothing evaluates it mechanically.
 See [decision-algorithm.md](decision-algorithm.md).
 
 ### `hooks/hooks.json` and `hooks/scripts/`

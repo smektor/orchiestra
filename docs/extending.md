@@ -37,9 +37,8 @@ herdr templates) are never edited by hand.
 3. The orchestrator spawns it with `orch-spawn <id> --run … --stage … [--task T] --output <primary output> "<text>"`, so
    its `outputs` must be paths the orchestrator can pass (`--output` is required for placeholders other than
    `{run}/{task}/{epic}` or several paths), and reaps it after collecting with `orch-reap <run> --terminal <addr>` (never a bare `orch-reap <run>`). If it needs a context pack,
-   add an entry to `policies/context.yaml` → `packs` (file `packs/<role>-<task>.md` or `packs/<role>.md`); every spawn must
-   also feed it the routing inputs (`role, agent-tier, previous-tier, risk, type, files-estimate, cross-module,
-   prior-failures, paths, read-only`) — add a routing rule if it should be treated specially.
+   add an entry to `policies/context.yaml` → `packs` (file `packs/<role>-<task>.md` or `packs/<role>.md`). Its tier comes
+   from its frontmatter `tier` unless the orchestrator judges otherwise with `policies/routing.yaml` guidance.
 4. `scripts/doctor.sh` (frontmatter, workflow refs and `next` targets, `delegates-to`, ask-user options ⊆ `next`), then
    `scripts/apply-system.sh --yes` (renders `orch-<id>.md`; the Claude command is `claude --agent orch-<id>`).
 
@@ -51,7 +50,7 @@ Per-project only: `project-override.sh agents/<id>.md --patch` (tweak) or withou
    `.orchiestra/runs/{run}/reviews/{task}-review-<name>.md` (re-review: `…-r<n>.md`) in the `templates/review-report.md`
    format (findings need `file:line` evidence and a severity: blocker | major | minor | nit). Reviewers run with
    `cwd` = the task worktree and review `git diff <base-ref>` + untracked there (epic scope:
-   `git diff <run-base>..orch/<run>`). For routing, the reviewer's `role` is its concrete id.
+   `git diff <run-base>..orch/<run>`).
 2. Select it: add the id to `orchiestra.json` → `review.task-reviewers` or `review.final-reviewers`, **and/or** add
    a rule to `policies/review.yaml`:
    ```yaml
@@ -61,7 +60,7 @@ Per-project only: `project-override.sh agents/<id>.md --patch` (tweak) or withou
      why: "UI changes need an accessibility pass"
    ```
    and place it in `priority:` (rules are dropped from the end of that list when over `max-reviewers`).
-3. Optionally route its tier in `policies/routing.yaml` (e.g. `light-reviews`). Per task: frontmatter
+3. Set its default `tier` in the frontmatter (the review-orchestrator may pick another per diff). Per task: frontmatter
    `reviewers: review-security, review-accessibility`.
 
 ## Add a runtime (gemini / pi example)
@@ -117,12 +116,14 @@ session end maps to Claude `SessionEnd`); `--uninstall` removes exactly those gr
 ## Add or change a policy rule
 
 1. Pick the file from the table in [decision-algorithm.md](decision-algorithm.md); copy it for the project:
-   `scripts/project-override.sh policies/routing.yaml` (the whole file is replaced, not merged).
+   `scripts/project-override.sh policies/review.yaml` (the whole file is replaced, not merged).
+   (`routing.yaml` has no rules — to steer tiers, edit its `tiers` / `examples` guidance, e.g. add
+   `"anything under payments/ -> deep"`.)
 2. Insert a rule at the right position — **first match wins**, so specific rules go above general ones:
    ```yaml
-   - id: payments-deep
-     when: "role == task-implementer and paths any-match [\"**/payments/**\"]"
-     then: { tier: deep }
+   - id: payments-security
+     when: "paths any-match [\"**/payments/**\"]"
+     then: { add: [review-security] }
      why: "payment code is expensive to get wrong"
    ```
 3. Use only the inputs declared in the file's `inputs:` list; a missing input takes the file's `defaults:` (with

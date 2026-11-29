@@ -12,7 +12,7 @@
 #   modules         distinct top-level modules (first 2 path segments) in paths
 #   reviewers-override  task frontmatter `reviewers` (comma list) [none]
 #
-# Expression language: see policies/routing.yaml header.
+# Expression language: see policies/decomposition.yaml header.
 # Evaluation (accumulate: true — ALL matching rules apply, in order):
 #   1. scope == task:  set = orchiestra.json review.task-reviewers
 #      scope == epic:  set = [final-reviewer] + orchiestra.json review.final-reviewers

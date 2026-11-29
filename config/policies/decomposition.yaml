@@ -16,7 +16,14 @@
 #   test-first           task frontmatter test-first (bool)                [false]
 #   prior-failures       tasks.<T>.failures from state.json (parallelism only) [0]
 #
-# Expression language and unknown-input rule: see policies/routing.yaml header.
+# Expression language (`when`), shared by all rule policies (defined here once):
+#   literals   42, true, false, bare ids (low, task-implementer), "strings", [a, b]
+#   compare    == != < <= > >=        bool   and, or, not, ( )
+#   membership x in [a, b]            globs  paths any-match ["src/auth/**"]  (also all-match)
+#   references `limits.<key>` = this policy file's `limits`; `config.<path>` = effective orchiestra.json
+#              (orch-config get orchiestra.json), e.g. config.limits.max-parallel
+#   Missing inputs take the policy's `defaults`; an input with neither value nor default makes
+#   its comparison false. Never guess a value.
 #
 # Sections, each evaluated independently:
 #   limits       hard numbers; a task over any limit MUST be split (validator: FAIL, finding "size")

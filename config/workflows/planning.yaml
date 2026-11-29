@@ -169,7 +169,7 @@ stages:
     # retries.yaml ask-user.options.planning.ask-user.<ask>.
     resume: ask
     next:
-      retry: "@return"                    # agent failure: re-spawn escalation.stage (failures stay -> routing escalates)
+      retry: "@return"                    # agent failure: re-spawn escalation.stage (failures stay -> orchestrator may step up the tier)
       continue: "@return"                 # limit hit: sets cycles.<escalation.stage>-limit = count + 1, re-enter
       accept-as-is: approve-tasks         # validation FAIL findings accepted by the user
       edited: validate-tasks              # user edited the draft tasks by hand

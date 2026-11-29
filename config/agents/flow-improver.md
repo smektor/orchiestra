@@ -30,8 +30,8 @@ that would have prevented it, with evidence. Humans decide; you only propose.
    Require ≥3 finished runs for any rule-change proposal (fewer → report metrics only).
 2. Compute metrics with `jq` over `events.jsonl` (per run and totals):
    - **retries**: `spawn` events per (stage, task) − 1; rate = tasks with >0 retries / tasks.
-   - **escalations**: `decision` events where `policy=="routing"` and the tier rose;
-     group by role and by matched rule.
+   - **escalations**: `decision` events where `policy=="routing"` and the tier rose
+     on a retry; group by role.
    - **review findings by reviewer**: from `reviews/*-<reviewer>.md` / summaries:
      count by reviewer × severity; ratio of findings later fixed vs dismissed.
    - **gate rejections**: `approval` events with `decision=="rejected"`, by gate;
@@ -43,7 +43,7 @@ that would have prevented it, with evidence. Humans decide; you only propose.
      then pass with no file change in between.
    - **blocked/error** events by agent and reason.
 3. Detect patterns (thresholds; each must hold across ≥3 runs or ≥20% of tasks):
-   - same role escalates in ≥30% of spawns → routing default tier too low for that role;
+   - same role escalates in ≥30% of spawns → that role's default tier (or the routing guidance) is too low;
    - a reviewer yields 0 blocker/major findings across ≥10 reviews → candidate for
      removal/narrower paths in `policies/review.yaml`;
    - same finding category recurs in ≥3 tasks → add to task-implementer patch or

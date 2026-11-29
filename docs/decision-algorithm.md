@@ -6,11 +6,13 @@ Orchestrators never decide ad hoc. Every non-trivial choice is a **policy lookup
 
 ```bash
 orch-state event <run> decision --stage <stage> --task <T> \
-  --data '{"policy":"routing","rule":"high-risk-writers","tier":"deep","why":"..."}'
+  --data '{"policy":"retries","rule":"fix-cycle","then":{"action":"fix"},"why":"..."}'
 ```
 
+The one exception is `routing.yaml`: it is **guidance**, not rules — the orchestrator judges the tier (§1).
+
 Five policies make up one pipeline. The `when` expression language (comparisons, `and/or/not`, `in [..]`,
-`paths any-match|all-match [globs]`) is defined once in the header of `policies/routing.yaml`. Two reference forms:
+`paths any-match|all-match [globs]`) is shared by the rule policies. Two reference forms:
 `limits.<key>` = the `limits` block of the same policy file (thresholds live **only** there, so overriding `limits` moves
 every rule), and `config.<path>` = the effective `orchiestra.json` (e.g. `config.limits.max-parallel`). Every policy has a
 `defaults:` map: an input the orchestrator cannot supply takes its default (e.g. `risk: medium`, `prior-failures: 0`);
@@ -19,7 +21,7 @@ an input with neither value nor default makes its comparison false. Never guess 
 | Policy | Question it answers | Evaluated by | When |
 |---|---|---|---|
 | `decomposition.yaml` | Is this task too big? How to split? May these run in parallel? | task-designer / task-validator (size), orchestrator (parallelism) | planning; every `dispatch` |
-| `routing.yaml` | Which model tier for this spawn? | both orchestrators | before **every** `orch-spawn` |
+| `routing.yaml` | Which model tier for this spawn? (guidance, judged) | task-designer (per task), orchestrators | before **every** `orch-spawn` |
 | `review.yaml` | Which reviewers run, and what verdict? | review-orchestrator | `review`, `re-review`, `final-review` |
 | `context.yaml` | Keep going, wrap up, compact or hand off? | every agent for itself | stage boundaries / every ~10 tool calls |
 | `retries.yaml` | After a failure: retry, fix, escalate or ask the user? | orchestrators | `validate`, `final-validate`, any agent failure |
@@ -32,7 +34,7 @@ flowchart TD
     D1 -->|"yes: by module / layer /<br/>criteria / test-first"| T2["new smaller tasks<br/>(strategies, merge tiny-chain)"]
     T2 --> D1
     D1 -->|no| P{"parallelism: ready tasks,<br/>no dep path, disjoint files,<br/>no serial path, batch cap"}
-    P --> R{"routing.rules<br/>first match, then bounds"}
+    P --> R{"choose tier<br/>(routing guidance)"}
     R -->|"tier"| S["orch-spawn task-implementer<br/>with context pack (context.packs)"]
     S --> C{"context.thresholds<br/>worker: wrap-up at budget-10,<br/>handoff at budget or 85%"}
     C -->|"handoff, handoffs below 2"| S
@@ -41,7 +43,7 @@ flowchart TD
     RV --> CH["post-task hooks in the task worktree<br/>lint, typecheck, test"]
     CH --> V{"retries.task-validation<br/>first match"}
     V -->|pass| DONE(["merge into orch/run, task done"])
-    V -->|"fix and cycles under fix-limit"| FX["fix-agent (cycles +1)<br/>routing again, with prior-failures"]
+    V -->|"fix and cycles under fix-limit"| FX["fix-agent (cycles +1)<br/>tier judged again"]
     FX --> RV
     V -->|"retry (agent-failure rule-set)"| R
     V -->|"flaky and flaky-reruns under 1"| CH
@@ -52,25 +54,15 @@ flowchart TD
 
 ## 1. Routing tiers (`routing.yaml`)
 
-Every spawn gets **all** routing inputs from the orchestrator (`role, agent-tier, previous-tier, risk, type, files-estimate,
-cross-module, prior-failures, paths, read-only`); spawns without a task (planning stages, Q&A) use the defaults for the task
-fields, and nothing hard-codes `--tier`. `read-only` is *computed*: true unless the role is `task-implementer` or `fix-agent`
-(writing its own output files does not count, so every planning agent is read-only). `prior-failures` =
-`tasks.<T>.failures` (or `failures.<stage>`); for the fix-agent plus `tasks.<T>.cycles - 1`.
+Routing is a **recommendation**, not a rule engine. `routing.yaml` says what each tier is for (`fast`: mechanical or
+retrieval work; `standard`: normal feature/bugfix work and most reviews; `deep`: design, ambiguous or cross-cutting,
+hard-to-undo work), which signals to weigh (size, complexity, ambiguity, reversibility, prior failures), a default
+(`standard` when unsure) and a few examples. The task-designer writes a `tier` into every task; the orchestrator uses it,
+or judges one itself for spawns without a task, starting from the agent's frontmatter `tier`. On a retry it may go one
+tier up. It logs `{"policy":"routing","tier":"<t>","why":"<one line>"}`.
 
-Precedence: explicit `--tier` (user or task frontmatter `tier:`) > this policy > agent default. `escalate` =
-one step above `previous-tier` (or the agent tier): fast→standard→deep→deep. After the rule, **bounds** clamp:
-
-- `max-tier`: orchestrators (planning, implementation, review) are never above `standard`.
-- `min-tier`: `planning-architect` and `final-reviewer` ≥ `deep`; `review-security`, `task-validator` ≥ `standard`.
-
-Rules in order: `repeated-failure` (prior-failures ≥ 2 → deep) · `retry-escalates` (== 1 → escalate) ·
-`architect-deep` (planning-architect, final-reviewer) · `high-risk-writers` (risk high and implementer/fix-agent/
-review-architecture/review-security → deep) · `security-paths` (auth, security, crypto, secret, token,
-permissions, middleware globs) · `migrations` (type migration/infra) · `large-cross-module` (implementer,
-cross-module and files ≥ 6) · `cheap-lookups` (read-only code-researcher/log-analyzer, not cross-module → fast) ·
-`trivial-tasks` (docs/config, low risk, ≤ 3 files → fast) · `light-reviews` (quality/tests/performance reviewers,
-low risk, ≤ 3 files → fast) · `memory-and-flow` (standard). Default: agent default. The tier maps to a model through
+Precedence: explicit `--tier` from the user > task frontmatter `tier` > orchestrator judgement > agent default. A wrong
+pick now and then is acceptable — re-run with an explicit `--tier`. The tier maps to a model through
 `runtimes/<runtime>.json` (`claude-code`: haiku / sonnet / opus).
 
 ## 2. Split / merge / parallelism (`decomposition.yaml`)
@@ -149,7 +141,7 @@ Defaults from `orchiestra.json`: `fix-cycles-per-task: 1`, `final-review-cycles:
 `tasks.<T>.fix-limit` and `cycles.final-limit`. Which options a user gate offers is a single table,
 `retries.yaml` → `ask-user.options.<workflow>.<gate>.<ask>` (always a subset of the gate's `next`; full lists in
 [flows/planning.md](flows/planning.md) and [flows/implementation.md](flows/implementation.md)), plus one message template.
-Semantics: `retry` resets nothing (failures stay, so routing escalates); `extra-fix` adds exactly 1 to `fix-limit` (or
+Semantics: `retry` resets nothing (failures stay; the orchestrator may step up the tier); `extra-fix` adds exactly 1 to `fix-limit` (or
 `cycles.final-limit`), logged as an `approval` event; `continue` sets `cycles.<stage>-limit = count + 1` and re-enters the
 stage; `skip` skips the task and its dependants; `edited` re-runs validation after the user changed files.
 
@@ -186,13 +178,12 @@ read-files 5, 5 acceptance criteria, 2 modules, 2 layers, 0 independent modules.
 2. **Parallel?** T-002 depends on T-001 → `require` fails → batch of one. T-001 runs in worktree
    `<worktree.dir>/<project>/<run>/T-001` (default `~/.cache/orchiestra/worktrees`, outside the project; `checks.setup` runs
    there first) and is merged into `orch/<run>` before T-002's worktree is created from the new tip.
-3. **Tier for T-001** (implementer, risk high, paths `src/auth/**`, prior-failures 0): `repeated-failure` ✗,
-   `retry-escalates` ✗, `architect-deep` ✗, **`high-risk-writers` ✓ → deep** (opus). `high-risk-alone`: batch-cap 1.
-4. **Tier for T-002** (risk medium, `src/api/routes/*`): no rule matches (no security-path glob, files < 6) →
-   default → agent tier `standard` (sonnet).
+3. **Tier for T-001**: task-designer set `tier: deep` — "auth session handling, high risk, subtle to get wrong" (opus).
+   `high-risk-alone`: batch-cap 1.
+4. **Tier for T-002**: `tier: standard` — "3 route files in one module, ordinary feature work" (sonnet).
 5. **Reviewers for T-001** (180 lines changed, 1 module): base `[code-quality, tests]`; `security-paths` ✓
    (`**/auth/**`) +security; `high-risk` ✓ +security (already), +architecture → 4 reviewers = `max-reviewers.task`
-   (4) → none dropped. Routing for `review-security` and `review-architecture` is deep (`high-risk-writers`).
+   (4) → none dropped. The review-orchestrator judges `review-security` deep ("auth diff"), the rest standard.
 
 ## Worked example 2 — failure, fix cycle, escalation
 
@@ -202,12 +193,11 @@ T-002 (medium risk, standard tier, 2 files, lines-changed 120, `src/api/routes/l
    security]` (3 ≤ cap 4). `review-security` reports 1 **major** with `file:line` evidence → verdict **fail**.
 2. `checks` (lint, typecheck, test) all exit 0. `validate` → `task-validation`: `pass` ✗ (verdict fail) →
    `implementer-failed` ✗ → `needs-user` ✗ → `flaky` ✗ → `same-failure-again` ✗ → **`fix-cycle` ✓** (cycles 0 < 1) → `fix`.
-3. `orch-state incr tasks.T-002.cycles` (now 1); `fix-agent` routing: prior-failures = failures 0 + (cycles 1 − 1) = 0
-   → default `standard`. It returns
+3. `orch-state incr tasks.T-002.cycles` (now 1); `fix-agent` tier: one major finding in a small diff → `standard`. It returns
    `fixed`, `re-review` (scope `fixed-findings`) runs only `review-security`; the major is still open; checks pass.
 4. `validate` again with `fix-cycles` 1: `same-failure-again` ✗ (no failing check repeated) → `fix-cycle` ✗ (1 < 1 false) → `only-minors-left` ✗ (open-majors 1) → default
    **ask-user `cycles-exhausted`**. Task `escalated`, run `waiting-user`, options `[extra-fix, edited, skip, replan, abort]`.
-5. User answers `extra-fix` → `tasks.T-002.fix-limit` becomes 2, logged as `approval`; `cycles` → 2. Routing for the
-   fix-agent: prior-failures = failures 0 + (cycles 2 − 1) = 1 → **`retry-escalates`** → one step above `standard` = **deep**. The fix succeeds,
+5. User answers `extra-fix` → `tasks.T-002.fix-limit` becomes 2, logged as `approval`; `cycles` → 2. The orchestrator
+   steps the fix-agent one tier up after the failed fix → **deep** ("same finding survived a standard fix"). The fix succeeds,
    re-review passes, checks pass → `pass` → `task-done`. Had it failed again, `fix-cycles` 2 ≥ `fix-limit` 2 would reach
    `cycles-exhausted` again — the user, not the loop, decides.

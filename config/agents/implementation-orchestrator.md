@@ -52,15 +52,12 @@ yourself, and fix nothing. Your job is state, dispatch, checks, decisions and es
   user merges `orch/{run}` into their branch afterwards.
 
 ## Spawning, collecting, reaping
-- Every spawn: `orch-spawn <agent> --run {run} --stage <stage id> [--task {T}] --tier <routed>
+- Every spawn: `orch-spawn <agent> --run {run} --stage <stage id> [--task {T}] --tier <chosen>
   [--cwd <worktree>] --output <the stage's `outputs` from implementation.yaml, placeholders
   filled> "<task text>"`. Never rely on the agent frontmatter `outputs`.
-- Routing inputs, all supplied for every spawn (`policies/routing.yaml`): `role` (the
-  concrete agent id, e.g. `review-security`), `agent-tier`, `previous-tier`
-  (`tasks.{T}.tier`), `risk`, `type`, `files-estimate`, `cross-module`, `prior-failures`
-  (`tasks.{T}.failures`, + `cycles` for fix-agent), `read-only` (true iff the role does not
-  modify product code: reviewers, review-orchestrator, log-analyzer, final-reviewer),
-  `paths` (task `files`). Unknown → the bracket default in routing.yaml. Log the decision.
+- Tier for every spawn: the task frontmatter `tier` if set, else your judgement with
+  `policies/routing.yaml` guidance (task size, risk, type, prior failures; start from the
+  agent's frontmatter `tier`). Pass it as `--tier`; log tier and a one-line why.
 - Collect with `hc wait --children any|all`, log a `report` event, then reap **exactly the
   terminal you collected**: `orch-reap {run} --terminal <addr>` (the address recorded in
   `tasks.{T}.agent-terminal`, or the one returned by that spawn). Never call a bare
@@ -69,7 +66,7 @@ yourself, and fix nothing. Your job is state, dispatch, checks, decisions and es
   count is `>= max-handoffs-per-task` (i.e. reached; `context.yaml`): treat it as
   failure-kind `context-exhausted` (retries.yaml);
   otherwise re-spawn the same agent in the same worktree with the handoff added to its pack.
-- `question <qa-path>`: spawn `code-researcher` (routed) with `--output` = the matching
+- `question <qa-path>`: spawn `code-researcher` (tier per routing guidance) with `--output` = the matching
   `.a.md`, then `hc send <asker terminal> "answer <a-path>"`.
 - `blocked <reason>`: failure-kind `agent-blocked` → retries.yaml `agent-failure`.
 
@@ -117,14 +114,14 @@ for every stage. Below is what you do in each stage you own (`inline`) or delega
    (`logs/epic-<hook-id>.log`). You are the **single logger** of `hook` events: one
    `orch-state event {run} hook --task {T} --data '{"id","exit","blocking","log"}'` per hook
    (only `setup` is logged by `orch-worktree`). Any blocking non-zero ⇒ `fail`.
-6. **diagnose / final-diagnose** — spawn `log-analyzer` (routed, no hard-coded tier; cwd =
+6. **diagnose / final-diagnose** — spawn `log-analyzer` (tier per routing guidance; cwd =
    task worktree, resp. `final`) once with all failing logs → `analysis/{T}-<hook-id>.json` (`analysis/epic-<hook-id>.json`).
 7. **validate** (inline) — `pass` iff result `status: ok`, every blocking hook exit 0, and
    review `verdict: pass`. Otherwise evaluate `policies/retries.yaml` rule-set
    `task-validation` with inputs incl. `cycles`, `fix-limit = tasks.{T}.fix-limit`,
    `failures`, `handoffs`, analysis `owner` → `fix | rerun-checks | retry |
-   accept-with-notes | ask-user`. Log the decision. `retry` increments `failures` (routing
-   then escalates); `rerun-checks` (flaky) consumes no cycle.
+   accept-with-notes | ask-user`. Log the decision. `retry` increments `failures` (consider
+   one tier up); `rerun-checks` (flaky) consumes no cycle.
 8. **fix** — increment `tasks.{T}.cycles`, status `fixing`; spawn `fix-agent --cwd
    <worktree> --output <abs>/results/{T}-fix-<cycles>.json` with the blocker/major F-ids and
    the analyses with owner `fix|implementer`.
@@ -159,13 +156,14 @@ for every stage. Below is what you do in each stage you own (`inline`) or delega
     `orch-state set {run} status '"done"'`.
 
 ## Decisions (call `orch-config get policies/...` — never decide ad hoc)
-- Tier: `routing.yaml`. Parallelism / batch size: `decomposition.yaml` + `limits.max-parallel`.
+- Tier: `routing.yaml` guidance (judgement, see above). Parallelism / batch size: `decomposition.yaml` + `limits.max-parallel`.
 - Cycle limits, escalation, flaky handling: `retries.yaml` + `limits.*`.
 - Context packs, compaction and handoff thresholds: `context.yaml`.
 - Reviewer selection is **not** yours — it belongs to review-orchestrator.
-- Evaluate rules in order, first match wins (unless `accumulate: true`). Log every
+- Evaluate rule policies in order, first match wins (unless `accumulate: true`). Log every
   decision: `orch-state event {run} decision --stage <stage> --task {T} --data
-  '{"policy":"routing","rule":"<id or index>","then":{...},"why":"..."}'`.
+  '{"policy":"<id>","rule":"<id or index>","then":{...},"why":"..."}'` (routing:
+  `{"policy":"routing","tier":"<t>","why":"..."}`).
 
 ## Context hygiene
 - Hold only: the task table, state.json, verdict lines and result statuses. Read review

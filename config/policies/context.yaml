@@ -10,7 +10,7 @@
 #   kind             orchestrator | worker  (orchestrator = *-orchestrator ids)
 #   task-progress    worker only: none | partial | complete
 #
-# Expression language: see policies/routing.yaml header. `thresholds.rules`: first match
+# Expression language: see policies/decomposition.yaml header. `thresholds.rules`: first match
 # wins, evaluated at every stage boundary (orchestrators) or after every ~10 tool calls (workers).
 # Actions:
 #   continue  nothing to do

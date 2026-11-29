@@ -102,7 +102,7 @@ flowchart TD
 | `publish-failed` | publish failed | retry, abort |
 
 `continue` sets `cycles.<escalation.stage>-limit = count + 1` and re-enters that stage; `retry` re-spawns without
-resetting `failures` (so routing escalates the tier); `edited` means the user changed the draft by hand.
+resetting `failures` (the orchestrator may step up the tier); `edited` means the user changed the draft by hand.
 
 **Service (not a stage):** `code-researcher` answers Q&A for `requirements, architect, design-tasks, rework-tasks,
 revise-tasks, validate-tasks` (max 3 per stage; the 4th question is answered "decide yourself, record the assumption").
@@ -162,7 +162,7 @@ sequenceDiagram
     PO->>H: hc label t1 orch.workflow=planning orch.role=planning-orchestrator
     PO->>ST: stage-enter intake, write input/request.md, stage-exit new
     PO->>ST: stage-enter discovery
-    PO->>ST: decision routing for each spawn (all routing inputs, read-only true)
+    PO->>ST: decision routing for each spawn (judged tier + why)
     par spawn children
         PO->>H: orch-spawn requirements-analyst --output results/requirements.md
         PO->>H: orch-spawn code-researcher --output results/research.md
@@ -174,7 +174,7 @@ sequenceDiagram
     CR-->>PO: hc send t1 "done .../results/research.md"
     PO->>H: orch-reap run --terminal addr, once per collected child (never a bare run)
     PO->>ST: event report x2, stage-exit discovery ok
-    PO->>H: orch-spawn planning-architect --stage architect (tier deep by routing)
+    PO->>H: orch-spawn planning-architect --stage architect (tier deep, its default)
     AR-->>PO: hc send t1 "question .../qa/1.q.md"
     PO->>H: orch-spawn code-researcher --output qa/1.a.md
     CR-->>PO: hc send t1 "done .../qa/1.a.md"

@@ -51,8 +51,9 @@ Undo the install with `scripts/apply-system.sh --uninstall --yes`.
    retrospective. Agents never commit — the
    script does — and **you merge `orch/<run>`** into your branch at the end.
    See [docs/flows/implementation.md](docs/flows/implementation.md).
-3. **Decisions are policies, not improvisation** — tiers, splitting, parallelism, compaction, retries and reviewer
-   selection come from `config/policies/*.yaml`: [docs/decision-algorithm.md](docs/decision-algorithm.md).
+3. **Decisions are policies, not improvisation** — splitting, parallelism, compaction, retries and reviewer
+   selection come from `config/policies/*.yaml`; model tiers are judged from `routing.yaml` guidance:
+   [docs/decision-algorithm.md](docs/decision-algorithm.md).
 4. **Delegation over herdr** — `orch-spawn` starts every agent as a labelled `hc` session (`--output`, `--cwd`,
    `--attempt`, `--outlive-parent`; the effective agent incl. project patches is passed inline with `--agents`), children
    report with `done | blocked | question | handoff` (parent replies `answer`), and `orch-reap <run> --terminal <addr>`

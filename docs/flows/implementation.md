@@ -161,7 +161,7 @@ entered (`fix-cycle` needs `tasks.<T>.cycles < tasks.<T>.fix-limit`; `final-fix`
 cycles.final-limit`), so a task that is out of cycles goes `validate → ask-user` instead.
 
 Task status: `pending → running → review → checks → fixing → merging → done`; side states `escalated`, `skipped`,
-`failed`. Per-task counters (all start at 0): `failures` (= routing `prior-failures`), `cycles` (+1 on every `fix`
+`failed`. Per-task counters (all start at 0): `failures` (a signal for the tier choice), `cycles` (+1 on every `fix`
 entry), `handoffs`, `fix-limit` (from `limits.fix-cycles-per-task`, `extra-fix` adds 1). Run: `cycles.final-fix`,
 `cycles.final-limit` (from `limits.final-review-cycles`). Counters move only via `orch-state incr`.
 
@@ -188,7 +188,7 @@ entry), `handoffs`, `fix-limit` (from `limits.fix-cycles-per-task`, `extra-fix` 
 | `final-ask-user` / `setup-failed` | edited, abort |
 | `approve-final` | approved, rejected |
 
-Semantics: `retry` re-implements in a **fresh worktree** (`failures` stays, so routing escalates the tier);
+Semantics: `retry` re-implements in a **fresh worktree** (`failures` stays; the orchestrator may step up the tier);
 `extra-fix` adds exactly 1 to `fix-limit` (or `cycles.final-limit`), logged as an `approval` event; `edited` = the user
 fixed files in the named worktree (for `final-ask-user`: the `final` worktree), nothing is re-spawned, `checks` run again; `retry-merge` = the user resolved the
 conflict; `skip` marks the task and its dependants `skipped` and removes their worktrees (`approve-final` lists them).

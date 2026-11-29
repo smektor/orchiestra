@@ -78,7 +78,7 @@ id: task-implementer                 # kebab-case, == filename
 role: task-implementer               # see role list below
 workflow: implementation             # planning | implementation | shared
 description: One sentence; used as the runtime "description" (when to use this agent).
-tier: standard                       # fast | standard | deep  (default; policies may escalate)
+tier: standard                       # fast | standard | deep  (default; the orchestrator may choose another)
 capabilities: read, write, shell     # subset of: read, write, shell, web, memory, delegate
 context-budget: 60                   # % of model window this agent may fill before handoff
 delegates-to: fix-agent, code-researcher   # agent ids it may spawn (needs `delegate`)
@@ -126,7 +126,7 @@ orch-spawn <agent-id> --run <run-id> --stage <stage> [--epic E] [--task T] \
 `*` means one file per item. `--cwd` defaults to the task worktree (`tasks.<T>.worktree`); `--task final|epic` uses
 `.final.worktree`. For prompt-mode `agent`, `orch-spawn` passes the **effective** agent (`orch-config get agents/<id>.md`,
 rendered for the runtime) inline: `claude --agents '<json>' --agent orch-<id>`, so project patches apply in worktrees too.
-It resolves tier (explicit > policy decision > agent default) → model via the runtime map,
+It resolves tier (explicit `--tier`, chosen by the orchestrator > agent default) → model via the runtime map,
 builds the command, and runs:
 ```bash
 hc run --bg --outlive-parent --name orch-<HHMM-slug>-<agent>[-<task>][-<n>] --cwd <worktree|project> \
@@ -234,22 +234,24 @@ The "predefined algorithm". Ordered rules; **first match wins** unless `accumula
 Orchestrators evaluate them literally and log each decision as an event.
 
 ```yaml
-id: routing
-inputs: [role, risk, files-estimate, cross-module, prior-failures, read-only]
-rules:
-  - when: "prior-failures >= 1"
-    then: { tier: escalate }        # fast→standard→deep
-    why: "a retry on the same tier rarely succeeds"
-  - when: "read-only and role in [code-researcher, log-analyzer]"
-    then: { tier: fast }
-default: { tier: agent-default }
+id: retries
+rule-sets:
+  agent-failure:
+    rules:
+      - when: "failures <= 1"
+        then: { action: retry, tier: escalate }
+        why: "one retry, one tier up"
+    default: { action: ask-user }
 ```
+Exception — `routing.yaml` is **guidance**, not rules: it describes what `fast | standard | deep` are for,
+the signals to weigh, a default (`standard`) and examples. The task-designer sets each task's `tier`; the
+orchestrator uses it or judges one, passes `--tier`, and logs the tier with a one-line why.
 Variants: `retries.yaml` groups rules as `rule-sets.<name>.{rules,default}`;
 `decomposition.yaml` adds sections `limits, strategies, merge, parallelism`;
 `review.yaml` uses `accumulate: true`. The `when` expression language is defined once in the
-`routing.yaml` header (comparisons, and/or/not, `in [..]`, `paths any-match|all-match [globs]`;
+`decomposition.yaml` header (comparisons, and/or/not, `in [..]`, `paths any-match|all-match [globs]`;
 an unknown input makes a comparison false).
-Files: `routing.yaml` (tier/model), `decomposition.yaml` (when to split a task,
+Files: `routing.yaml` (tier guidance), `decomposition.yaml` (when to split a task,
 parallelism, max task size), `context.yaml` (compaction / handoff thresholds, context
 packs), `retries.yaml` (cycle limits, escalation, when to stop and ask the user),
 `review.yaml` (which reviewers per task type/risk/paths).

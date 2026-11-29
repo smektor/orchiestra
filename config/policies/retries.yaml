@@ -22,7 +22,7 @@
 #   run-escalations   tasks currently `escalated` in this run
 #   consecutive-task-failures  tasks escalated in a row (reset by any task reaching done)
 #
-# Expression language: policies/routing.yaml header (`limits.<key>` = this file's `limits`).
+# Expression language: policies/decomposition.yaml header (`limits.<key>` = this file's `limits`).
 # Each rule-set: `rules`, first match wins, else `default`. `then.action` is an outcome in the current
 # stage's `next`, or `retry` (re-run the SAME stage: not a re-entry, no cycle counter changes) or
 # `ask-user` (set state `escalation: {stage, task, ask}`, task status `escalated`, run status
@@ -186,7 +186,7 @@ ask-user:
         default: [approved, rejected]
   semantics:
     - "Never infer an answer from silence or ambiguity — ask again."
-    - "`retry` resets nothing: failures stay, so routing escalates the tier."
+    - "`retry` resets nothing: failures stay; the orchestrator may step up the tier."
     - "`extra-fix` adds exactly 1 to tasks.<T>.fix-limit (final-ask-user: cycles.final-limit); logged as an approval event."
     - "`continue` sets cycles.<escalation.stage>-limit = cycles.<escalation.stage> + 1 and re-enters that stage."
     - "`skip` marks the task and every dependant `skipped` and removes their worktrees; approve-final lists skipped tasks."

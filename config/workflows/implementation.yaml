@@ -110,7 +110,7 @@ stages:
       pass: merge
       fix: fix
       rerun-checks: checks                 # flaky: once, no cycle consumed
-      retry: implement                     # implementer failure: fresh worktree (remove + create), tier per routing.yaml
+      retry: implement                     # implementer failure: fresh worktree (remove + create), tier per routing guidance
       accept-with-notes: merge             # only minor/nit left after cycles exhausted
       ask-user: ask-user
 
@@ -153,7 +153,7 @@ stages:
     # ask-user.options.implementation.ask-user.<escalation.ask>.
     resume: ask
     next:
-      retry: implement                     # re-implement in a fresh worktree; failures stay -> routing escalates
+      retry: implement                     # re-implement in a fresh worktree; failures stay -> orchestrator may step up the tier
       extra-fix: fix                       # tasks.<T>.fix-limit += 1
       edited: checks                       # user fixed it in the task worktree -> re-validate
       retry-merge: merge                   # user resolved the conflict in the task worktree / rebased

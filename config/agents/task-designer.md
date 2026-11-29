@@ -42,8 +42,8 @@ codebase — and so that "done" is objectively checkable.
      `title`, `status: draft`, `type`/`risk` (enums from the template comment),
      `depends-on` (ids or `none`), `files` (every path/glob it may create or modify),
      `read-files`, `modules`, `estimate-files`, `estimate-tokens` (template formula),
-     `acceptance` (AC ids), `test-first`, `reviewers: default`, `tier: default` unless the
-     plan names a reason.
+     `acceptance` (AC ids), `test-first`, `reviewers: default`, `tier` (fast | standard | deep,
+     judged with `policies/routing.yaml` guidance from the task's size and complexity).
    - `## Goal` (behaviour, 1 paragraph); `## Acceptance criteria`: `AC-n: given/when/then
      — verify: <test name or exact command>` — no "works correctly", "clean", "as needed";
      `## Implementation notes` (approach from the plan, patterns as `path:line`, exact

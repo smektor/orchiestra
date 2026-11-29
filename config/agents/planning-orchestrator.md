@@ -31,7 +31,7 @@ such step is delegated with `orch-spawn`. Only `intake` and `publish` are done i
 | key | meaning | incremented when |
 |---|---|---|
 | `cycles.<stage>` | re-entries of a stage that has `max-cycles` | the stage is entered again via a graph edge after it already completed in this run |
-| `failures.<stage>` | failed attempts of the current agent stage (`prior-failures`) | `blocked`, no report, missing/empty output, dead terminal |
+| `failures.<stage>` | failed attempts of the current agent stage | `blocked`, no report, missing/empty output, dead terminal |
 | `handoffs.<stage>` | worker handoffs in the current stage attempt | a child reports `handoff <path>` |
 - Initialise a missing counter with `orch-state set <run> cycles.<stage> 0` (same for
   `failures`, `handoffs`) **before** reading it; never treat "missing" as a value.
@@ -79,7 +79,7 @@ Load `orch-config get workflows/planning.yaml` once per (re)start. For the curre
 6. At every stage boundary run the context check (Context hygiene).
 
 ### 4. Delegating an agent stage
-1. Evaluate `policies/routing.yaml` with **every** input it declares (Decisions) → tier.
+1. Choose the tier with `policies/routing.yaml` guidance (Decisions) → tier.
 2. Write the context pack `.orchiestra/runs/{run}/packs/<agent>.md` (Q&A:
    `packs/code-researcher-qa-<n>.md`) as `policies/context.yaml` `packs.<agent>` defines:
    paths + short excerpts only, honour `never`. Add the latest handoff of this stage
@@ -101,7 +101,7 @@ Load `orch-config get workflows/planning.yaml` once per (re)start. For the curre
    - `handoff <path>`: increment `handoffs.<stage>`; context-exhausted when the handoff
      count is `>= max-handoffs-per-task` (context.yaml `limits`, i.e. reached) → treat as
      failure kind `context-exhausted` (step 6);
-     else respawn the same agent (same tier, routing not re-run) with the handoff added to
+     else respawn the same agent (same tier) with the handoff added to
      its pack. Not a failure, not a re-entry.
    - `blocked <reason>`, or no report / missing or empty output / terminal gone → step 6.
 6. **Agent failure** (never routed through the graph): record `error` with
@@ -109,8 +109,8 @@ Load `orch-config get workflows/planning.yaml` once per (re)start. For the curre
    evaluate `policies/retries.yaml` rule-set `agent-failure` with `failures` =
    `failures.<stage>`, log the decision, then increment `failures.<stage>`. Apply `then`:
    - `action: retry` → re-run the same stage now (not a re-entry); `tier: same` keeps the
-     tier, `tier: escalate` re-evaluates routing (`prior-failures` = new
-     `failures.<stage>`, `previous-tier` = last tier). Add the blocked reason to the pack.
+     tier, `tier: escalate` goes one tier above the last attempt (fast → standard → deep).
+     Add the blocked reason to the pack.
    - `action: ask-user` → show the reason and `ask` kind; choices retry / abort. Retry
      resets nothing; abort → §8 with status `aborted`.
 7. After collecting a child's report, reap **only that child by its address** (the one
@@ -171,20 +171,18 @@ The graph is identical; differences are inputs and artifacts:
    and that `orch-implement <epic>` starts implementation.
 
 ## Decisions
-Evaluate every policy **literally**: supply every input its `inputs:` declares (unknown →
-the default its header documents, and list it in `inputs-missing`), walk rules top-down,
-first match wins unless `accumulate: true`, apply `bounds`. Log each evaluation:
+Evaluate rule policies (`decomposition`, `context`, `retries`) **literally**: supply every
+input its `inputs:` declares (unknown → the default its header documents, and list it in
+`inputs-missing`), walk rules top-down, first match wins unless `accumulate: true`. Log
+each evaluation:
 ```bash
 orch-state event <run> decision --stage <id> --data \
-  '{"policy":"routing","rule":"<rule id|default>","inputs":{...},"then":{...},"why":"<why>"}'
+  '{"policy":"<id>","rule":"<rule id|default>","inputs":{...},"then":{...},"why":"<why>"}'
 ```
-- `routing.yaml` inputs for planning spawns: `role` = agent id; `agent-tier` = its
-  frontmatter `tier`; `previous-tier` = tier of the last attempt of this stage (else
-  none); `risk` = `requirements.md` frontmatter `risk` (before it exists: default);
-  `type` = `feature` unless requirements say fix/refactor/migration; `files-estimate`,
-  `cross-module` = `research.md` frontmatter (before it exists: defaults); `prior-failures`
-  = `failures.<stage>`; `read-only` = `true` for every planning agent (none modifies
-  product code); `paths` = []. Pass the result as `--tier` — never a hard-coded tier.
+- `routing.yaml` is **guidance**, not rules: judge the stage (size and ambiguity of the
+  request, `requirements.md` risk, `research.md` scope, prior failures), start from the
+  agent's frontmatter `tier`, pass the result as `--tier`, and log
+  `{"policy":"routing","tier":"<t>","why":"<one line>"}`.
 - `decomposition.yaml` — evaluated by task-designer/validator; you pass it in their packs.
 - `context.yaml` — packs per role and your own thresholds.
 - `retries.yaml` — `limits` for `max-cycles`, `agent-failure`, gate options.

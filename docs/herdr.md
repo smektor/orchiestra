@@ -59,7 +59,7 @@ orch-spawn <agent-id> --run <run> --stage <stage> [--epic E] [--task T] [--tier 
 
 | Flag | Behaviour |
 |---|---|
-| `--tier` | explicit > routing-policy decision (the orchestrator passes it) > agent default; the runtime map turns it into a model |
+| `--tier` | explicit (user, or the orchestrator's choice per routing guidance) > agent default; the runtime map turns it into a model |
 | `--output PATH` | the result file the child must write. **Required** when the agent's `outputs` has placeholders other than `{run} {task} {epic}` or several paths. Relative paths resolve against the **main** project root (never a worktree). `*` in the path (e.g. `analysis/T-001-*.json`) means the child writes one file per item |
 | `--cwd DIR` | the child's working directory; default = `tasks.<T>.worktree` from state when `--task` has one, `.final.worktree` for `--task final` or `--task epic`, else the project root |
 | `--attempt N` | name suffix `-N`; live-name collisions get `-2`, `-3` automatically |

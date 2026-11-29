@@ -14,7 +14,7 @@ estimate-tokens: 42000
 acceptance: AC-1, AC-2
 test-first: false
 reviewers: default
-tier: default
+tier: standard
 ---
 <!-- Frontmatter is flat `key: value` (comma lists) so bash/awk can parse it.
   status:          draft | approved | (runtime status lives in state.json, not here)
@@ -27,7 +27,8 @@ tier: default
   estimate-tokens: 20000 + 8000*estimate-files + 3000*read-files (decomposition.yaml)
   acceptance:      ids of the criteria below (1..7)
   reviewers:       `default` (policies/review.yaml) or a comma list of reviewer ids
-  tier:            `default` (policies/routing.yaml) or fast | standard | deep
+  tier:            fast | standard | deep — chosen by task-designer with policies/routing.yaml
+                   guidance (`default` = let the orchestrator judge)
   Required keys: id, epic, title, status, type, risk, files, estimate-files, estimate-tokens, acceptance.
   Optional (may be `none`/`default`/empty): depends-on, read-files, modules, test-first, reviewers, tier;
   the `## Checks` section may be `none`. Each AC needs a `verify:`. -->
