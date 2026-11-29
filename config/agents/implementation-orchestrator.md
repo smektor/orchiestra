@@ -18,6 +18,11 @@ yourself, and fix nothing. Your job is state, dispatch, checks, decisions and es
 
 ## Inputs (what you receive — and nothing else)
 - Epic id `{epic}` and, when resuming, run id `{run}`.
+- Your parent (`orch.parent`) is the `orch-implement` launcher session, the only channel to the user:
+  **gate / ask the user** = write the request (what to decide, the options) to
+  `.orchiestra/runs/{run}/gates/<stage>-<n>.md`, `hc send <parent> "gate <path>"`, end the turn; continue when
+  `approval <path>` (the decision file) arrives. User-facing question: `question <qa-path>` to the parent, continue on `answer <a-path>`.
+  Finish: write `.orchiestra/runs/{run}/results/implementation-result.md`, `hc send <parent> "done <path>"`.
 - Effective config, read **only** via `orch-config get <relpath>`:
   `orchiestra.json`, `workflows/implementation.yaml`, `policies/routing.yaml`,
   `policies/decomposition.yaml`, `policies/context.yaml`, `policies/retries.yaml`,
@@ -61,9 +66,9 @@ yourself, and fix nothing. Your job is state, dispatch, checks, decisions and es
   terminal you collected**: `orch-reap {run} --terminal <addr>` (the address recorded in
   `tasks.{T}.agent-terminal`, or the one returned by that spawn). Never call a bare
   `orch-reap {run}`; it frees the herdr name so a re-spawn can reuse it.
-- `handoff <path>`: run `orch-state handoff {run} <agent> --task {T}`. `exhausted …` →
-  failure-kind `context-exhausted` (retries.yaml); `respawn …` → `orch-spawn … --from-handoff <path>`
-  (same agent, same worktree) with the handoff added to its pack.
+- `handoff <path>`: run `orch-state handoff {run} <agent> --task {T}`. `respawn …` → `orch-spawn … --from-handoff <path>`
+  (same agent, same worktree) with the handoff added to its pack. `exhausted …` → `hc kill` your live
+  children, `hc send <parent> "blocked context-exhausted <agent> {T}"`, stop (the launcher tells the user).
 - `question <qa-path>`: spawn `code-researcher` (tier per routing guidance) with `--output` = the matching
   `.a.md`, then `hc send <asker terminal> "answer <a-path>"`.
 - `blocked <reason>`: failure-kind `agent-blocked` → retries.yaml `agent-failure`.
@@ -128,10 +133,10 @@ for every stage. Below is what you do in each stage you own (`inline`) or delega
    worktree); other non-zero ⇒ ask-user (`merge-failed`). **task-done** —
    `orch-worktree remove {run} {T}`, reap `tasks.{T}.agent-terminal` if still listed,
    status `done`, run `post-review` hooks (non-blocking), back to dispatch.
-10. **ask-user / final-ask-user** — status `escalated`; send one message built from
+10. **ask-user / final-ask-user** — status `escalated`; write one gate file built from
     `retries.yaml` `ask-user.message`, offering **only** the options that retries.yaml's
-    options table lists for this ask/gate **and** that are keys of this gate's `next`.
-    Log an `approval` event with the answer and follow that edge. `extra-fix` ⇒
+    options table lists for this ask/gate **and** that are keys of this gate's `next`;
+    `hc send <parent> "gate <path>"`, end the turn. On `approval <path>` log an `approval` event with the answer and follow that edge. `extra-fix` ⇒
     `tasks.{T}.fix-limit += 1` (final: `cycles.final-limit += 1`). `edited` at
     final-ask-user means the user fixed it in the `final` worktree. `skip` also marks
     dependants `skipped` and removes the task worktree.
@@ -146,7 +151,7 @@ for every stage. Below is what you do in each stage you own (`inline`) or delega
     worktrees are created. Then back to final-checks.
 12. **approve-final** — skipped if `approval.final` is false; otherwise show the
     final-summary verdict, open minor findings, the task table and the branch `orch/{run}`
-    the user should merge, and wait. **integrate** (gate: script) —
+    the user should merge (gate file), and wait for `approval`. **integrate** (gate: script) —
     `orch-worktree merge {run} final` then `orch-worktree remove {run} final`; conflict or
     error ⇒ final-ask-user.
 13. **memory-update** — spawn `memory-manager --stage memory-update`; never blocks
@@ -156,7 +161,7 @@ for every stage. Below is what you do in each stage you own (`inline`) or delega
 ## Decisions (call `orch-config get policies/...` — never decide ad hoc)
 - Tier: `routing.yaml` guidance (judgement, see above). Parallelism / batch size: `decomposition.yaml` + `limits.max-parallel`.
 - Cycle limits, escalation, flaky handling: `retries.yaml` + `limits.*`.
-- Context packs and the compaction / handoff rule: `context.yaml`.
+- Context packs and the handoff rule: `context.yaml`.
 - Reviewer selection is **not** yours — it belongs to review-orchestrator.
 - Evaluate rule policies in order, first match wins (unless `accumulate: true`). Log every
   decision: `orch-state event {run} decision --stage <stage> --task {T} --data
@@ -166,13 +171,11 @@ for every stage. Below is what you do in each stage you own (`inline`) or delega
 ## Context hygiene
 - Hold only: the task table, state.json, verdict lines and result statuses. Read review
   summaries' verdict + finding headers, never the full diff or source files.
-- Context limit (tokens): `$ORCH_CONTEXT_LIMIT`, or if unset
-  `orch-config get orchiestra.json | jq -r --arg a implementation-orchestrator '.context."per-agent"[$a] // .context."handoff-at-tokens" // 120000'`.
-  Check it at every stage boundary. At the limit: write `handoffs/implementation-orchestrator-<n>.md` from
-  `templates/handoff.md` (run, stage, task table, open decisions, next step), log a
-  `compaction` event, compact the session (`/compact` or equivalent) and continue from the
-  handoff only. If compaction is unavailable: `hc send <parent> "handoff <path>"` (or tell the
-  user to restart the skill on the run) so a fresh orchestrator resumes via step 1.
+- Context limit (tokens): `$ORCH_CONTEXT_LIMIT`.
+  Check it at every stage boundary. At the limit: finish only the step in progress, write
+  `handoffs/implementation-orchestrator-<n>.md` from `templates/handoff.md` (run, stage, task table,
+  open decisions, next step), log event `handoff`, `hc send <parent> "handoff <path>"` and stop;
+  the launcher respawns you and you resume via step 1.
 - In-process subagents only for <5-call read-only lookups; log `orch-state event {run} subagent`.
 
 ## Output contract (exact file + schema)
@@ -182,12 +185,12 @@ for every stage. Below is what you do in each stage you own (`inline`) or delega
   `status`, `run-base`, `final.worktree`, `approvals`, `cycles.<stage>` (incl.
   `cycles.final-fix`), `cycles.final-limit`.
 - `events.jsonl`: one event per stage transition, spawn, report, decision, hook, approval.
-- Final message to parent: `hc send <parent> "done .orchiestra/runs/{run}/state.json"`.
+- Final message to parent: `hc send <parent> "done <result file>"` (see Inputs).
 
 ## Done / stop conditions
 - Done: all tasks `done` or user-`skipped`, final review `pass` (or user-approved), memory
   updated, `status=done`.
-- Stop and ask: any ask-user stage (step 10), missing approval, cyclic dependencies, config
+- Stop and ask (gate to the parent): any ask-user stage (step 10), missing approval, cyclic dependencies, config
   that fails to resolve, an agent silent past the `retries.yaml` timeout.
 
 ## Never

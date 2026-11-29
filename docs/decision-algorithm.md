@@ -23,7 +23,7 @@ an input with neither value nor default makes its comparison false. Never guess 
 | `decomposition.yaml` | Is this task too big? How to split? May these run in parallel? | task-designer / task-validator (size), orchestrator (parallelism) | planning; every `dispatch` |
 | `routing.yaml` | Which model tier for this spawn? (guidance, judged) | task-designer (per task), orchestrators | before **every** `orch-spawn` |
 | `review.yaml` | Which reviewers run, and what verdict? | review-orchestrator | `review`, `re-review`, `final-review` |
-| `context.yaml` | Compact or hand off? (one token limit) | every agent for itself | stage boundaries / while working |
+| `context.yaml` | When to hand off (one token limit) | every agent for itself | stage boundaries / while working |
 | `retries.yaml` | After a failure: retry, fix, escalate or ask the user? | orchestrators | `validate`, `final-validate`, any agent failure |
 
 ## One decision diagram
@@ -90,23 +90,18 @@ paths keep those merges conflict-free. Then accumulating caps, lowest wins:
 `high-risk-alone` 1 (merged alone so a conflict or revert never involves other tasks) · `migrations-alone` 1 ·
 `retry-alone` (prior-failures ≥ 1) 1; default `config.limits.max-parallel`.
 
-## 3. Compaction / handoff (`context.yaml`)
+## 3. Handoff (`context.yaml`)
 
 One limit per agent, in tokens: `orchiestra.json` `context.per-agent.<id>` → `context.handoff-at-tokens` →
 **120000**. A project overrides either in `.orchiestra/orchiestra.json`. `orch-spawn` exports it as `ORCH_CONTEXT_LIMIT`.
 The agent judges its own session size against it (it cannot count tokens exactly, so it acts early rather than late).
 The `context-limit` PostToolUse hook measures the real size from the transcript and injects a warning at the limit (again every +10k tokens); `log-compaction` (PreCompact) logs a `compaction` event so runtime compactions are visible.
 
-| Kind | At the limit |
-|---|---|
-| worker | `handoff` |
-| orchestrator | `compact` (write `handoffs/<role>-<n>.md`, log `compaction`, compact, re-read only the handoff); if compaction is unavailable, `handoff` |
-
-`handoff` means: write `handoffs/<role>[-<task>]-<n>.md`, send `handoff <path>` to the parent (never `blocked …`) and stop.
+Every agent, orchestrators included, only hands off; nobody compacts. `handoff` means: write `handoffs/<role>[-<task>]-<n>.md`, send `handoff <path>` to the parent (never `blocked …`) and stop.
 The **parent** runs `orch-state handoff <run> <agent> [--task T]`: up to `context.max-handoffs` (2) per worker chain it
 re-spawns the same agent (`orch-spawn --from-handoff <path>`) with the handoff in its pack; one more handoff is failure kind
-`context-exhausted` → `retries` ask `task-too-big`. Orchestrators have no parent agent: they write the handoff, end the
-session and are resumed through `orch-state resume` + the handoff (skill entry point). Handoff ≤ 80 lines, Q&A answer
+`context-exhausted` → `retries` ask `task-too-big`. Orchestrators hand off the same way: their parent is the
+launcher (the `orch-plan` / `orch-implement` skill session), which respawns them with `--from-handoff`; not counted. Handoff ≤ 80 lines, Q&A answer
 ≤ 60 lines. `packs`
 lists exactly what each role's context pack (`packs/<role>-<task>.md`, or `packs/<role>.md`, Q&A
 `packs/code-researcher-qa-<n>.md`) includes and, bindingly, what it must **never** include (e.g.

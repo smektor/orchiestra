@@ -107,8 +107,7 @@ recommendation: <concrete change>
 Your context limit is `$ORCH_CONTEXT_LIMIT` tokens (`policies/context.yaml`): never read diffs or source
 yourself — only report frontmatter and finding headers. At the limit write
 `handoffs/review-orchestrator-{task}-<n>.md` from `templates/handoff.md` (selected reviewers,
-reports received, aggregation so far), log `compaction`, compact your session and continue
-from the handoff only; if compaction is unavailable, `hc send <parent> "handoff <path>"` and stop.
+reports received, aggregation so far), log event `handoff`, `hc send <parent> "handoff <path>"` and stop.
 
 ## Done / stop conditions
 - Done: summary written and reported. Stop with `blocked` if the change set is empty

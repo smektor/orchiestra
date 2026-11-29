@@ -1,5 +1,5 @@
 # ---------------------------------------------------------------------------
-# Context policy — when an agent hands off / compacts, and what goes into context packs
+# Context policy — when an agent hands off, and what goes into context packs
 # (architecture §8). Used by: every agent for its own context hygiene; orchestrators to
 # build context packs.
 #
@@ -17,16 +17,15 @@
 #                 edit) and start no new one; if that step is large, stop now and mark it
 #                 partial. Then write a handoff (templates/handoff.md) to
 #                 .orchiestra/runs/{run}/handoffs/<role>[-<task>]-<n>.md, log event `compaction`,
-#                 send `handoff <path>` to the parent (never `blocked …`) and stop. Workers never
-#                 compact in place. The parent runs `orch-state handoff <run> <agent>
+#                 send `handoff <path>` to the parent (never `blocked …`) and stop. Nobody
+#                 compacts in place. The parent runs `orch-state handoff <run> <agent>
 #                 [--task T]`: "respawn" -> `orch-spawn --from-handoff <path>` (same agent, fresh
 #                 session, handoff in its context pack); "exhausted" (more than orchiestra.json
 #                 context.max-handoffs, default 2, handoffs of ONE worker chain; a fresh spawn
 #                 resets it) -> retries.yaml failure-kind context-exhausted.
-#   orchestrator  write the same handoff, log `compaction`, compact the session (/compact or
-#                 equivalent), re-read ONLY the handoff + `orch-state resume <run>`, continue.
-#                 If compaction is unavailable: end the session; the skill resumes it through
-#                 `orch-state resume` + the handoff.
+#   orchestrator  the same: write the handoff, send `handoff <path>` to the parent (the launcher
+#                 skill session) and stop. The launcher respawns it (`--from-handoff`); orchestrator
+#                 handoffs are not counted.
 # ---------------------------------------------------------------------------
 id: context
 
@@ -94,6 +93,6 @@ packs:
     include: ["events.jsonl of finished runs", "state.json", "policies/*.yaml"]
     memory: none
     never: ["source code"]
-  orchestrator:                   # what an orchestrator re-reads after compact/handoff
+  orchestrator:                   # what an orchestrator re-reads after a respawn
     include: ["latest handoffs/<orchestrator id>-<n>.md", "orch-state resume <run>", "workflows/<workflow>.yaml"]
     never: ["agent outputs it has already summarized in state"]

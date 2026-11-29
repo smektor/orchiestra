@@ -252,7 +252,7 @@ Variants: `retries.yaml` groups rules as `rule-sets.<name>.{rules,default}`;
 `decomposition.yaml` header (comparisons, and/or/not, `in [..]`, `paths any-match|all-match [globs]`;
 an unknown input makes a comparison false).
 Files: `routing.yaml` (tier guidance), `decomposition.yaml` (when to split a task,
-parallelism, max task size), `context.yaml` (compaction / handoff rule at the
+parallelism, max task size), `context.yaml` (handoff rule at the
 `orchiestra.json` `context` token limit, context packs), `retries.yaml` (cycle limits, escalation, when to stop and ask the user),
 `review.yaml` (which reviewers per task type/risk/paths).
 
@@ -315,8 +315,9 @@ Planning artifacts: `.orchiestra/plans/<epic-id>/epic.md`, `tasks/T-NNN.md` (fro
 
 Skills (registered through mcptoon by `apply-system.sh`): `orch-plan` (starts/continues the
 planning workflow; takes user input + optional existing epic) and `orch-implement <epic>`.
-Each skill: resolve config via `orch-config`, create/resume a run via `orch-state`, then act as
-the respective orchestrator agent.
+Each skill is a thin **launcher**: it locates the project, creates/resumes the run via `orch-state`, spawns the
+respective orchestrator agent with `orch-spawn` and relays its `gate` / `question` / `handoff` / `done` / `blocked`
+messages (see herdr.md). It never runs the flow itself.
 
 ---
 

@@ -4,7 +4,7 @@ role: <agent id>
 task: <T-NNN or none>
 stage: <stage id>
 n: <handoff number for this role/task>
-reason: compact              # compact | handoff (parent gets `handoff <path>`)
+reason: handoff              # always handoff (parent gets `handoff <path>`)
 tokens: <rough session size when written>
 created: <ISO timestamp>
 ---

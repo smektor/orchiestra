@@ -1,7 +1,7 @@
 # Implementation flow
 
 Source of truth: [`config/workflows/implementation.yaml`](../../config/workflows/implementation.yaml), driven by
-`orch-implementation-orchestrator` (entry point: skill `/orch-implement <epic>`). Execution rules, counters, the
+`orch-implementation-orchestrator` (spawned by the launcher skill `/orch-implement <epic>`, which relays gates to the user). Execution rules, counters, the
 child-message vocabulary and `end-status` are defined once in the header of
 [`planning.yaml`](../../config/workflows/planning.yaml) and summarised in [planning.md](planning.md); they apply here
 unchanged (`blocked` / crash / no report / `handoff` / `question` are handled by `retries.yaml` `agent-failure`, never by

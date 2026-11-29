@@ -1,7 +1,7 @@
 # Planning flow
 
 Source of truth: [`config/workflows/planning.yaml`](../../config/workflows/planning.yaml), driven by
-`orch-planning-orchestrator` (entry point: skill `/orch-plan`). Interactive version with a worked example:
+`orch-planning-orchestrator` (spawned by the launcher skill `/orch-plan`, which relays gates to the user). Interactive version with a worked example:
 [`planning.html`](planning.html). Outcome keys below are exactly the `next:` keys of
 the YAML. The header of that file also defines the **rules shared by both workflows**:
 

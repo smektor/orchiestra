@@ -21,10 +21,10 @@ tokens="$(tail -n 200 "$tp" | jq -rs '[.[] | select(.type=="assistant" and .mess
 dir="${TMPDIR:-/tmp}"
 [[ -z "${ORCH_RUN:-}" ]] || dir="${ORCH_PROJECT:-$PWD}/.orchiestra/runs/$ORCH_RUN/handoffs"
 mark="$dir/.limit-warned-$sid"
-if (( tokens < limit )); then rm -f "$mark" 2>/dev/null; exit 0; fi   # below limit (or compacted): re-arm
+if (( tokens < limit )); then rm -f "$mark" 2>/dev/null; exit 0; fi   # below limit (or respawned): re-arm
 last="$(cat "$mark" 2>/dev/null)"; [[ "$last" =~ ^[0-9]+$ ]] || last=-1
 (( last >= 0 && tokens < last + 10000 )) && exit 0
 mkdir -p "$dir" 2>/dev/null && echo "$tokens" > "$mark" 2>/dev/null
-jq -nc --arg m "Context limit reached: $tokens/$limit tokens. Follow your Context section now: write the handoff (worker: send \`handoff <path>\` and stop; orchestrator: compact)." \
+jq -nc --arg m "Context limit reached: $tokens/$limit tokens. Follow your Context section now: write the handoff and send \`handoff <path>\` to your parent, then stop." \
   '{hookSpecificOutput:{hookEventName:"PostToolUse",additionalContext:$m}}' 2>/dev/null
 exit 0

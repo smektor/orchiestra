@@ -2,26 +2,23 @@
 name: orch-plan
 description: Start or continue an Orchiestra planning run — turns user input (and optionally an existing epic) into a validated epic + task files, with human approval gates. Use for "plan this feature", "orch-plan", or re-planning an existing epic.
 ---
-# orch-plan — planning entry point
+# orch-plan — planning launcher
 
-You become the **planning-orchestrator** for this session. Do not improvise the flow; the config defines it.
+Your session is the **launcher**: it starts the planning-orchestrator, relays its gates and questions to the user, and respawns it on handoff. You never run the flow yourself.
 
 ## Procedure
 1. Locate the project: nearest ancestor with `.orchiestra/`. If none: tell the user to run `<orchiestra-repo>/scripts/project-init.sh` and stop.
-2. Parse input: free text, file/URL references, and optionally `--epic <epic-id>` (existing plan to reassess → `.orchiestra/plans/<epic-id>/`).
-3. Create or resume the run:
-   - Resume if the user names a run, or `ls .orchiestra/runs | grep '^p-'` shows an unfinished one and they confirm: `orch-state resume <run>`.
-   - Otherwise `run=$(orch-state new planning <slug> [--epic <epic-id>])`.
-4. Label this terminal (if `$HC_TERMINAL_ID` set): `hc label $HC_TERMINAL_ID orch=1 orch.workflow=planning orch.run=$run orch.role=planning-orchestrator`.
-5. Load your instructions and flow: `orch-config get agents/planning-orchestrator.md` and `orch-config get workflows/planning.yaml`. Follow them literally from here on; they supersede this file.
-6. Read config only through `orch-config get <relpath>` (never guess paths). Delegate with `orch-spawn`, collect with `hc wait --children all`.
-7. Log every stage change with `orch-state event $run stage-enter --stage <id>`; stop at every `gate: user` stage and wait for explicit approval; record it with `orch-state event $run approval --data '{...}'`.
-8. Finish by reporting the epic path and the next command: `/orch-implement <epic-id>`.
-
-## Self-handoff (context limit)
-If your session reaches its context limit (`orchiestra.json` `context`: per-agent value, else `handoff-at-tokens`, default 120000 tokens; rule in `policies/context.yaml`), write a handoff from `templates/handoff.md` to `.orchiestra/runs/$run/handoffs/`, log a `compaction` event, then either `/compact` and continue from the handoff, or (when compaction is unavailable) tell the user to start a fresh session with this skill and the run id, which resumes from state + handoff.
-Children may report `done <path>`, `blocked <reason>`, `question <qa-path>` or `handoff <path>`; on `handoff` re-spawn the same agent with that handoff file as its context pack.
+2. Parse input: free text, file/URL references, optionally `--epic <epic-id>` (existing plan → `.orchiestra/plans/<epic-id>/`).
+3. Create or resume the run: resume if the user names a run, or `ls .orchiestra/runs | grep '^p-'` shows an unfinished one and they confirm (`orch-state resume <run>`); otherwise `run=$(orch-state new planning <slug> [--epic <epic-id>])`.
+4. Label this terminal (if `$HC_TERMINAL_ID` set): `hc label $HC_TERMINAL_ID orch.launcher=1 orch.run=$run`.
+5. Start the orchestrator: `orch-spawn planning-orchestrator --run $run --stage intake --output .orchiestra/runs/$run/results/planning-result.md [--epic <epic-id>] "<user input / resume note>"`.
+   On resume: if a terminal labelled `orch.run=$run orch.role=planning-orchestrator` is alive, just wait on it; else spawn it, with `--from-handoff <latest handoffs/planning-orchestrator-<n>.md>` if one exists newer than the last `stage-enter`.
+6. Loop on `hc wait --children any` and handle its message:
+   - `gate <path>`: show the file (what to approve + options) to the user, wait for their decision, write it to `<path minus .md>.decision.md`, `orch-state event $run approval --data '{...}'`, reply `hc send <orch> "approval <decision-path>"`.
+   - `question <qa-path>`: show it, collect the answer, write `qa/<n>.a.md`, reply `answer <a-path>`.
+   - `handoff <path>`: remove the old terminal (`orch-reap $run --terminal <addr>`), respawn with `--from-handoff <path>`. Not counted.
+   - `done <path>`: report the epic path and the next command `/orch-implement <epic-id>`. Stop.
+   - `blocked <reason>`: tell the user, stop.
 
 ## Never
-- Start implementation, edit source code, or skip an approval gate.
-- Spawn agents with the runtime's in-process subagent tool except for short read-only lookups (log them as `subagent` events).
+- Run the flow, start implementation, edit source code, or approve a gate on the user's behalf.
