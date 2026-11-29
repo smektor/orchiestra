@@ -186,7 +186,7 @@ Placeholders: `{id} {model} {permission_mode} {prompt_file} {tier}`. `prompt-mod
   "version": 1,
   "project": { "name": null, "memory-project": null },
   "runtime": { "default": "claude-code", "per-agent": {} },
-  "context": { "handoff-at-tokens": 120000, "per-agent": {} },
+  "context": { "handoff-at-tokens": 120000, "max-handoffs": 2, "per-agent": {} },
   "limits": { "max-parallel": 3, "fix-cycles-per-task": 1, "final-review-cycles": 1 },
   "approval": { "plan": true, "tasks": true, "final": true },
   "review": { "task-reviewers": ["review-code-quality", "review-tests"],

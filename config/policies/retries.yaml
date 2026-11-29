@@ -8,7 +8,7 @@
 #   stage             current stage id
 #   failure-kind      none | agent-blocked | agent-crash | no-report | context-exhausted | check-fail
 #                     (agent kinds come from child messages, see workflows/planning.yaml header;
-#                      context-exhausted = handoff count >= context.yaml limits.max-handoffs-per-task (i.e. reached))
+#                      context-exhausted = `orch-state handoff` printed "exhausted" (more than orchiestra.json context.max-handoffs))
 #   owner             log-analyzer verdict for failing checks: implementer | fix | user | flaky | none
 #   result-status     results/{task}.json status: ok | fail | blocked
 #   verdict           review summary verdict: pass | fail | none (no review yet)

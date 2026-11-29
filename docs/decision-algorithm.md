@@ -103,8 +103,8 @@ The `context-limit` PostToolUse hook measures the real size from the transcript 
 | orchestrator | `compact` (write `handoffs/<role>-<n>.md`, log `compaction`, compact, re-read only the handoff); if compaction is unavailable, `handoff` |
 
 `handoff` means: write `handoffs/<role>[-<task>]-<n>.md`, send `handoff <path>` to the parent (never `blocked …`) and stop.
-The **parent** counts it (`tasks.<T>.handoffs` / `handoffs.<stage>`) and decides: below `max-handoffs-per-task` (2) it
-re-spawns the same agent with the handoff in its pack; a handoff count `>= max-handoffs-per-task` (i.e. reached) is failure kind
+The **parent** runs `orch-state handoff <run> tasks.<T>.handoffs | handoffs.<stage>`: up to `context.max-handoffs` (2) it
+re-spawns the same agent with the handoff in its pack; one more handoff is failure kind
 `context-exhausted` → `retries` ask `task-too-big`. Orchestrators have no parent agent: they write the handoff, end the
 session and are resumed through `orch-state resume` + the handoff (skill entry point). Handoff ≤ 80 lines, Q&A answer
 ≤ 60 lines. `packs`

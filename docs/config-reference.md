@@ -37,6 +37,7 @@ Agents read config **only** through `orch-config get`. The project is the neares
 | `project.name`, `project.memory-project` | `null` | project name (labels) and BaseMemory project; `null` falls back to `basicMemory.primaryProject` in `.claude/settings.json` |
 | `runtime.default`, `runtime.per-agent` | `claude-code`, `{}` | runtime id; per-agent map `{"code-researcher": "gemini"}` |
 | `context.handoff-at-tokens`, `context.per-agent` | `120000`, `{}` | session size (tokens) at which an agent hands off (worker) or compacts (orchestrator); per-agent map `{"task-implementer": 150000}`. Resolved per-agent → `handoff-at-tokens` → 120000; `orch-spawn` exports it as `ORCH_CONTEXT_LIMIT` |
+| `context.max-handoffs` | 2 | how many times one worker may hand off and be respawned; the next handoff is `context-exhausted` → ask `task-too-big` (decided by `orch-state handoff`) |
 | `limits.max-parallel` | 3 | batch cap for parallel tasks |
 | `limits.fix-cycles-per-task` | 1 | initial `tasks.<T>.fix-limit` (`extra-fix` adds 1 per task) |
 | `limits.final-review-cycles` | 1 | initial `cycles.final-limit` (epic-level fix rounds) |

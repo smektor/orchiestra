@@ -116,7 +116,7 @@ One vocabulary. A child writes its result file, then sends exactly one message t
 | `done <path>` | child → parent | result written to `<path>` | log `report`, continue the stage |
 | `blocked <reason>` | child → parent | cannot continue | `retries.yaml` rule-set `agent-failure`: `retry` (same tier or escalated) or ask-user |
 | `question <qa-path>` | child → parent | needs an answer (`qa/<n>.q.md`) | route the tier, spawn `code-researcher` with `--output qa/<n>.a.md`, then reply `answer` |
-| `handoff <path>` | child → parent | context exhausted, handoff written | count `handoffs`; below `max-handoffs-per-task` (2) re-spawn the same agent with the handoff in its pack, **`>= max-handoffs-per-task` (i.e. reached)** is `context-exhausted` → ask `task-too-big` |
+| `handoff <path>` | child → parent | context exhausted, handoff written | `orch-state handoff` counts it; up to `context.max-handoffs` (2) re-spawn the same agent with the handoff in its pack, one more is `context-exhausted` → ask `task-too-big` |
 | `answer <a-path>` | parent → child | reply to a `question` | the asker reads the answer and continues |
 
 Nothing ever sends `blocked context-handoff`: the parent decides `context-exhausted` from its own handoff count.
