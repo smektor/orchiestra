@@ -1,7 +1,8 @@
 # Planning flow
 
 Source of truth: [`config/workflows/planning.yaml`](../../config/workflows/planning.yaml), driven by
-`orch-planning-orchestrator` (entry point: skill `/orch-plan`). Outcome keys below are exactly the `next:` keys of
+`orch-planning-orchestrator` (entry point: skill `/orch-plan`). Interactive version with a worked example:
+[`planning.html`](planning.html). Outcome keys below are exactly the `next:` keys of
 the YAML. The header of that file also defines the **rules shared by both workflows**:
 
 - `blocked`, a crash, no report within `retries.yaml` `report-timeout-min`, `handoff` and `question` are **never graph

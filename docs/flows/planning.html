@@ -1,0 +1,476 @@
+<title>Orchiestra Planning Flow</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600&display=swap">
+<style>
+/* Layout: single reading column; graph + sticky detail/step panel side by side on wide screens, stacked on phones. */
+:root {
+  --bg: #f4f6f8; --surface: #ffffff; --fg: #18212d; --muted: #586474; --line: #c5cdd8; --edge: #6b7686;
+  --gate-bg: #fbf0d9; --gate: #a8681a; --join: #5c6bc0; --hl: #0e8a8c; --hl-soft: #d6efef; --warn: #b4442f;
+  --f-head: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+  --f-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #11151b; --surface: #1a2029; --fg: #e3e8ef; --muted: #9aa5b4; --line: #364150; --edge: #8793a3;
+  --gate-bg: #36291a; --gate: #e2a24c; --join: #8c9aef; --hl: #3fc9cb; --hl-soft: #173a3c; --warn: #f07a62; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #11151b; --surface: #1a2029; --fg: #e3e8ef; --muted: #9aa5b4; --line: #364150; --edge: #8793a3;
+  --gate-bg: #36291a; --gate: #e2a24c; --join: #8c9aef; --hl: #3fc9cb; --hl-soft: #173a3c; --warn: #f07a62; color-scheme: dark }
+
+body { background: var(--bg); color: var(--fg); font: 15px/1.55 var(--f-body); }
+.wrap { max-width: 1240px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 2rem 4rem; display: grid; gap: 3rem; }
+h1, h2, h3 { font-family: var(--f-head); font-weight: 600; text-wrap: balance; margin: 0; line-height: 1.15; }
+h1 { font-size: 2.1rem; } h2 { font-size: 1.5rem; } h3 { font-size: 1.05rem; }
+p { margin: 0; max-width: 68ch; }
+code, .mono { font-family: var(--f-mono); font-size: .86em; }
+a { color: var(--hl); }
+.eyebrow { font: 600 .72rem/1 var(--f-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+header { display: grid; gap: .8rem; }
+section { display: grid; gap: 1.2rem; }
+.lede { color: var(--muted); }
+
+.legend { display: flex; flex-wrap: wrap; gap: .6rem 1.4rem; font-size: .85rem; color: var(--muted); align-items: center; }
+.legend span { display: inline-flex; gap: .45rem; align-items: center; }
+.sw { width: 26px; height: 14px; display: inline-block; border: 1.5px solid var(--fg); background: var(--surface); border-radius: 2px; }
+.sw.gate { background: var(--gate-bg); border-color: var(--gate); clip-path: polygon(18% 0, 82% 0, 100% 50%, 82% 100%, 18% 100%, 0 50%); border: 0; }
+.sw.join { border: 1.5px dashed var(--join); }
+.sw.end { border-radius: 99px; }
+.sw.hl { background: var(--hl); border-color: var(--hl); height: 4px; border-radius: 2px; }
+
+.split { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 1.5rem; align-items: start; }
+@media (max-width: 920px) { .split { grid-template-columns: minmax(0, 1fr); } }
+figure { margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; overflow-x: auto; }
+figure svg { display: block; width: 100%; min-width: 620px; height: auto; }
+figcaption { padding: .7rem 1rem; font-size: .82rem; color: var(--muted); border-top: 1px solid var(--line); }
+
+.panel { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 1rem); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 1.1rem 1.2rem; display: grid; gap: .8rem; min-width: 0; }
+.panel dl { margin: 0; display: grid; gap: .55rem; }
+.panel dt { font: 600 .7rem/1 var(--f-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.panel dd { margin: .2rem 0 0; font-size: .88rem; overflow-wrap: anywhere; }
+.pill { display: inline-block; font: 600 .72rem/1 var(--f-mono); padding: .3rem .5rem; border-radius: 99px; background: var(--hl-soft); color: var(--hl); }
+.pill.gate { background: var(--gate-bg); color: var(--gate); }
+.outs { display: flex; flex-wrap: wrap; gap: .3rem; }
+.outs code { background: var(--bg); padding: .1rem .35rem; border-radius: 3px; }
+
+/* svg */
+.node { cursor: pointer; }
+.node rect, .node polygon { fill: var(--surface); stroke: var(--fg); stroke-width: 1.4; }
+.node.gate polygon { fill: var(--gate-bg); stroke: var(--gate); }
+.node.join polygon { fill: var(--surface); stroke: var(--join); stroke-dasharray: 5 3; }
+.node.end rect, .node.ret rect { fill: var(--bg); }
+.node .t1 { font: 600 12.5px var(--f-mono); fill: var(--fg); }
+.node .t2 { font: 400 10.5px var(--f-body); fill: var(--muted); }
+.node:hover rect, .node:hover polygon, .node:focus-visible rect, .node:focus-visible polygon { stroke-width: 2.6; }
+.node:focus { outline: none; }
+.node.sel rect, .node.sel polygon { stroke: var(--hl); stroke-width: 2.6; }
+.edge { fill: none; stroke: var(--edge); stroke-width: 1.3; }
+.edge.dashed { stroke-dasharray: 5 4; stroke: var(--join); }
+.elbl rect { fill: var(--surface); }
+.elbl text { font: 500 10.5px var(--f-mono); fill: var(--muted); }
+.arrow { fill: var(--edge); } .arrow-j { fill: var(--join); } .arrow-hl { fill: var(--hl); }
+.stub circle { fill: var(--bg); stroke: var(--edge); }
+.stub text { font: 500 10.5px var(--f-mono); fill: var(--muted); }
+
+/* example graph states */
+.ex .edge, .ex .elbl { opacity: .28; }
+.ex .node { opacity: .45; }
+.ex .edge.on, .ex .elbl.on { opacity: 1; }
+.ex .edge.on { stroke: var(--hl); stroke-width: 2; }
+.ex .edge.now { stroke: var(--hl); stroke-width: 3.4; }
+.ex .elbl.now text { fill: var(--hl); font-weight: 600; }
+.ex .node.on { opacity: 1; }
+.ex .node.now rect, .ex .node.now polygon { stroke: var(--hl); stroke-width: 3; }
+.ex .edge, .ex .node { transition: opacity .25s, stroke .25s; }
+@media (prefers-reduced-motion: reduce) { .ex .edge, .ex .node { transition: none; } }
+
+.stepper { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+button { font: 600 .85rem var(--f-body); padding: .45rem .9rem; border-radius: 4px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); cursor: pointer; }
+button:hover { border-color: var(--hl); }
+button:focus-visible, input:focus-visible, tr:focus-visible { outline: 2px solid var(--hl); outline-offset: 2px; }
+button:disabled { opacity: .4; cursor: default; }
+input[type=range] { flex: 1; min-width: 120px; accent-color: var(--hl); }
+.counter { font: 600 .85rem var(--f-mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.step-title { font-family: var(--f-head); font-size: 1.15rem; }
+.say { font-size: .9rem; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: .25rem .7rem; font: .8rem var(--f-mono); }
+.kv b { color: var(--hl); font-weight: 600; }
+
+.tablewrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+table { border-collapse: collapse; width: 100%; font-size: .84rem; }
+th, td { text-align: left; vertical-align: top; padding: .55rem .75rem; border-bottom: 1px solid var(--line); }
+th { font: 600 .7rem var(--f-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); background: var(--bg); position: sticky; top: 0; }
+td { font-variant-numeric: tabular-nums; }
+td.m { font-family: var(--f-mono); font-size: .78rem; white-space: nowrap; }
+tbody tr { cursor: pointer; }
+.timeline tbody tr:hover { background: var(--bg); }
+.timeline tbody tr.cur { background: var(--hl-soft); }
+.timeline td:first-child { font-family: var(--f-mono); color: var(--muted); }
+.out { font-family: var(--f-mono); font-size: .78rem; white-space: nowrap; }
+.out.bad { color: var(--warn); }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1.5rem; }
+.grid2 > div { display: grid; gap: .6rem; min-width: 0; }
+.note { font-size: .85rem; color: var(--muted); border-left: 3px solid var(--gate); padding-left: .8rem; }
+</style>
+
+<div class="wrap">
+<header>
+  <span class="eyebrow">orchiestra · workflow</span>
+  <h1>Planning flow</h1>
+  <p class="lede">How <code>/orch-plan</code> turns a request into an approved epic with validated tasks. The <code>planning-orchestrator</code> walks the stage graph in <code>config/workflows/planning.yaml</code>: it spawns one agent per stage, maps the agent's outcome to the stage's <code>next:</code> edge, and stops at user gates. Every label on an arrow below is a real <code>next:</code> key.</p>
+  <div class="legend">
+    <span><i class="sw"></i>agent stage</span>
+    <span><i class="sw gate"></i>user gate</span>
+    <span><i class="sw join"></i>parallel join</span>
+    <span><i class="sw end"></i>terminal</span>
+    <span>Every user gate also offers <code>abort → end</code> (status aborted)</span>
+  </div>
+</header>
+
+<section aria-labelledby="g1">
+  <h2 id="g1">Stage graph</h2>
+  <div class="split">
+    <figure>
+      <svg id="graph" viewBox="0 0 900 980" role="img" aria-label="Planning workflow stage graph: intake, parallel discovery, architect, plan approval, task design and validation loop, task approval, publish, memory update, with clarify and ask-user side gates."></svg>
+      <figcaption>Main path runs down the centre. Loops sit to the right (plan rejection, validation, task rework, replan); escalations to the user sit to the left. Select a stage for its inputs, outputs and limits.</figcaption>
+    </figure>
+    <aside class="panel" id="detail" aria-live="polite"></aside>
+  </div>
+</section>
+
+<section aria-labelledby="lim">
+  <h2 id="lim">Limits and escalation</h2>
+  <div class="grid2">
+    <div>
+      <h3>Cycle limits</h3>
+      <p class="say">From <code>policies/retries.yaml</code> → <code>limits</code>. A limit counts <em>re-entries</em>; the first entry is free. Entering once more takes <code>next.exhausted</code>.</p>
+      <div class="tablewrap"><table>
+        <thead><tr><th>limit</th><th>value</th><th>bounds</th></tr></thead>
+        <tbody>
+          <tr><td class="m">clarification</td><td>2</td><td><code>discovery</code> re-entries (clarify rounds)</td></tr>
+          <tr><td class="m">plan-gate</td><td>3</td><td><code>architect</code> re-entries (plan rejections + clarify returns)</td></tr>
+          <tr><td class="m">task-validation</td><td>1</td><td><code>revise-tasks</code> re-entries → 2 revisions per validation loop</td></tr>
+          <tr><td class="m">task-gate</td><td>3</td><td><code>approve-tasks</code> re-entries (user rejections)</td></tr>
+          <tr><td class="m">agent-retries</td><td>1</td><td>re-spawns after blocked / crash / no report</td></tr>
+          <tr><td class="m">report-timeout-min</td><td>15 / 30 / 45</td><td>fast / standard / deep tier, then <code>no-report</code></td></tr>
+        </tbody>
+      </table></div>
+    </div>
+    <div>
+      <h3>What ask-user offers</h3>
+      <p class="say">The orchestrator sets <code>escalation: {stage, ask}</code> before entering <code>ask-user</code>. Options come from <code>retries.yaml</code> → <code>ask-user.options.planning</code>.</p>
+      <div class="tablewrap"><table>
+        <thead><tr><th>ask</th><th>raised by</th><th>options</th></tr></thead>
+        <tbody>
+          <tr><td class="m">limit-reached</td><td>discovery or architect exhausted</td><td class="m">continue, abort</td></tr>
+          <tr><td class="m">validation-exhausted</td><td>revise-tasks exhausted</td><td class="m">accept-as-is, edited, continue, replan, abort</td></tr>
+          <tr><td class="m">task-gate-exhausted</td><td>approve-tasks over its task-gate limit</td><td class="m">continue, replan, abort</td></tr>
+          <tr><td class="m">agent-failed · run-paused</td><td>agent-failure rules</td><td class="m">retry, abort</td></tr>
+          <tr><td class="m">task-too-big</td><td>context exhausted (handoffs)</td><td class="m">replan, abort</td></tr>
+          <tr><td class="m">publish-failed</td><td>publish failed</td><td class="m">retry, abort</td></tr>
+        </tbody>
+      </table></div>
+    </div>
+  </div>
+  <p class="note"><strong>Not graph edges:</strong> <code>question</code>, <code>handoff</code>, <code>blocked</code> and crashes are handled by the orchestrator. A <code>question &lt;qa-path&gt;</code> from requirements, architect, design/revise/rework or validate spawns <code>code-researcher</code> as a service (max 3 per stage; the 4th is answered "decide yourself, record the assumption"). <code>continue</code> raises the stage's limit by one; <code>retry</code> and <code>continue</code> both re-enter <code>escalation.stage</code> (<code>@return</code>).</p>
+</section>
+
+<section aria-labelledby="ex">
+  <span class="eyebrow">worked example</span>
+  <h2 id="ex">Run p-20261129-1012-rate-limit</h2>
+  <p class="lede">Request: <em>"add rate limiting to the public API"</em>, with <code>approval.plan</code> and <code>approval.tasks</code> on (the defaults). This run takes the detours: one clarify round, one plan rejection, a validation loop that runs out, and an <code>accept-as-is</code> decision. Step through it with the buttons or the arrow keys.</p>
+  <div class="split">
+    <figure>
+      <svg id="exgraph" class="ex" viewBox="0 0 900 980" role="img" aria-label="The same stage graph with the example run's path highlighted step by step."></svg>
+      <figcaption>Teal edges are the transitions taken so far; the thick one is the current step.</figcaption>
+    </figure>
+    <aside class="panel" id="step" aria-live="polite">
+      <div class="stepper">
+        <button id="prev" type="button" aria-label="Previous step">←</button>
+        <input id="slider" type="range" min="0" value="0" aria-label="Step">
+        <button id="next" type="button" aria-label="Next step">→</button>
+        <span class="counter" id="cnt"></span>
+      </div>
+      <div id="stepbody" style="display:grid;gap:.7rem"></div>
+    </aside>
+  </div>
+  <div class="tablewrap timeline">
+    <table>
+      <thead><tr><th>#</th><th>stage</th><th>outcome → next</th><th>written</th><th>counters after</th><th>events</th></tr></thead>
+      <tbody id="tl"></tbody>
+    </table>
+  </div>
+  <p class="note">The <code>validation-{n}.json</code> names follow the YAML formula <code>n = cycles.revise-tasks + cycles.rework-tasks + 1</code>. Because the first revise entry does not count as a re-entry, the formula gives <code>n = 1</code> for the first two validations, so <code>validation-1.json</code> would be overwritten. The example numbers them 1, 2, 3 for readability.</p>
+</section>
+</div>
+
+<script>
+const NS = "http://www.w3.org/2000/svg";
+const R = "results/", RUN = ".orchiestra/runs/{run}/";
+
+/* ---------- graph data (coordinates on a 900×980 grid) ---------- */
+const N = {
+  "intake":         { x:450, y:40,  k:"agent", sub:"orchestrator · inline" },
+  "discovery":      { x:450, y:130, k:"join",  sub:"parallel join" },
+  "requirements":   { x:330, y:210, k:"agent", sub:"requirements-analyst" },
+  "code-research":  { x:570, y:210, k:"agent", sub:"code-researcher" },
+  "clarify":        { x:130, y:215, k:"gate",  sub:"user gate" },
+  "architect":      { x:450, y:300, k:"agent", sub:"planning-architect" },
+  "approve-plan":   { x:450, y:390, k:"gate",  sub:"user gate" },
+  "design-tasks":   { x:450, y:480, k:"agent", sub:"task-designer" },
+  "validate-tasks": { x:450, y:570, k:"agent", sub:"task-validator" },
+  "revise-tasks":   { x:750, y:570, k:"agent", sub:"task-designer" },
+  "ask-user":       { x:130, y:570, k:"gate",  sub:"user gate · escalation" },
+  "@return":        { x:80,  y:652, k:"ret",   sub:"retry · continue", w:110, h:36 },
+  "rework-tasks":   { x:750, y:640, k:"agent", sub:"task-designer" },
+  "approve-tasks":  { x:450, y:690, k:"gate",  sub:"user gate" },
+  "publish":        { x:450, y:780, k:"agent", sub:"orchestrator · inline" },
+  "memory-update":  { x:450, y:870, k:"agent", sub:"memory-manager" },
+  "end":            { x:450, y:950, k:"end",   sub:"status done", w:110, h:36 },
+};
+// [id, from, to, label, points, labelX, labelY, dashed]
+const E = [
+  ["e1","intake","discovery","new · reuse",[[450,62],[450,108]],450,85],
+  ["e2","discovery","requirements","",[[410,152],[410,170],[330,170],[330,188]],0,0,1],
+  ["e3","discovery","code-research","",[[490,152],[490,170],[570,170],[570,188]],0,0,1],
+  ["e4","discovery","architect","ok",[[450,152],[450,278]],450,255],
+  ["e5","discovery","clarify","questions",[[369,122],[130,122],[130,193]],300,122],
+  ["e6","clarify","discovery","answered",[[175,193],[175,148],[376,148]],240,148],
+  ["e7","discovery","ask-user","exhausted",[[420,108],[420,90],[12,90],[12,570],[45,570]],220,90],
+  ["e8","architect","approve-plan","ok",[[450,322],[450,368]],450,345],
+  ["e9","architect","clarify","questions",[[365,290],[130,290],[130,237]],300,290],
+  ["e10","architect","ask-user","exhausted",[[365,312],[80,312],[80,548]],230,312],
+  ["e11","approve-plan","design-tasks","approved",[[450,412],[450,458]],450,435],
+  ["e12","approve-plan","architect","rejected",[[535,390],[600,390],[600,300],[535,300]],600,345],
+  ["e13","design-tasks","validate-tasks","ok",[[450,502],[450,548]],450,514],
+  ["e14","validate-tasks","revise-tasks","fail",[[535,558],[665,558]],578,558],
+  ["e15","revise-tasks","validate-tasks","ok",[[665,574],[535,574]],640,574],
+  ["e16","revise-tasks","ask-user","exhausted",[[750,548],[750,525],[160,525],[160,548]],300,525],
+  ["e17","validate-tasks","approve-tasks","pass",[[450,592],[450,668]],450,630],
+  ["e18","approve-tasks","rework-tasks","rejected",[[535,690],[750,690],[750,662]],650,690],
+  ["e19","rework-tasks","validate-tasks","ok",[[665,640],[600,640],[600,586],[535,586]],600,616],
+  ["e20","approve-tasks","architect","replan",[[529,700],[880,700],[880,286],[535,286]],880,500],
+  ["e21","approve-tasks","publish","approved",[[450,712],[450,758]],450,735],
+  ["e22","approve-tasks","ask-user","exhausted",[[371,680],[195,680],[195,592]],290,680],
+  ["e23","ask-user","approve-tasks","accept-as-is",[[160,592],[160,702],[372,702]],268,702],
+  ["e24","ask-user","validate-tasks","edited",[[215,570],[365,570]],290,570],
+  ["e25","ask-user","@return","",[[80,592],[80,634]],0,0],
+  ["e26","ask-user","architect","replan",[[110,548],[110,336],[400,336],[400,322]],260,336],
+  ["e27","publish","memory-update","ok",[[450,802],[450,848]],450,825],
+  ["e28","publish","ask-user","fail",[[365,780],[12,780],[12,570],[45,570]],200,780],
+  ["e29","memory-update","end","ok · fail",[[450,892],[450,932]],450,912],
+];
+const STUB = { from:"intake", pts:[[535,40],[588,40]], label:"fail → end (failed)" };
+
+/* ---------- stage details (from planning.yaml) ---------- */
+const D = {
+  "intake": { who:"planning-orchestrator (inline)", in:["user request","external artifacts","optional existing epic id"], out:["input/request.md"], next:"new / reuse → discovery · fail → end", resume:"rerun", note:"An existing epic id switches to reuse mode: every stage also reads .orchiestra/plans/{epic}/ and architect/designer write a changelog." },
+  "discovery": { who:"join of requirements + code-research", in:[], out:[], next:"ok → architect · questions → clarify · exhausted → ask-user", resume:"collect", limit:"max-cycles retries:clarification (2)", note:"Outcome is ok when both children report ok, else the first non-ok child outcome." },
+  "requirements": { who:"requirements-analyst", in:["input/","existing epic (reuse)","feedback/clarify-*.md"], out:["results/requirements.md"], next:"ok / questions → discovery (join)", resume:"collect", note:"Outcome questions when requirements.md has at least one item under Blocking questions." },
+  "code-research": { who:"code-researcher", in:["input/request.md","BaseMemory","codebase"], out:["results/research.md"], next:"ok → discovery (join)", resume:"collect" },
+  "clarify": { who:"user gate", in:["Blocking questions from requirements.md or plan.md"], out:["feedback/clarify-{n}.md"], next:"answered → discovery · abort → end", resume:"ask" },
+  "architect": { who:"planning-architect", in:["results/requirements.md","results/research.md","feedback/plan-*.md","existing epic (reuse)"], out:["results/plan.md"], next:"ok → approve-plan · questions → clarify · exhausted → ask-user", resume:"rerun", limit:"max-cycles retries:plan-gate (3)", note:"plan.md sections: Summary, Options, Decision, Risks, Open questions, Changelog (reuse)." },
+  "approve-plan": { who:"user gate", in:["plan.md Summary, Risks, Open questions (verbatim)"], out:["approval event","feedback/plan-{n}.md on rejection"], next:"approved → design-tasks · rejected → architect · abort → end", resume:"ask", limit:"skip-if not approval.plan → approved" },
+  "design-tasks": { who:"task-designer", in:["results/plan.md","templates/epic.md","templates/task.md","policies/decomposition.yaml"], out:["draft/{epic}/epic.md","draft/{epic}/tasks/T-NNN.md"], next:"ok → validate-tasks", resume:"rerun" },
+  "validate-tasks": { who:"task-validator", in:["draft/{epic}/","policies/decomposition.yaml"], out:["results/validation-{n}.json"], next:"pass → approve-tasks · fail → revise-tasks", resume:"rerun", note:"JSON: {verdict: PASS|FAIL, tasks: {T: [findings]}}. A task over max-files 8, max-acceptance 7, max-modules 2 or max-layers 2 must be split." },
+  "revise-tasks": { who:"task-designer (from validation JSON)", in:["draft/{epic}/","results/validation-{n}.json"], out:["draft/{epic}/ in place","draft/{epic}/revisions.md"], next:"ok → validate-tasks · exhausted → ask-user", resume:"rerun", limit:"max-cycles retries:task-validation (1)" },
+  "approve-tasks": { who:"user gate", in:["epic objectives","task table (id, title, depends-on, risk, estimate-files)","validator verdict path"], out:["approval event","feedback/tasks-{n}.md on rejection"], next:"approved → publish · rejected → rework-tasks · replan → architect · abort → end · exhausted → ask-user", resume:"ask", limit:"skip-if not approval.tasks · max-cycles retries:task-gate (3)" },
+  "rework-tasks": { who:"task-designer (from user feedback)", in:["draft/{epic}/","feedback/tasks-{n}.md"], out:["draft/{epic}/ in place","draft/{epic}/revisions.md"], next:"ok → validate-tasks", resume:"rerun", limit:"resets cycles.revise-tasks", note:"Does not spend the validation budget: each user rejection starts a fresh validation loop." },
+  "ask-user": { who:"user gate (escalation.ask)", in:["escalation {stage, task, ask}"], out:["decision"], next:"retry / continue → @return · accept-as-is → approve-tasks · edited → validate-tasks · replan → architect · abort → end", resume:"ask", note:"Options offered depend on escalation.ask; see the table below." },
+  "@return": { who:"pseudo-target", in:[], out:[], next:"re-enter escalation.stage", resume:"—", note:"retry re-spawns without resetting failures (the orchestrator may step up the tier). continue sets cycles.<stage>-limit = count + 1 first." },
+  "publish": { who:"planning-orchestrator (inline)", in:["draft/{epic}/"], out:[".orchiestra/plans/{epic}/epic.md",".orchiestra/plans/{epic}/tasks/T-NNN.md (status approved)","changelog.md (reuse)"], next:"ok → memory-update · fail → ask-user", resume:"rerun (idempotent copy)" },
+  "memory-update": { who:"memory-manager", in:["plans/{epic}/epic.md","results/plan.md","results/research.md","approval events"], out:["results/memory.md"], next:"ok / fail → end", resume:"rerun", note:"A memory failure never blocks the plan: the run still ends done." },
+  "end": { who:"terminal", in:[], out:[], next:"run status from end-status (done · aborted · failed)", resume:"—" },
+};
+
+/* ---------- builder ---------- */
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function build(svg, prefix, onSelect) {
+  const defs = el("defs", {}, svg);
+  for (const [id, cls] of [["a","arrow"],["j","arrow-j"],["h","arrow-hl"]]) {
+    const m = el("marker", { id: prefix+id, viewBox:"0 0 10 10", refX:"9", refY:"5", markerWidth:"7", markerHeight:"7", orient:"auto-start-reverse" }, defs);
+    el("path", { d:"M0,0 L10,5 L0,10 z", class: cls }, m);
+  }
+  const gE = el("g", {}, svg), gL = el("g", {}, svg), gN = el("g", {}, svg);
+  const edges = {}, labels = {}, nodes = {};
+  for (const [id, f, t, lab, pts, lx, ly, dashed] of E) {
+    const p = el("polyline", { points: pts.map(q => q.join(",")).join(" "), class: "edge" + (dashed ? " dashed" : ""),
+      "marker-end": `url(#${prefix}${dashed ? "j" : "a"})` }, gE);
+    if (dashed) p.setAttribute("marker-start", `url(#${prefix}j)`);
+    p.dataset.id = id;
+    edges[id] = p;
+    if (lab) {
+      const g = el("g", { class: "elbl" }, gL);
+      const r = el("rect", { rx: 2 }, g);
+      const tx = el("text", { x: lx, y: ly + 3.6, "text-anchor": "middle" }, g);
+      tx.textContent = lab;
+      labels[id] = { g, r, tx, lx, ly };
+    }
+  }
+  // stub to end
+  const sg = el("g", { class: "stub" }, gE);
+  el("polyline", { points: STUB.pts.map(q => q.join(",")).join(" "), class: "edge" }, sg);
+  const [sx, sy] = STUB.pts[1];
+  el("circle", { cx: sx + 5, cy: sy, r: 5 }, sg);
+  const st = el("text", { x: sx + 15, y: sy + 3.6 }, sg); st.textContent = STUB.label;
+
+  for (const id in N) {
+    const n = N[id], w = n.w || 170, h = n.h || 44;
+    const g = el("g", { class: "node " + n.k, tabindex: "0", role: "button", "aria-label": id + ", " + n.sub }, gN);
+    if (n.k === "gate" || n.k === "join") {
+      const x0 = n.x - w/2, x1 = n.x + w/2, i = 14;
+      el("polygon", { points: `${x0},${n.y} ${x0+i},${n.y-h/2} ${x1-i},${n.y-h/2} ${x1},${n.y} ${x1-i},${n.y+h/2} ${x0+i},${n.y+h/2}` }, g);
+    } else {
+      el("rect", { x: n.x - w/2, y: n.y - h/2, width: w, height: h, rx: (n.k === "end" || n.k === "ret") ? h/2 : 3 }, g);
+    }
+    const t1 = el("text", { x: n.x, y: n.y - 2, "text-anchor": "middle", class: "t1" }, g); t1.textContent = id;
+    const t2 = el("text", { x: n.x, y: n.y + 12, "text-anchor": "middle", class: "t2" }, g); t2.textContent = n.sub;
+    nodes[id] = g;
+    if (onSelect) {
+      g.addEventListener("click", () => onSelect(id));
+      g.addEventListener("keydown", ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); onSelect(id); } });
+    }
+  }
+  // size label backgrounds after fonts settle
+  const fit = () => { for (const id in labels) { const L = labels[id], b = L.tx.getBBox();
+    L.r.setAttribute("x", b.x - 4); L.r.setAttribute("y", b.y - 1); L.r.setAttribute("width", b.width + 8); L.r.setAttribute("height", b.height + 2); } };
+  fit(); document.fonts && document.fonts.ready.then(fit);
+  return { edges, labels, nodes, prefix };
+}
+
+/* ---------- section 1: explorer ---------- */
+const esc = s => s.replace(/[&<>]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;" }[c]));
+const detail = document.getElementById("detail");
+let G1;
+function showDetail(id) {
+  const d = D[id], n = N[id];
+  for (const k in G1.nodes) G1.nodes[k].classList.toggle("sel", k === id);
+  const list = a => a.length ? `<div class="outs">${a.map(x => `<code>${esc(x)}</code>`).join("")}</div>` : "—";
+  detail.innerHTML = `
+    <span class="pill ${n.k === "gate" ? "gate" : ""}">${n.k === "gate" ? "user gate" : n.k === "join" ? "parallel join" : n.k === "end" || n.k === "ret" ? "terminal" : "agent stage"}</span>
+    <h3 class="mono" style="font-size:1.1rem">${esc(id)}</h3>
+    <dl>
+      <div><dt>run by</dt><dd>${esc(d.who)}</dd></div>
+      <div><dt>inputs</dt><dd>${list(d.in)}</dd></div>
+      <div><dt>outputs</dt><dd>${list(d.out)}</dd></div>
+      <div><dt>outcomes → next</dt><dd class="mono">${esc(d.next)}</dd></div>
+      ${d.limit ? `<div><dt>limits</dt><dd class="mono">${esc(d.limit)}</dd></div>` : ""}
+      <div><dt>on resume</dt><dd class="mono">${esc(d.resume)}</dd></div>
+      ${d.note ? `<div><dt>note</dt><dd>${esc(d.note)}</dd></div>` : ""}
+    </dl>`;
+}
+G1 = build(document.getElementById("graph"), "g1", showDetail);
+showDetail("architect");
+
+/* ---------- section 2: worked example ---------- */
+const S = [
+  { node:"intake", e:["e1"], out:"new → discovery", title:"Intake",
+    say:"User runs /orch-plan \"add rate limiting to the public API\". No epic id is given, so the mode is new. orch-state creates the run and the orchestrator writes the request file.",
+    files:["input/request.md"], c:{}, ev:["stage-enter intake","stage-exit new"] },
+  { node:"discovery", e:["e2","e3","e5"], out:"questions → clarify", title:"Discovery, round 1",
+    say:"requirements-analyst and code-researcher run in parallel. Research finds the Express middleware chain in src/api/. Requirements lists one blocking question: limit per API key or per user?",
+    files:["results/requirements.md","results/research.md"], c:{}, ev:["decision routing ×2","spawn ×2","report ×2","stage-exit questions"] },
+  { node:"clarify", e:["e6"], out:"answered → discovery", title:"Clarify gate",
+    say:"The orchestrator shows the blocking question. The user answers: per API key, default 100 requests per minute, configurable per plan tier.",
+    files:["feedback/clarify-1.md"], c:{}, ev:["stage-enter clarify","approval (answer)","stage-exit answered"] },
+  { node:"discovery", e:["e2","e3","e4"], out:"ok → architect", title:"Discovery, round 2",
+    say:"Discovery is re-entered, so cycles.discovery becomes 1 (limit 2). Both children rerun with clarify-1.md in their packs; no blocking questions remain.",
+    files:["results/requirements.md (v2)","results/research.md (v2)"], c:{ "cycles.discovery":1 }, ev:["spawn ×2","report ×2","stage-exit ok"] },
+  { node:"architect", e:["e8"], out:"ok → approve-plan", title:"Architect, first plan",
+    say:"planning-architect asks a question via qa/1.q.md: is there one middleware that every public route passes through? code-researcher answers in qa/1.a.md (yes, src/api/middleware/index.ts). The plan picks an in-memory token bucket.",
+    files:["qa/1.q.md","qa/1.a.md","results/plan.md"], c:{ "cycles.discovery":1 }, ev:["spawn planning-architect","spawn code-researcher (service)","report","stage-exit ok"] },
+  { node:"approve-plan", e:["e12"], out:"rejected → architect", title:"Plan gate: rejected",
+    say:"The user sees Summary, Risks and Open questions and rejects: the API runs on 3 instances behind a load balancer, so an in-memory limiter would allow 300 req/min. Use Redis.",
+    files:["feedback/plan-1.md"], c:{ "cycles.discovery":1 }, ev:["approval (rejected)","stage-exit rejected"] },
+  { node:"architect", e:["e8"], out:"ok → approve-plan", title:"Architect, revised plan",
+    say:"Re-entry: cycles.architect becomes 1 (plan-gate limit 3). The new plan.md uses a Redis sliding-window counter shared by all instances, with fail-open if Redis is down.",
+    files:["results/plan.md (v2)"], c:{ "cycles.discovery":1, "cycles.architect":1 }, ev:["spawn planning-architect","report","stage-exit ok"] },
+  { node:"approve-plan", e:["e11"], out:"approved → design-tasks", title:"Plan gate: approved",
+    say:"The user approves the Redis plan.",
+    files:[], c:{ "cycles.discovery":1, "cycles.architect":1 }, ev:["approval (approved)","stage-exit approved"] },
+  { node:"design-tasks", e:["e13"], out:"ok → validate-tasks", title:"Design tasks",
+    say:"task-designer drafts epic rate-limit with four tasks: T-001 Redis client and config, T-002 limiter middleware, T-003 per-tier limits plus admin endpoint plus docs, T-004 429 responses and Retry-After headers.",
+    files:["draft/rate-limit/epic.md","draft/rate-limit/tasks/T-001…T-004.md"], c:{ "cycles.discovery":1, "cycles.architect":1 }, ev:["spawn task-designer","report","stage-exit ok"] },
+  { node:"validate-tasks", e:["e14"], out:"fail → revise-tasks", bad:1, title:"Validation 1: FAIL",
+    say:"T-003 estimates 11 files over 3 modules (max-files 8, max-modules 2), so the validator demands a split.",
+    files:["results/validation-1.json"], c:{ "cycles.discovery":1, "cycles.architect":1 }, ev:["spawn task-validator","report FAIL","stage-exit fail"] },
+  { node:"revise-tasks", e:["e15"], out:"ok → validate-tasks", title:"Revise 1 (first entry, free)",
+    say:"task-designer splits T-003 into T-003 per-tier config and T-005 admin endpoint. The change is logged in revisions.md. First entry, so cycles.revise-tasks stays 0.",
+    files:["draft/rate-limit/tasks/T-005.md","draft/rate-limit/revisions.md"], c:{ "cycles.discovery":1, "cycles.architect":1, "cycles.revise-tasks":0 }, ev:["spawn task-designer","report","stage-exit ok"] },
+  { node:"validate-tasks", e:["e14"], out:"fail → revise-tasks", bad:1, title:"Validation 2: FAIL",
+    say:"T-005 now has 8 acceptance criteria (max-acceptance 7). It mixes the admin endpoint with docs.",
+    files:["results/validation-2.json"], c:{ "cycles.discovery":1, "cycles.architect":1, "cycles.revise-tasks":0 }, ev:["spawn task-validator","report FAIL","stage-exit fail"] },
+  { node:"revise-tasks", e:["e15"], out:"ok → validate-tasks", title:"Revise 2 (re-entry 1 of 1)",
+    say:"Re-entry: cycles.revise-tasks becomes 1, which is the task-validation limit. The designer moves the docs criteria into T-004.",
+    files:["draft/rate-limit/revisions.md"], c:{ "cycles.discovery":1, "cycles.architect":1, "cycles.revise-tasks":1 }, ev:["spawn task-designer","report","stage-exit ok"] },
+  { node:"validate-tasks", e:["e14","e16"], out:"fail → revise-tasks → exhausted → ask-user", bad:1, title:"Validation 3: FAIL, budget spent",
+    say:"T-004 now touches 3 layers (max-layers 2). Another revise-tasks entry would be re-entry 2, over the limit of 1, so the edge exhausted is taken instead. The orchestrator sets escalation {stage: revise-tasks, ask: validation-exhausted}.",
+    files:["results/validation-3.json"], c:{ "cycles.discovery":1, "cycles.architect":1, "cycles.revise-tasks":1 }, ev:["report FAIL","decision (exhausted)","stage-exit exhausted"] },
+  { node:"ask-user", e:["e23"], out:"accept-as-is → approve-tasks", title:"Ask user: validation-exhausted",
+    say:"Options: accept-as-is, edited, continue, replan, abort. The user reads the finding, judges the 3-layer T-004 acceptable (the third layer is a one-line OpenAPI change) and picks accept-as-is.",
+    files:[], c:{ "cycles.discovery":1, "cycles.architect":1, "cycles.revise-tasks":1 }, ev:["stage-enter ask-user","approval (accept-as-is)","stage-exit accept-as-is"] },
+  { node:"approve-tasks", e:["e21"], out:"approved → publish", title:"Task gate: approved",
+    say:"The orchestrator shows the epic objectives, the five-task table and the path to validation-3.json. The user approves. First entry, so cycles.approve-tasks stays 0.",
+    files:[], c:{ "cycles.discovery":1, "cycles.architect":1, "cycles.revise-tasks":1 }, ev:["approval (approved)","stage-exit approved"] },
+  { node:"publish", e:["e27"], out:"ok → memory-update", title:"Publish",
+    say:"The draft is copied to .orchiestra/plans/rate-limit/ and every task gets status approved.",
+    files:[".orchiestra/plans/rate-limit/epic.md",".orchiestra/plans/rate-limit/tasks/T-001…T-005.md"], c:{ "cycles.discovery":1, "cycles.architect":1, "cycles.revise-tasks":1 }, ev:["stage-enter publish","stage-exit ok"] },
+  { node:"memory-update", e:["e29"], out:"ok → end (done)", title:"Memory update, run done",
+    say:"memory-manager records the Redis-over-in-memory decision and the per-key rule in Basic Memory. The run ends with status done; the user is told to continue with /orch-implement rate-limit.",
+    files:["results/memory.md"], c:{ "cycles.discovery":1, "cycles.architect":1, "cycles.revise-tasks":1 }, ev:["spawn memory-manager","report","stage-exit ok","status done"] },
+];
+
+const G2 = build(document.getElementById("exgraph"), "g2", id => {
+  const i = S.findIndex(s => s.node === id); if (i >= 0) go(i);
+});
+const slider = document.getElementById("slider"), cnt = document.getElementById("cnt"),
+      body = document.getElementById("stepbody"), tl = document.getElementById("tl"),
+      prev = document.getElementById("prev"), next = document.getElementById("next");
+slider.max = S.length - 1;
+
+const ctr = c => Object.keys(c).length ? Object.entries(c).map(([k, v]) => `${k}=${v}`).join("<br>") : "—";
+tl.innerHTML = S.map((s, i) => `<tr data-i="${i}" tabindex="0"><td>${i + 1}</td><td class="m">${s.node}</td>
+  <td class="out${s.bad ? " bad" : ""}">${esc(s.out)}</td><td class="m">${s.files.map(esc).join("<br>") || "—"}</td>
+  <td class="m">${ctr(s.c)}</td><td class="m">${s.ev.map(esc).join("<br>")}</td></tr>`).join("");
+tl.addEventListener("click", ev => { const r = ev.target.closest("tr"); if (r) go(+r.dataset.i); });
+tl.addEventListener("keydown", ev => { const r = ev.target.closest("tr"); if (r && ev.key === "Enter") go(+r.dataset.i); });
+
+let cur = 0;
+function go(i) {
+  cur = Math.max(0, Math.min(S.length - 1, i));
+  const s = S[cur], on = new Set(), onN = new Set(["intake"]);
+  for (let k = 0; k <= cur; k++) { S[k].e.forEach(e => on.add(e)); onN.add(S[k].node); }
+  for (const [id, f, t] of E) if (on.has(id)) { onN.add(f); onN.add(t); }
+  if (cur === S.length - 1) onN.add("end");
+  for (const [id] of E) {
+    const now = s.e.includes(id), p = G2.edges[id];
+    p.classList.toggle("on", on.has(id)); p.classList.toggle("now", now);
+    p.setAttribute("marker-end", `url(#g2${on.has(id) ? "h" : p.classList.contains("dashed") ? "j" : "a"})`);
+    if (p.classList.contains("dashed")) p.setAttribute("marker-start", `url(#g2${on.has(id) ? "h" : "j"})`);
+    const L = G2.labels[id]; if (L) { L.g.classList.toggle("on", on.has(id)); L.g.classList.toggle("now", now); }
+  }
+  for (const id in G2.nodes) { G2.nodes[id].classList.toggle("on", onN.has(id)); G2.nodes[id].classList.toggle("now", id === s.node); }
+  slider.value = cur; cnt.textContent = `${cur + 1} / ${S.length}`;
+  prev.disabled = cur === 0; next.disabled = cur === S.length - 1;
+  body.innerHTML = `<span class="eyebrow">stage ${esc(s.node)}</span>
+    <div class="step-title">${esc(s.title)}</div>
+    <p class="say">${esc(s.say)}</p>
+    <div class="kv"><span>outcome</span><b${s.bad ? ' style="color:var(--warn)"' : ""}>${esc(s.out)}</b>
+      <span>written</span><span>${s.files.map(esc).join("<br>") || "—"}</span>
+      <span>counters</span><span>${ctr(s.c)}</span></div>`;
+  [...tl.children].forEach((r, k) => r.classList.toggle("cur", k === cur));
+}
+prev.onclick = () => go(cur - 1); next.onclick = () => go(cur + 1);
+slider.oninput = () => go(+slider.value);
+document.getElementById("step").addEventListener("keydown", ev => {
+  if (ev.target === slider) return;
+  if (ev.key === "ArrowRight") { ev.preventDefault(); go(cur + 1); }
+  if (ev.key === "ArrowLeft") { ev.preventDefault(); go(cur - 1); }
+});
+go(0);
+</script>
