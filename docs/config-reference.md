@@ -110,8 +110,8 @@ executes `checks.<name>` from the effective `orchiestra.json` in WORKDIR (the ta
 exits 0 with "not configured, skipping", and `test-epic` falls back to `checks.test`. The orchestrator is the single logger
 of `hook` results (exception: `setup`, logged by `orch-worktree`). Runtime hooks (`runtime-hook`) are merged by `apply-system.sh` into `~/.claude/settings.json` as managed
 hook groups identified by the command prefix `~/.config/orchiestra/hooks/` (no marker key): `SessionStart` (label +
-log) and `SessionEnd` (logged as type `hook`). Shipped scripts: `herdr-label-session.sh`, `log-event.sh`,
-`run-project-check.sh`.
+log), `SessionEnd` (logged as type `hook`), `PostToolUse` (`context-limit.sh`: measures real context tokens from the transcript, warns the agent at `ORCH_CONTEXT_LIMIT`, then every +10k; silent outside orchiestra sessions) and `PreCompact` (`log-compaction.sh`: logs a `compaction` event). Shipped scripts: `herdr-label-session.sh`, `log-event.sh`,
+`context-limit.sh`, `log-compaction.sh`, `run-project-check.sh`.
 
 ### `templates/`
 

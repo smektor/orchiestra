@@ -9,6 +9,8 @@
 # orch-spawn) resolves it itself:
 #   orch-config get orchiestra.json | jq -r --arg a <id> '.context."per-agent"[$a] // .context."handoff-at-tokens" // 120000'
 #
+# The runtime hook context-limit.sh (PostToolUse) reports the real token count when it reaches the limit.
+#
 # The rule: when your session reaches the limit (judge it from what you have read and
 # done; you cannot count tokens exactly, so act early rather than late):
 #   worker        write a handoff (templates/handoff.md) to

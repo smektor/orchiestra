@@ -10,6 +10,10 @@
     { "id": "log-session-start", "event": "session-start", "runtime-hook": { "claude-code": "SessionStart" },
       "run": "hooks/scripts/log-event.sh hook session-start", "timeout": 10 },
     { "id": "log-session-stop", "event": "session-end", "runtime-hook": { "claude-code": "SessionEnd" },
-      "run": "hooks/scripts/log-event.sh hook session-end", "timeout": 10 }
+      "run": "hooks/scripts/log-event.sh hook session-end", "timeout": 10 },
+    { "id": "context-limit", "event": "post-tool-use", "runtime-hook": { "claude-code": "PostToolUse" },
+      "run": "hooks/scripts/context-limit.sh", "timeout": 10 },
+    { "id": "log-compaction", "event": "pre-compact", "runtime-hook": { "claude-code": "PreCompact" },
+      "run": "hooks/scripts/log-compaction.sh", "timeout": 10 }
   ]
 }

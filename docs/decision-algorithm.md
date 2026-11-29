@@ -95,6 +95,7 @@ paths keep those merges conflict-free. Then accumulating caps, lowest wins:
 One limit per agent, in tokens: `orchiestra.json` `context.per-agent.<id>` → `context.handoff-at-tokens` →
 **120000**. A project overrides either in `.orchiestra/orchiestra.json`. `orch-spawn` exports it as `ORCH_CONTEXT_LIMIT`.
 The agent judges its own session size against it (it cannot count tokens exactly, so it acts early rather than late).
+The `context-limit` PostToolUse hook measures the real size from the transcript and injects a warning at the limit (again every +10k tokens); `log-compaction` (PreCompact) logs a `compaction` event so runtime compactions are visible.
 
 | Kind | At the limit |
 |---|---|
