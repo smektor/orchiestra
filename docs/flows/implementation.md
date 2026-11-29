@@ -173,7 +173,6 @@ entry), `handoffs`, `fix-limit` (from `limits.fix-cycles-per-task`, `extra-fix` 
 | `ask-user` / `fix-ineffective` | extra-fix, edited, retry, skip, replan |
 | `ask-user` / `cycles-exhausted` | extra-fix, edited, skip, replan, abort |
 | `ask-user` / `agent-failed` | retry, edited, skip, replan, abort |
-| `ask-user` / `task-too-big` | replan, skip, abort |
 | `ask-user` / `run-paused` | retry, replan, abort |
 | `ask-user` / `merge-conflict` | retry-merge, retry, skip, abort |
 | `ask-user` / `merge-failed` | retry-merge, skip, abort |

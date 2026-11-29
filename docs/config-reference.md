@@ -37,7 +37,7 @@ Agents read config **only** through `orch-config get`. The project is the neares
 | `project.name`, `project.memory-project` | `null` | project name (labels) and BaseMemory project; `null` falls back to `basicMemory.primaryProject` in `.claude/settings.json` |
 | `runtime.default`, `runtime.per-agent` | `claude-code`, `{}` | runtime id; per-agent map `{"code-researcher": "gemini"}` |
 | `context.handoff-at-tokens`, `context.per-agent` | `120000`, `{}` | session size (tokens) at which an agent hands off; per-agent map `{"task-implementer": 150000}`. Resolved per-agent → `handoff-at-tokens` → 120000; `orch-spawn` exports it as `ORCH_CONTEXT_LIMIT` |
-| `context.max-handoffs` | 2 | how many times one worker may hand off and be respawned (per worker chain; a fresh spawn resets it); the next handoff is `context-exhausted` → ask `task-too-big` (decided by `orch-state handoff`) |
+| `context.max-handoffs` | 2 | how many times one worker may hand off and be respawned (per worker chain; a fresh spawn resets it); the next handoff is `exhausted`: the run is set `blocked` and stops (decided by `orch-state handoff`) |
 | `limits.max-parallel` | 3 | batch cap for parallel tasks |
 | `limits.fix-cycles-per-task` | 1 | initial `tasks.<T>.fix-limit` (`extra-fix` adds 1 per task) |
 | `limits.final-review-cycles` | 1 | initial `cycles.final-limit` (epic-level fix rounds) |
@@ -111,7 +111,7 @@ executes `checks.<name>` from the effective `orchiestra.json` in WORKDIR (the ta
 exits 0 with "not configured, skipping", and `test-epic` falls back to `checks.test`. The orchestrator is the single logger
 of `hook` results (exception: `setup`, logged by `orch-worktree`). Runtime hooks (`runtime-hook`) are merged by `apply-system.sh` into `~/.claude/settings.json` as managed
 hook groups identified by the command prefix `~/.config/orchiestra/hooks/` (no marker key): `SessionStart` (label +
-log), `SessionEnd` (logged as type `hook`), `PostToolUse` (`context-limit.sh`: measures real context tokens from the transcript, warns the agent at `ORCH_CONTEXT_LIMIT`, then every +10k; silent outside orchiestra sessions) and `PreCompact` (`log-compaction.sh`: logs a `compaction` event). Shipped scripts: `herdr-label-session.sh`, `log-event.sh`,
+log), `SessionEnd` (logged as type `hook`), `PostToolUse` (`context-limit.sh`: measures real context tokens from the transcript, warns the agent at `ORCH_CONTEXT_LIMIT`, then every +10k; silent outside orchiestra sessions) and `PreCompact` (`log-compaction.sh`: logs a `cli-compaction` event, only for auto-compactions). Shipped scripts: `herdr-label-session.sh`, `log-event.sh`,
 `context-limit.sh`, `log-compaction.sh`, `run-project-check.sh`.
 
 ### `templates/`

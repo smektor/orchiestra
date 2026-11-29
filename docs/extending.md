@@ -137,7 +137,7 @@ session end maps to Claude `SessionEnd`); `--uninstall` removes exactly those gr
 (`status` done/aborted/failed). It **proposes, never applies**.
 
 1. **Analyse** `events.jsonl` / `state.json` of finished runs: retries, escalations, review findings, gate rejections,
-   compactions, flaky hooks. Rule changes need ≥ 3 finished runs and ≥ 3 evidence rows; fewer runs → metrics only.
+   handoffs, flaky hooks. Rule changes need ≥ 3 finished runs and ≥ 3 evidence rows; fewer runs → metrics only.
 2. **Write** `.orchiestra/proposals/<YYYY-MM-DD>-<slug>.md` with frontmatter `status: proposed`, `target-layer`
    (project | system | local), `target-file`, `runs`, `metric`, and sections Problem · Evidence · Proposed diff ·
    Expected effect · Risk / how to revert · Apply with. One proposal = one file = one change. A run summary goes to

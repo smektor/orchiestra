@@ -118,7 +118,7 @@ One vocabulary. A child writes its result file, then sends exactly one message t
 | `done <path>` | child → parent | result written to `<path>` | log `report`, continue the stage |
 | `blocked <reason>` | child → parent | cannot continue | `retries.yaml` rule-set `agent-failure`: `retry` (same tier or escalated) or ask-user |
 | `question <qa-path>` | child → parent | needs an answer (`qa/<n>.q.md`) | route the tier, spawn `code-researcher` with `--output qa/<n>.a.md`, then reply `answer` |
-| `handoff <path>` | child → parent | context exhausted, handoff written | `orch-state handoff <run> <agent> [--task T]` counts it per worker chain; up to `context.max-handoffs` (2) re-spawn the same agent (`--from-handoff <path>`) with the handoff in its pack, one more is `context-exhausted` → ask `task-too-big` |
+| `handoff <path>` | child → parent | context exhausted, handoff written | `orch-state handoff <run> <agent> [--task T]` counts it per worker chain; up to `context.max-handoffs` (2) re-spawn the same agent (`--from-handoff <path>`) with the handoff in its pack; one more is `exhausted`: the run is set `blocked`, the orchestrator kills its children and sends `blocked context-exhausted <agent> [<task>]` to the launcher |
 | `answer <a-path>` | parent → child | reply to a `question` | the asker reads the answer and continues |
 | `gate <path>` | orchestrator → launcher | approval request (what to approve + options) written to `<path>` | the launcher (the skill session) shows it to the user, writes the decision to `<path minus .md>.decision.md`, logs `approval`, replies `approval <decision-path>` |
 | `approval <path>` | launcher → orchestrator | the user's decision is in `<path>` | the orchestrator reads it and continues |
@@ -126,7 +126,7 @@ One vocabulary. A child writes its result file, then sends exactly one message t
 An orchestrator sends its user-facing `question <qa-path>` to the launcher the same way; the launcher answers with `answer <a-path>`.
 An orchestrator's `handoff <path>` makes the launcher respawn it with `--from-handoff <path>` (not counted); its `done <path>` ends the run for the launcher.
 
-Nothing ever sends `blocked context-handoff`: the parent decides `context-exhausted` from the chain's handoff count.
+Nothing ever sends `blocked context-handoff`: the parent decides `exhausted` from the chain's handoff count.
 Agents that lost `delegate` (implementer, architect, designer) ask via `question` instead of spawning the researcher.
 Parents collect with `hc wait --children any` (next report) or `--children all`. No message within
 `retries.yaml` `report-timeout-min` (15/30/45 min for fast/standard/deep) is failure kind `no-report`. A task whose recorded
@@ -138,7 +138,7 @@ File names: handoffs `handoffs/<role>[-<task>]-<n>.md`; packs `packs/<role>-<tas
 ## State and counters
 
 Event types in `events.jsonl` (`{ts, run, type, stage, task, agent, terminal, data}`): `stage-enter, stage-exit, spawn,
-report, decision, hook, approval, error, subagent, compaction`, written with `orch-state event`. The runtime hooks
+report, decision, hook, approval, error, subagent, handoff, cli-compaction`, written with `orch-state event`. The runtime hooks
 `log-session-start` / `log-session-end` add `hook` events for labelled sessions. The **orchestrator is the single logger**
 of workflow-hook results (one `hook` event per check: `{id, exit, blocking, log}`; `run-project-check.sh` never logs); the
 one exception is `setup`, which `orch-worktree create` logs itself.

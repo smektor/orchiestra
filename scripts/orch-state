@@ -10,10 +10,11 @@ usage:
   orch-state set <run> <jq-path> <value>      e.g. set r tasks.T-001.status '"done"'  (value is JSON; bare words become strings)
   orch-state incr <run> <path> [n]            increment a numeric counter (real re-entries only; resume never calls this)
   orch-state handoff <run> <agent> [--task T]  count a handoff of one worker chain (state key handoffs.<agent>[-<task>]; orch-spawn resets it
-                                              on a fresh spawn) -> prints "respawn <n>/<max>" or "exhausted <n>/<max>" (max = orchiestra.json context.max-handoffs, default 2)
+                                              on a fresh spawn) -> prints "respawn <n>/<max>" or "exhausted <n>/<max>" (max = orchiestra.json context.max-handoffs, default 2);
+                                              exhausted also sets status=blocked, blocked="context-exhausted <agent>[ <task>]" and logs an `error` event
   orch-state resume <run>                     prints run stage, per-task status/stage + pending tasks (never increments)
 run dir: <project>/<paths.state>/<run>   (project = nearest .orchiestra/ ancestor; ORCH_PROJECT overrides)
-types: stage-enter stage-exit spawn report decision hook approval error subagent compaction
+types: stage-enter stage-exit spawn report decision hook approval error subagent handoff cli-compaction
 U
 }
 [[ $# -ge 1 ]] || { usage; exit 2; }
@@ -79,7 +80,12 @@ case "$cmd" in
     need "$run"; path="handoffs.$agent${task:+-$task}"
     max="$(ORCH_PROJECT="$proj" "$ORCH_REPO/scripts/orch-config" get orchiestra.json | jq -r '.context."max-handoffs" // 2')"
     n="$("$0" incr "$run" "$path")"
-    if (( n > max )); then echo "exhausted $n/$max"; else echo "respawn $n/$max"; fi;;
+    if (( n > max )); then
+      reason="context-exhausted $agent${task:+ $task}"
+      "$0" set "$run" status blocked >/dev/null; "$0" set "$run" blocked "$reason" >/dev/null
+      "$0" event "$run" error --agent "$agent" --task "$task" --data "$(jq -nc --arg r "$reason" --argjson n "$n" '{reason:$r,handoffs:$n}')"
+      echo "exhausted $n/$max"
+    else echo "respawn $n/$max"; fi;;
   resume)
     run="${1:?run}"; need "$run"; f="$(rdir "$run")/state.json"; ev="$(rdir "$run")/events.jsonl"
     jq -r '"run:        \(.run)\nworkflow:   \(.workflow)\nstatus:     \(.status)\nrun stage:  \(.stage)\nrun-base:   \(.["run-base"] // "-")  branch: \(.branch // "-")\ncycles:     \(.cycles // {} | tojson)"' "$f"

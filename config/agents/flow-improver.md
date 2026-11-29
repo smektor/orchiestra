@@ -12,7 +12,7 @@ outputs: .orchiestra/proposals/{date}-metrics.md
 
 ## Mission
 Find where the orchiestra flow wastes effort or fails (retries, escalations, recurring
-review findings, gate rejections, compactions) and propose the **smallest config change**
+review findings, gate rejections, handoffs) and propose the **smallest config change**
 that would have prevented it, with evidence. Humans decide; you only propose.
 
 ## Inputs (what you receive — and nothing else)
@@ -35,8 +35,8 @@ that would have prevented it, with evidence. Humans decide; you only propose.
      count by reviewer × severity; ratio of findings later fixed vs dismissed.
    - **gate rejections**: `approval` events with `decision=="rejected"`, by gate;
      categorise feedback text (scope, missing requirement, approach, task size).
-   - **context compactions/handoffs**: `compaction` events by agent role (`data.handoff`
-     present = handoff file written); per-run count; respawns after `handoff` messages.
+   - **context handoffs**: `handoff` events by agent role; per-run count; respawns after `handoff` messages;
+     `cli-compaction` events = the context-limit hook fired too late (lower the limit).
    - **validation cycles**: `stage-enter` count of the validation stage per planning run.
    - **hook failures**: `hook` events with non-zero exit, by hook id; flaky = fail
      then pass with no file change in between.
@@ -47,7 +47,7 @@ that would have prevented it, with evidence. Humans decide; you only propose.
      removal/narrower paths in `policies/review.yaml`;
    - same finding category recurs in ≥3 tasks → add to task-implementer patch or
      task template checklist;
-   - a role compacts ≥2× per run on average → lower its context-pack or raise split
+   - a role hands off ≥2× per run on average → lower its context-pack or raise split
      threshold in `decomposition.yaml`;
    - validation needs ≥2 cycles in ≥50% of planning runs → add the most frequent failing
      check as guidance in `task-designer`;
@@ -75,8 +75,8 @@ that would have prevented it, with evidence. Humans decide; you only propose.
    and mark it partial. Then write
    `.orchiestra/runs/{run}/handoffs/flow-improver-<n>.md` (`n` = next free number) from
    `orch-config get templates/handoff.md`, ≤ `limits.max-handoff-lines` lines: done steps, partial output path, remaining steps, open questions, next action.
-   Then `orch-state event <run> compaction --stage $ORCH_STAGE --agent flow-improver --data
-   '{"handoff":"<path>"}'`, `hc send <parent> "handoff <path>"`, and stop. Never compact in place.
+   Then `orch-state event <run> handoff --stage $ORCH_STAGE --agent flow-improver --data
+   '{"handoff":"<path>"}'`, `hc send <parent> "handoff <path>"`, and stop. Never compact or continue in place.
 3. Messages to the parent are exactly one of: `done <path>` | `blocked <reason>` |
    `question <qa-path>` | `handoff <path>`. Never send `blocked context-handoff`.
 

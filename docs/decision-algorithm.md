@@ -38,7 +38,7 @@ flowchart TD
     R -->|"tier"| S["orch-spawn task-implementer<br/>with context pack (context.packs)"]
     S --> C{"context limit<br/>(default 120k tokens):<br/>worker hands off"}
     C -->|"handoff, chain below 2"| S
-    C -->|"chain reaches 2: context-exhausted"| AU
+    C -->|"chain reaches 2: context-exhausted"| STOP["run stops (blocked)"]
     C -->|done| RV{"review.yaml<br/>base set + matching rules,<br/>cap max-reviewers"}
     RV --> CH["post-task hooks in the task worktree<br/>lint, typecheck, test"]
     CH --> V{"retries.task-validation<br/>first match"}
@@ -95,12 +95,12 @@ paths keep those merges conflict-free. Then accumulating caps, lowest wins:
 One limit per agent, in tokens: `orchiestra.json` `context.per-agent.<id>` → `context.handoff-at-tokens` →
 **120000**. A project overrides either in `.orchiestra/orchiestra.json`. `orch-spawn` exports it as `ORCH_CONTEXT_LIMIT`.
 The agent judges its own session size against it (it cannot count tokens exactly, so it acts early rather than late).
-The `context-limit` PostToolUse hook measures the real size from the transcript and injects a warning at the limit (again every +10k tokens); `log-compaction` (PreCompact) logs a `compaction` event so runtime compactions are visible.
+The `context-limit` PostToolUse hook measures the real size from the transcript and injects a warning at the limit (again every +10k tokens); `log-compaction` (PreCompact) logs a `cli-compaction` event when the runtime auto-compacts anyway (the hook fired too late).
 
 Every agent, orchestrators included, only hands off; nobody compacts. `handoff` means: write `handoffs/<role>[-<task>]-<n>.md`, send `handoff <path>` to the parent (never `blocked …`) and stop.
 The **parent** runs `orch-state handoff <run> <agent> [--task T]`: up to `context.max-handoffs` (2) per worker chain it
-re-spawns the same agent (`orch-spawn --from-handoff <path>`) with the handoff in its pack; one more handoff is failure kind
-`context-exhausted` → `retries` ask `task-too-big`. Orchestrators hand off the same way: their parent is the
+re-spawns the same agent (`orch-spawn --from-handoff <path>`) with the handoff in its pack; one more handoff stops the run
+(state `blocked`, `context-exhausted <agent>`; the orchestrator kills its children and tells the launcher). Orchestrators hand off the same way: their parent is the
 launcher (the `orch-plan` / `orch-implement` skill session), which respawns them with `--from-handoff`; not counted. Handoff ≤ 80 lines, Q&A answer
 ≤ 60 lines. `packs`
 lists exactly what each role's context pack (`packs/<role>-<task>.md`, or `packs/<role>.md`, Q&A
@@ -115,9 +115,9 @@ max-escalated-tasks 2, report timeout 15/30/45 min (fast/standard/deep; silence 
 `failure-kind none, owner none, result-status ok, verdict none`, all counts 0, `fix-limit = config.limits.fix-cycles-per-task`,
 `final-limit = config.limits.final-review-cycles`. Rule-sets (first match wins):
 
-- `agent-failure` (blocked / crash / no-report / context-exhausted, never a graph edge): `run-is-sick`
+- `agent-failure` (blocked / crash / no-report, never a graph edge): `run-is-sick`
   (`run-escalations` or `consecutive-task-failures` ≥ `limits.max-escalated-tasks` → ask-user `run-paused`) →
-  `context-too-small` (context-exhausted → `task-too-big`) → `crash-once` (crash/no-report, failures ≤ agent-retries →
+  `crash-once` (crash/no-report, failures ≤ agent-retries →
   `retry` same tier) → `blocked-once` (`retry` with escalated tier and the blocked reason / researcher answer) → default
   ask-user `agent-failed`. `retry` is a same-stage re-run and not a counted re-entry.
 - `task-validation` (stage `validate`): `pass` → `implementer-failed` (runs `agent-failure`; its `retry` becomes outcome

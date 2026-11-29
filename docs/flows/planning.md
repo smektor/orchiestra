@@ -9,8 +9,7 @@ the YAML. The header of that file also defines the **rules shared by both workfl
   edges**. They are handled by the orchestrator: `retries.yaml` rule-set `agent-failure` returns `retry`
   (same-stage re-run, `tier: same|escalate`, not a counted re-entry) or `ask-user`. A `handoff <path>` re-spawns the
   same agent (`--from-handoff`) with the handoff in its pack; the parent runs `orch-state handoff <run> <agent>`, and once one worker chain hands off more than
-  `orchiestra.json context.max-handoffs` (2) times the failure kind becomes
-  `context-exhausted` → ask `task-too-big`.
+  `orchiestra.json context.max-handoffs` (2) times the run stops (`blocked context-exhausted <agent>` to the launcher).
 - Counters live in `state.json` (`cycles.<stage>`, `failures.<stage>`), start at 0 and move only with
   `orch-state incr` on a real re-entry — never on resume or on a same-stage retry. `max-cycles` = maximum number of
   **re**-entries; entering once more takes `next.exhausted`.
@@ -99,7 +98,6 @@ flowchart TD
 | `validation-exhausted` | revise-tasks exhausted (default 1 re-entry → 2 revisions per loop) | accept-as-is, edited, continue, replan, abort |
 | `task-gate-exhausted` | approve-tasks rejected 3 times | continue, replan, abort |
 | `agent-failed` · `run-paused` | `agent-failure` rules | retry, abort |
-| `task-too-big` | context-exhausted | replan, abort |
 | `publish-failed` | publish failed | retry, abort |
 
 `continue` sets `cycles.<escalation.stage>-limit = count + 1` and re-enters that stage; `retry` re-spawns without
@@ -207,4 +205,4 @@ sequenceDiagram
 ```
 
 Event types written (`events.jsonl`): `stage-enter`, `stage-exit`, `spawn`, `report`, `decision`, `approval`, and when
-relevant `error`, `subagent`, `compaction`, `hook`. See [herdr.md](../herdr.md).
+relevant `error`, `subagent`, `handoff`, `cli-compaction`, `hook`. See [herdr.md](../herdr.md).

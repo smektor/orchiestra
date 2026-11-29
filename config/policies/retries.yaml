@@ -6,9 +6,8 @@
 #
 # Inputs (value source; `defaults` apply when the source is absent — counters always start at 0):
 #   stage             current stage id
-#   failure-kind      none | agent-blocked | agent-crash | no-report | context-exhausted | check-fail
-#                     (agent kinds come from child messages, see workflows/planning.yaml header;
-#                      context-exhausted = `orch-state handoff` printed "exhausted" (one worker chain handed off more than orchiestra.json context.max-handoffs times))
+#   failure-kind      none | agent-blocked | agent-crash | no-report | check-fail
+#                     (agent kinds come from child messages, see workflows/planning.yaml header)
 #   owner             log-analyzer verdict for failing checks: implementer | fix | user | flaky | none
 #   result-status     results/{task}.json status: ok | fail | blocked
 #   verdict           review summary verdict: pass | fail | none (no review yet)
@@ -67,10 +66,6 @@ rule-sets:
       when: "run-escalations >= limits.max-escalated-tasks or consecutive-task-failures >= limits.max-escalated-tasks"
       then: { action: ask-user, ask: run-paused }
       why: "two failing tasks in a row usually means the plan or environment is wrong, not the task"
-    - id: context-too-small
-      when: "failure-kind == context-exhausted"
-      then: { action: ask-user, ask: task-too-big }
-      why: "several sessions could not finish it: the task must be re-split (decomposition.yaml), not retried"
     - id: crash-once
       when: "failure-kind in [agent-crash, no-report] and failures <= limits.agent-retries"
       then: { action: retry, tier: same }
@@ -157,7 +152,6 @@ ask-user:
       ask-user:
         agent-failed: [retry, abort]
         run-paused: [retry, abort]
-        task-too-big: [replan, abort]
         limit-reached: [continue, abort]             # discovery or architect (plan-gate) exhausted
         validation-exhausted: [accept-as-is, edited, continue, replan, abort]   # revise-tasks exhausted
         task-gate-exhausted: [continue, replan, abort]                         # approve-tasks exhausted
@@ -168,7 +162,6 @@ ask-user:
         fix-ineffective: [extra-fix, edited, retry, skip, replan]
         cycles-exhausted: [extra-fix, edited, skip, replan, abort]
         agent-failed: [retry, edited, skip, replan, abort]
-        task-too-big: [replan, skip, abort]
         run-paused: [retry, replan, abort]
         merge-conflict: [retry-merge, retry, skip, abort]
         merge-failed: [retry-merge, skip, abort]

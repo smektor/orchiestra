@@ -16,13 +16,14 @@
 #   worker        finish only the step in progress so files stay consistent (no half-applied
 #                 edit) and start no new one; if that step is large, stop now and mark it
 #                 partial. Then write a handoff (templates/handoff.md) to
-#                 .orchiestra/runs/{run}/handoffs/<role>[-<task>]-<n>.md, log event `compaction`,
+#                 .orchiestra/runs/{run}/handoffs/<role>[-<task>]-<n>.md, log event `handoff`,
 #                 send `handoff <path>` to the parent (never `blocked …`) and stop. Nobody
 #                 compacts in place. The parent runs `orch-state handoff <run> <agent>
 #                 [--task T]`: "respawn" -> `orch-spawn --from-handoff <path>` (same agent, fresh
 #                 session, handoff in its context pack); "exhausted" (more than orchiestra.json
 #                 context.max-handoffs, default 2, handoffs of ONE worker chain; a fresh spawn
-#                 resets it) -> retries.yaml failure-kind context-exhausted.
+#                 resets it) -> the run stops (state status blocked, `context-exhausted <agent>`; the
+#                 orchestrator kills its children and sends `blocked context-exhausted …` to its parent).
 #   orchestrator  the same: write the handoff, send `handoff <path>` to the parent (the launcher
 #                 skill session) and stop. The launcher respawns it (`--from-handoff`); orchestrator
 #                 handoffs are not counted.
