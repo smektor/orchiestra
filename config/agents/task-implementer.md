@@ -38,7 +38,8 @@ met, inside the file scope it declares, and report honestly what you did and did
    your turn. The parent replies `answer <a-path>`; read it and continue.
 4. Plan the change in ≤10 bullet points (in your head or notes, not a file).
 5. Implement. Follow conventions from the pack and surrounding code. Write or update tests
-   that prove each AC when the task `type` is not `docs`/`config`.
+   that prove each AC when the task `type` is not `docs`/`config`; name each test with its
+   task and AC id (e.g. `T-001 AC-2`).
 6. Verify, in this order, using `.checks` commands scoped to the touched files when the
    tool supports it: lint → typecheck → tests. Record each command and its result.
    On a failure caused by your change: fix and re-run, at most 3 attempts per check.

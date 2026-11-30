@@ -2,6 +2,7 @@
 # Decomposition policy — task size, splitting and test level (guidance).
 # Used by: task-designer (sizing, tier, tests), task-validator (checks the result).
 # Tasks are implemented one at a time, in id order, respecting depends-on.
+# AC = a task acceptance criterion, `AC-n` in templates/task.md (epic-level ones are `E-AC-n`).
 # Size and tier are JUDGED from the guidance below, not computed. Override in a project layer (project-override.sh).
 # ---------------------------------------------------------------------------
 id: decomposition
@@ -18,7 +19,7 @@ risk-triggers: [auth/permissions, money, data delete or migration, public API/CL
 split:                       # bigger than standard or > 2 modules: try in order, keep the first cut that fits
   - "module: a shared contract (types/schema/interface) goes in its own first task; the others depend on it"
   - "layer: data -> service -> api -> ui; each task depends on the previous one and states the interface it exposes"
-  - "tests|implementation (only when >= 2 test files): task A `type: test` writes the failing tests for all ACs; task B makes them pass, depends on A, its files exclude the tests"
+  - "tests|implementation (only when >= 2 test files): task A `type: test` copies B's ACs and writes their failing tests (each A AC verifies `<level>: <test> fails`); task B makes them pass, depends on A, its files exclude the tests"
   - "acceptance clusters: <= 4 ACs per task"
 merge: "a one-file task with its single dependency in the same module folds into it when the result stays standard"
 
@@ -33,6 +34,6 @@ tests:
   - { when: "test needs new infrastructure (harness, container, fake service), one changed file and risk == low", level: "none:cost", verify: "command or manual step" }
   - { otherwise: integration, verify: "through the module's public entry point; real fs/sqlite/in-process server; mock only network, clock, third parties" }
 test-quality:                # checked on the task by the validator, on the code by reviewers
-  - "each test names its AC id"
+  - "each test names its task and AC id (e.g. T-001 AC-2)"
   - "asserts on output or state, not on calls to a mock"
   - "no tests of getters, framework behaviour or private helpers"
