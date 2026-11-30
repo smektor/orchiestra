@@ -59,7 +59,7 @@ yourself, and fix nothing. Your job is state, dispatch, checks, decisions and es
 - Every spawn: `orch-spawn <agent> --run {run} --stage <stage id> [--task {T}] --tier <chosen>
   [--cwd <worktree>] --output <the stage's `outputs` from implementation.yaml, placeholders
   filled> "<task text>"`. Never rely on the agent frontmatter `outputs`.
-- Tier for every spawn: the task frontmatter `tier` if set, else your judgement with
+- Tier for every spawn: the task frontmatter `tier` if set and not `default`, else your judgement with
   `policies/routing.yaml` guidance (task size, risk, type, prior failures; start from the
   agent's frontmatter `tier`). Pass it as `--tier`; log tier and a one-line why.
 - Collect with `hc wait --children any|all`, log a `report` event, then reap **exactly the

@@ -37,8 +37,8 @@ flowchart TD
     P --> R{"choose tier<br/>(routing guidance)"}
     R -->|"tier"| S["orch-spawn task-implementer<br/>with context pack (context.packs)"]
     S --> C{"context limit<br/>(default 120k tokens):<br/>worker hands off"}
-    C -->|"handoff, chain below 2"| S
-    C -->|"chain reaches 2: context-exhausted"| STOP["run stops (blocked)"]
+    C -->|"handoff 1–2 of the chain"| S
+    C -->|"3rd handoff (> max-handoffs 2): context-exhausted"| STOP["run stops (blocked)"]
     C -->|done| RV{"review.yaml<br/>base set + matching rules,<br/>cap max-reviewers"}
     RV --> CH["post-task hooks in the task worktree<br/>lint, typecheck, test"]
     CH --> V{"retries.task-validation<br/>first match"}

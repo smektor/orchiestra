@@ -12,9 +12,9 @@ Your session is the **launcher**: it starts the planning-orchestrator, relays it
 3. Create or resume the run: resume if the user names a run, or `ls .orchiestra/runs | grep '^p-'` shows an unfinished one and they confirm (`orch-state resume <run>`); otherwise `run=$(orch-state new planning <slug> [--epic <epic-id>])`.
 4. Label this terminal (if `$HC_TERMINAL_ID` set): `hc label $HC_TERMINAL_ID orch.launcher=1 orch.run=$run`.
 5. Start the orchestrator: `orch-spawn planning-orchestrator --run $run --stage intake --output .orchiestra/runs/$run/results/planning-result.md [--epic <epic-id>] "<user input / resume note>"`.
-   On resume: if a terminal labelled `orch.run=$run orch.role=planning-orchestrator` is alive, just wait on it; else spawn it, with `--from-handoff <latest handoffs/planning-orchestrator-<n>.md>` if one exists newer than the last `stage-enter`.
+   On resume: if a terminal labelled `orch.run=$run orch.role=planning-orchestrator` is alive, just wait on it; else spawn it, with `--from-handoff <latest handoffs/planning-orchestrator-<n>.md>` if one exists newer than the last `stage-enter`. If the run's status is `blocked`: show its `blocked` reason, confirm the user fixed the cause (split/replan the task), then `orch-state set $run status '"running"'` and `orch-state set $run blocked null` before respawning the orchestrator.
 6. Loop on `hc wait --children any` and handle its message:
-   - `gate <path>`: show the file (what to approve + options) to the user, wait for their decision, write it to `<path minus .md>.decision.md`, `orch-state event $run approval --data '{...}'`, reply `hc send <orch> "approval <decision-path>"`.
+   - `gate <path>`: show the file (what to approve + options) to the user, wait for their decision, write it to `<path minus .md>.decision.md`, reply `hc send <orch> "approval <decision-path>"`.
    - `question <qa-path>`: show it, collect the answer, write `qa/<n>.a.md`, reply `answer <a-path>`.
    - `handoff <path>`: remove the old terminal (`orch-reap $run --terminal <addr>`), respawn with `--from-handoff <path>`. Not counted.
    - `done <path>`: report the epic path and the next command `/orch-implement <epic-id>`. Stop.

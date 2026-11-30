@@ -117,7 +117,7 @@ tbody tr { cursor: pointer; }
 <header>
   <span class="eyebrow">orchiestra · workflow</span>
   <h1>Planning flow</h1>
-  <p class="lede">How <code>/orch-plan</code> turns a request into an approved epic with validated tasks. The <code>planning-orchestrator</code> walks the stage graph in <code>config/workflows/planning.yaml</code>: it spawns one agent per stage, maps the agent's outcome to the stage's <code>next:</code> edge, and stops at user gates. Every label on an arrow below is a real <code>next:</code> key.</p>
+  <p class="lede">How <code>/orch-plan</code> turns a request into an approved epic with validated tasks. The <code>planning-orchestrator</code> walks the stage graph in <code>config/workflows/planning.yaml</code>: it spawns one agent per stage, maps the agent's outcome to the stage's <code>next:</code> edge, and sends user gates to the launcher (the <code>/orch-plan</code> session), which shows them to the user and replies <code>approval &lt;path&gt;</code>. Every label on an arrow below is a real <code>next:</code> key.</p>
   <div class="legend">
     <span><i class="sw"></i>agent stage</span>
     <span><i class="sw gate"></i>user gate</span>
@@ -375,7 +375,7 @@ const S = [
     say:"requirements-analyst and code-researcher run in parallel. Research finds the Express middleware chain in src/api/. Requirements lists one blocking question: limit per API key or per user?",
     files:["results/requirements.md","results/research.md"], c:{}, ev:["decision routing ×2","spawn ×2","report ×2","stage-exit questions"] },
   { node:"clarify", e:["e6"], out:"answered → discovery", title:"Clarify gate",
-    say:"The orchestrator shows the blocking question. The user answers: per API key, default 100 requests per minute, configurable per plan tier.",
+    say:"The orchestrator sends a gate; the launcher shows the blocking question. The user answers: per API key, default 100 requests per minute, configurable per plan tier.",
     files:["feedback/clarify-1.md"], c:{}, ev:["stage-enter clarify","approval (answer)","stage-exit answered"] },
   { node:"discovery", e:["e2","e3","e4"], out:"ok → architect", title:"Discovery, round 2",
     say:"Discovery is re-entered, so cycles.discovery becomes 1 (limit 2). Both children rerun with clarify-1.md in their packs; no blocking questions remain.",
@@ -384,7 +384,7 @@ const S = [
     say:"planning-architect asks a question via qa/1.q.md: is there one middleware that every public route passes through? code-researcher answers in qa/1.a.md (yes, src/api/middleware/index.ts). The plan picks an in-memory token bucket.",
     files:["qa/1.q.md","qa/1.a.md","results/plan.md"], c:{ "cycles.discovery":1 }, ev:["spawn planning-architect","spawn code-researcher (service)","report","stage-exit ok"] },
   { node:"approve-plan", e:["e12"], out:"rejected → architect", title:"Plan gate: rejected",
-    say:"The user sees Summary, Risks and Open questions and rejects: the API runs on 3 instances behind a load balancer, so an in-memory limiter would allow 300 req/min. Use Redis.",
+    say:"The orchestrator sends a gate; the launcher shows Summary, Risks and Open questions. The user rejects: the API runs on 3 instances behind a load balancer, so an in-memory limiter would allow 300 req/min. Use Redis.",
     files:["feedback/plan-1.md"], c:{ "cycles.discovery":1 }, ev:["approval (rejected)","stage-exit rejected"] },
   { node:"architect", e:["e8"], out:"ok → approve-plan", title:"Architect, revised plan",
     say:"Re-entry: cycles.architect becomes 1 (plan-gate limit 3). The new plan.md uses a Redis sliding-window counter shared by all instances, with fail-open if Redis is down.",
@@ -414,7 +414,7 @@ const S = [
     say:"Options: accept-as-is, edited, continue, replan, abort. The user reads the finding, judges the 3-layer T-004 acceptable (the third layer is a one-line OpenAPI change) and picks accept-as-is.",
     files:[], c:{ "cycles.discovery":1, "cycles.architect":1, "cycles.revise-tasks":1 }, ev:["stage-enter ask-user","approval (accept-as-is)","stage-exit accept-as-is"] },
   { node:"approve-tasks", e:["e21"], out:"approved → publish", title:"Task gate: approved",
-    say:"The orchestrator shows the epic objectives, the five-task table and the path to validation-3.json. The user approves. First entry, so cycles.approve-tasks stays 0.",
+    say:"The orchestrator sends a gate; the launcher shows the epic objectives, the five-task table and the path to validation-3.json. The user approves. First entry, so cycles.approve-tasks stays 0.",
     files:[], c:{ "cycles.discovery":1, "cycles.architect":1, "cycles.revise-tasks":1 }, ev:["approval (approved)","stage-exit approved"] },
   { node:"publish", e:["e27"], out:"ok → memory-update", title:"Publish",
     say:"The draft is copied to .orchiestra/plans/rate-limit/ and every task gets status approved.",

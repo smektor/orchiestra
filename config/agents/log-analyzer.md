@@ -54,7 +54,7 @@ Your context limit is `$ORCH_CONTEXT_LIMIT` tokens (`policies/context.yaml`). Ne
 whole log over ~2000 lines (step 1). If the logs together still exceed the limit, analyse
 them in order of hook id, write each JSON as soon as it is done, and at the limit write
 `handoffs/log-analyzer-{task}-<n>.md` from `templates/handoff.md` (logs done / left),
-`hc send <parent> "handoff <path>"` and stop.
+log event `handoff`, `hc send <parent> "handoff <path>"` and stop.
 
 ## Decisions (call `orch-config get policies/...` — never decide ad hoc)
 - None beyond the owner rules above; the orchestrator applies `policies/retries.yaml`

@@ -282,7 +282,7 @@ come from `.orchiestra/orchiestra.json` → `"checks": {"lint": "pnpm lint", ...
 
 ## 10. Workflow state (`<project>/.orchiestra/runs/<run-id>/`)
 
-- `state.json` — current snapshot: `{run, workflow, stage, epic, status, tasks: {T-001: {status, cycles, tier, agent-terminal, result}}, approvals, updated}`.
+- `state.json` — current snapshot: `{run, workflow, stage, epic, status (may be `blocked`, with a `blocked` reason, after an exhausted handoff chain), tasks: {T-001: {status, cycles, tier, agent-terminal, result}}, approvals, updated}`.
 - `events.jsonl` — append-only: `{ts, run, type, stage, task, agent, terminal, data}`;
   types: `stage-enter, stage-exit, spawn, report, decision, hook, approval, error, subagent, handoff, cli-compaction`.
 - state.json also carries `run-base`, `branch`, `escalation`, per task

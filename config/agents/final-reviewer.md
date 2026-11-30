@@ -70,7 +70,7 @@ Your context limit is `$ORCH_CONTEXT_LIMIT` tokens (`policies/context.yaml`). La
 read the diff per file with `git diff <run-base> -- <file>`, never whole; read
 task bodies only for their acceptance sections. At the limit write
 `handoffs/final-reviewer-<n>.md` from `templates/handoff.md` (E-AC verdicts so far,
-files reviewed / left), `hc send <parent> "handoff <path>"` and stop.
+files reviewed / left), log event `handoff`, `hc send <parent> "handoff <path>"` and stop.
 
 ## Done / stop conditions
 - Done: every E-AC has a verdict; report written and reported.

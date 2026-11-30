@@ -72,7 +72,8 @@
     "counters": "All counters start at 0 (absent = 0) and are never incremented by resume. cycles.<stage> = re-entries of a stage with max-cycles (planning: cycles.discovery, cycles.architect, cycles.revise-tasks, cycles.approve-tasks); cycles.<stage>-limit overrides the bound after a user `continue`. tasks.<T>.cycles = fix cycles; fix-limit / cycles.final-limit start from orchiestra.json limits and grow by 1 per user `extra-fix`. failures.<stage> is the non-task equivalent.",
     "escalation": "{stage, task, ask} set before entering an ask-user gate; cleared after the answer.",
     "task-status": "pending | running | review | checks | fixing | merging | done | escalated | skipped | failed",
-    "run-status": "running | waiting-user | done | aborted | replan | failed",
+    "run-status": "running | waiting-user | blocked | done | aborted | replan | failed",
+    "blocked": "reason the run stopped (e.g. `context-exhausted <agent> [<task>]`, set by orch-state handoff); null while running.",
     "final": "Epic-level pseudo-task, written by orch-worktree (create at the first final-checks / merge at integrate). orch-spawn --task final|epic uses .final.worktree as cwd. Its only counter is cycles.final-fix (bound cycles.final-limit); there is no cycles.final.",
     "worktree": "Worktree paths are <orchiestra.json worktree.dir>/<project-name>/<run>/<task>, outside the project tree; task branches are orch-task/<run>/<T>, the integration branch is orch/<run>."
   }

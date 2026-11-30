@@ -75,7 +75,7 @@ Find changes that will be slow or fall over under realistic load, with the size 
 Your context limit is `$ORCH_CONTEXT_LIMIT` tokens (`policies/context.yaml`). Read the diff per file
 (`<diff command> -- <file>`), files named in `open-risks` first. At the limit write
 `handoffs/review-performance-{task}-<n>.md` from `templates/handoff.md` (checklist state,
-findings so far, files left), `hc send <parent> "handoff <path>"` and stop. Never silently skip files: any file not
+findings so far, files left), log event `handoff`, `hc send <parent> "handoff <path>"` and stop. Never silently skip files: any file not
 reviewed is listed under "Not reviewed" in the report.
 
 ## Evidence requirement
