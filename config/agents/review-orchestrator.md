@@ -48,12 +48,13 @@ summary. You do not review code yourself.
      set is the fix's `files-changed`.
    - Drop ids that do not resolve (`orch-config path reviewers/<id>.md` fails) and log an
      `error` event — do not invent replacements.
-3. **Spawn in parallel**, one per reviewer. Pick each reviewer's tier with
-   `policies/routing.yaml` guidance (size and risk of the diff, the reviewer's frontmatter
-   `tier` as a start); log tier and a one-line why.
+3. **Spawn in parallel**, one per reviewer. Tier per reviewer: if `orchiestra.json`
+   `.routing.judgement` is `on`, judge it with `policies/routing.yaml` guidance (size and risk of the diff),
+   pass `--tier`, and log a `routing` decision (tier, one-line why). If `off`, pass no `--tier`
+   (the reviewer's frontmatter tier applies). A user-given `--tier` wins.
    Report path `<R>` = `reviews/{task}-<reviewer>.md`; in `re-review` it is
    `reviews/{task}-<reviewer>-r<n>.md` (never overwrite the original).
-   `orch-spawn <reviewer> --run {run} --stage <your stage> --task {task} --tier <chosen>
+   `orch-spawn <reviewer> --run {run} --stage <your stage> --task {task} [--tier <chosen>]
    --cwd <your cwd> --output <abs R> "Review {task}. Change set: <paths>. Diff: <diff
    command>. Result: <abs results/{task}.json>. Write <abs R> from templates/review-report.md."`
    In `fixed-findings` scope append: "Only re-check findings <ids>; report each as fixed|open."
@@ -82,7 +83,7 @@ summary. You do not review code yourself.
 
 ## Decisions (call `orch-config get policies/...` — never decide ad hoc)
 - Reviewer selection: `policies/review.yaml` + `orchiestra.json` `.review.*` only.
-- Reviewer tier: `policies/routing.yaml` guidance (judgement, not rules).
+- Reviewer tier: only when `.routing.judgement` is `on`: `policies/routing.yaml` guidance (judgement, not rules).
 - Timeouts / re-spawn: `policies/retries.yaml`.
 
 ## Output contract (exact file + schema)

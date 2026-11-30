@@ -110,7 +110,7 @@ stages:
       pass: merge
       fix: fix
       rerun-checks: checks                 # flaky: once, no cycle consumed
-      retry: implement                     # implementer failure: fresh worktree (remove + create), tier per routing guidance
+      retry: implement                     # implementer failure: fresh worktree (remove + create), tier per routing.judgement (on: judged; off: one above the failed attempt)
       accept-with-notes: merge             # only minor/nit left after cycles exhausted
       ask-user: ask-user
 

@@ -1,11 +1,13 @@
 # ---------------------------------------------------------------------------
 # Routing guidance — which model TIER an agent spawn gets.
-# This is a RECOMMENDATION, not a rule engine: the orchestrator reads it, judges the
+# This is a RECOMMENDATION, not a rule engine: when `routing.judgement` is on the orchestrator reads it, judges the
 # problem in front of it, and passes the chosen tier to `orch-spawn --tier`.
 # A wrong pick now and then is fine — the user can always re-run with an explicit tier.
 #
-# Precedence: explicit --tier from the user > task frontmatter `tier:` (set by
-# task-designer) > orchestrator's judgement using this guidance > agent frontmatter `tier`.
+# Read ONLY when orchiestra.json `routing.judgement` is `on`. Two separate chains:
+#   on : explicit user --tier > orchestrator's judgement using this guidance
+#        (task and agent frontmatter `tier` are not consulted)
+#   off: explicit --tier > task frontmatter `tier:` (task-designer) > agent frontmatter `tier` > standard
 # The tier maps to a concrete model per runtime in runtimes/<runtime>.json (`models`).
 # Log every choice: orch-state event <run> decision --data
 #   '{"policy":"routing","tier":"<tier>","why":"<one line>"}'
@@ -13,10 +15,12 @@
 id: routing
 
 tiers:
-  fast: "mechanical or retrieval work: lookups, log triage, small docs/config edits, short low-risk reviews"
-  standard: "normal feature and bugfix work, most reviews, coordination"
-  deep: "solution design, ambiguous or novel problems, cross-cutting or hard-to-undo changes, epic-wide review"
+  fast: "simple, untangled work in few files: tests, easy implementation, small docs/config edits, lookups, log triage, short low-risk reviews"
+  standard: "the normal case: a feature or bugfix of one coherent, well-scoped task, most reviews, coordination"
+  deep: "RARE: only very big AND complex work (tangled, spread across many files/modules, ambiguous or hard to undo), solution design, epic-wide review. Prefer splitting the task so deep is not needed"
 
+# Task sizing (task-designer): prefer many small tasks that suit ONE agent over one big task.
+# If a task looks deep, first try to split it (policies/decomposition.yaml); keep deep only when it cannot be split.
 signals: [size of the change, complexity, ambiguity, how hard it is to undo, prior failures]
 
 default: standard          # when unsure

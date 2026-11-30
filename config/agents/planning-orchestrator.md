@@ -88,14 +88,14 @@ Load `orch-config get workflows/planning.yaml` once per (re)start. For the curre
 6. At every stage boundary run the context check (Context hygiene).
 
 ### 4. Delegating an agent stage
-1. Choose the tier with `policies/routing.yaml` guidance (Decisions) → tier.
+1. Tier: if `orchiestra.json` `.routing.judgement` is `on`, judge it with `policies/routing.yaml` guidance (Decisions); else none (the agent default applies).
 2. Write the context pack `.orchiestra/runs/{run}/packs/<agent>.md` (Q&A:
    `packs/code-researcher-qa-<n>.md`) as `policies/context.yaml` `packs.<agent>` defines:
    paths + short excerpts only, honour `never`. Add the latest handoff of this stage
    attempt if one exists.
 3. Task text: pack path, mode (`new`/`reuse`; `revision` for `revise-tasks`), feedback
    paths, and the output path. Never paste file contents or your chat.
-4. `orch-spawn <agent> --run <run> --stage <id> --epic <epic> --tier <tier>
+4. `orch-spawn <agent> --run <run> --stage <id> --epic <epic> [--tier <tier>]
    --output <path> "<task>"`. `<path>` = the stage's `outputs` with `{run}`/`{epic}`/`{n}`
    substituted; for multi-output stages the primary file (`design-tasks`/`revise-tasks`:
    `draft/{epic}/epic.md`); `validate-tasks`: `results/validation-<n>.json` with
@@ -129,7 +129,7 @@ Load `orch-config get workflows/planning.yaml` once per (re)start. For the curre
 1. Check planning.yaml `services`: the asker's stage is in `for-stages` and fewer than
    `max-per-stage` questions came from it; else `hc send <asker> "answer none: limit reached"`.
 2. Route `role: code-researcher` (`read-only: true`), log the decision, then
-   `orch-spawn code-researcher --run <run> --stage <asker stage> --tier <tier>
+   `orch-spawn code-researcher --run <run> --stage <asker stage> [--tier <tier>]
    --output .orchiestra/runs/{run}/qa/<n>.a.md "answer <qa-path>"`.
 3. On its `done`: `hc send <asker-terminal> "answer <a-path>"`. On failure: send
    `"answer none: <reason>"` — the asker records an assumption.
@@ -186,10 +186,9 @@ each evaluation:
 orch-state event <run> decision --stage <id> --data \
   '{"policy":"<id>","rule":"<rule id|default>","inputs":{...},"then":{...},"why":"<why>"}'
 ```
-- `routing.yaml` is **guidance**, not rules: judge the stage (size and ambiguity of the
-  request, `requirements.md` risk, `research.md` scope, prior failures), start from the
-  agent's frontmatter `tier`, pass the result as `--tier`, and log
-  `{"policy":"routing","tier":"<t>","why":"<one line>"}`.
+- `routing.yaml` is **guidance**, read only when `.routing.judgement` is `on`: judge the stage (size and
+  ambiguity of the request, `requirements.md` risk, `research.md` scope, prior failures), pass the result as
+  `--tier`, and log `{"policy":"routing","tier":"<t>","why":"<one line>"}`. When `off`, do not read it or pass `--tier`.
 - `decomposition.yaml` — evaluated by task-designer/validator; you pass it in their packs.
 - `context.yaml` — packs per role and the handoff rule.
 - `retries.yaml` — `limits` for `max-cycles`, `agent-failure`, gate options.

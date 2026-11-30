@@ -16,6 +16,8 @@ for f in "$C"/*.json "$C"/runtimes/*.json "$C"/hooks/hooks.json "$C"/templates/*
   [[ -f "$f" ]] || continue; jq -e . "$f" >/dev/null 2>&1 && ok "json ${f#$C/}" || bad "invalid json ${f#$C/}"; done
 for f in "$C"/runtimes/*.json; do
   jq -e '.id and .command and (.models|has("fast","standard","deep")) and .capabilities and has("render-agents")' "$f" >/dev/null 2>&1 || bad "runtime shape ${f#$C/}"; done
+# routing switch
+[[ "$(jq -r '.routing.judgement // "off"' <<<"$EFF_CFG")" =~ ^(on|off)$ ]] && ok "routing.judgement" || bad "orchiestra.json: routing.judgement must be on|off"
 # agents
 roles="planning-orchestrator requirements-analyst code-researcher planning-architect task-designer task-validator implementation-orchestrator task-implementer review-orchestrator fix-agent log-analyzer final-reviewer memory-manager flow-improver reviewer"
 caps="read write shell web memory delegate"

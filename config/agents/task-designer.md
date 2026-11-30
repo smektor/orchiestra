@@ -42,7 +42,7 @@ codebase — and so that "done" is objectively checkable.
      `depends-on` (ids or `none`), `files` (every path/glob it may create or modify),
      `read-files`, `modules`, `estimate-files`, `estimate-tokens` (template formula),
      `acceptance` (AC ids), `test-first`, `reviewers: default`, `tier` (fast | standard | deep,
-     judged with `policies/routing.yaml` guidance from the task's size and complexity).
+     judge it per task using the `policies/routing.yaml` guidance (guidance, not a rule engine); always write a concrete value, never `default`. `deep` only for very big and complex tasks that could not be split; simple, untangled work in few files (tests, easy implementation) is `fast`. Used when `.routing.judgement` is `off`, ignored when `on`).
    - `## Goal` (behaviour, 1 paragraph); `## Acceptance criteria`: `AC-n: given/when/then
      — verify: <test name or exact command>` — no "works correctly", "clean", "as needed";
      `## Implementation notes` (approach from the plan, patterns as `path:line`, exact

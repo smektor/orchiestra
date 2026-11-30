@@ -125,7 +125,7 @@ orch-spawn <agent-id> --run <run-id> --stage <stage> [--epic E] [--task T] \
 `*` means one file per item. `--cwd` defaults to the task worktree (`tasks.<T>.worktree`); `--task final|epic` uses
 `.final.worktree`. For prompt-mode `agent`, `orch-spawn` passes the **effective** agent (`orch-config get agents/<id>.md`,
 rendered for the runtime) inline: `claude --agents '<json>' --agent orch-<id>`, so project patches apply in worktrees too.
-It resolves tier (explicit `--tier`, chosen by the orchestrator > agent default) → model via the runtime map,
+It resolves tier (explicit `--tier`, from the orchestrator's judgement (`on`) or the task tier (`off`) > agent default) → model via the runtime map,
 builds the command, and runs:
 ```bash
 hc run --bg --outlive-parent --name orch-<HHMM-slug>-<agent>[-<task>][-<n>] --cwd <worktree|project> \
@@ -245,7 +245,7 @@ rule-sets:
 ```
 Exception — `routing.yaml` is **guidance**, not rules: it describes what `fast | standard | deep` are for,
 the signals to weigh, a default (`standard`) and examples. The task-designer sets each task's `tier`; the
-orchestrator uses it or judges one, passes `--tier`, and logs the tier with a one-line why.
+orchestrator reads it only when `routing.judgement` is `on` (then judges every spawn, ignores task/agent tier, passes `--tier` and logs the why); when `off` the chain is `--tier` > task tier > agent tier.
 Variants: `retries.yaml` groups rules as `rule-sets.<name>.{rules,default}`;
 `decomposition.yaml` adds sections `limits, strategies, merge, parallelism`;
 `review.yaml` uses `accumulate: true`. The `when` expression language is defined once in the

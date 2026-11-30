@@ -9,7 +9,7 @@ orch-state event <run> decision --stage <stage> --task <T> \
   --data '{"policy":"retries","rule":"fix-cycle","then":{"action":"fix"},"why":"..."}'
 ```
 
-The one exception is `routing.yaml`: it is **guidance**, not rules — the orchestrator judges the tier (§1).
+The one exception is `routing.yaml`: it is **guidance**, not rules — the orchestrator judges the tier only when `routing.judgement` is `on` (§1).
 
 Five policies make up one pipeline. The `when` expression language (comparisons, `and/or/not`, `in [..]`,
 `paths any-match|all-match [globs]`) is shared by the rule policies. Two reference forms:
@@ -21,7 +21,7 @@ an input with neither value nor default makes its comparison false. Never guess 
 | Policy | Question it answers | Evaluated by | When |
 |---|---|---|---|
 | `decomposition.yaml` | Is this task too big? How to split? May these run in parallel? | task-designer / task-validator (size), orchestrator (parallelism) | planning; every `dispatch` |
-| `routing.yaml` | Which model tier for this spawn? (guidance, judged) | task-designer (per task), orchestrators | before **every** `orch-spawn` |
+| `routing.yaml` | Which model tier for this spawn? (guidance, judged only when `routing.judgement` is `on`) | task-designer (per task), orchestrators | before every `orch-spawn` (`on`) |
 | `review.yaml` | Which reviewers run, and what verdict? | review-orchestrator | `review`, `re-review`, `final-review` |
 | `context.yaml` | When to hand off (one token limit) | every agent for itself | stage boundaries / while working |
 | `retries.yaml` | After a failure: retry, fix, escalate or ask the user? | orchestrators | `validate`, `final-validate`, any agent failure |
@@ -57,11 +57,14 @@ flowchart TD
 Routing is a **recommendation**, not a rule engine. `routing.yaml` says what each tier is for (`fast`: mechanical or
 retrieval work; `standard`: normal feature/bugfix work and most reviews; `deep`: design, ambiguous or cross-cutting,
 hard-to-undo work), which signals to weigh (size, complexity, ambiguity, reversibility, prior failures), a default
-(`standard` when unsure) and a few examples. The task-designer writes a `tier` into every task; the orchestrator uses it,
-or judges one itself for spawns without a task, starting from the agent's frontmatter `tier`. On a retry it may go one
-tier up. It logs `{"policy":"routing","tier":"<t>","why":"<one line>"}`.
+(`standard` when unsure) and a few examples. The switch `routing.judgement` in `orchiestra.json` selects one of two separate chains:
 
-Precedence: explicit `--tier` from the user > task frontmatter `tier` > orchestrator judgement > agent default. A wrong
+- `on`: the orchestrator judges every spawn's tier from `routing.yaml`; task and agent frontmatter `tier` are not
+  consulted. It logs `{"policy":"routing","tier":"<t>","why":"<one line>"}`.
+- `off` (default): no judgement. Task frontmatter `tier` (the task-designer's judgement from `routing.yaml` guidance) > agent frontmatter `tier` > `standard`.
+  A retry passes one tier above the failed attempt, logged as a `routing` event.
+
+An explicit `--tier` from the user wins in both modes. A wrong
 pick now and then is acceptable — re-run with an explicit `--tier`. The tier maps to a model through
 `runtimes/<runtime>.json` (`claude-code`: haiku / sonnet / opus).
 

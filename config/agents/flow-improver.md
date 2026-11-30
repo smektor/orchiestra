@@ -30,7 +30,7 @@ that would have prevented it, with evidence. Humans decide; you only propose.
 2. Compute metrics with `jq` over `events.jsonl` (per run and totals):
    - **retries**: `spawn` events per (stage, task) − 1; rate = tasks with >0 retries / tasks.
    - **escalations**: `decision` events where `policy=="routing"` and the tier rose
-     on a retry; group by role.
+     on a retry (logged in both judgement modes); group by role.
    - **review findings by reviewer**: from `reviews/*-<reviewer>.md` / summaries:
      count by reviewer × severity; ratio of findings later fixed vs dismissed.
    - **gate rejections**: `approval` events with `decision=="rejected"`, by gate;

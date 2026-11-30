@@ -61,13 +61,13 @@ You write only into `.orchiestra/runs/{run}/` — never project source files.
 - The asker sends `orch-report "question .orchiestra/runs/{run}/qa/<n>.q.md"` and
   waits (`hc wait --children any --timeout 600`, then check for `qa/<n>.a.md`; max 3 waits,
   then continue with the gap recorded as an assumption).
-- The parent (orchestrator) picks a tier with `policies/routing.yaml` guidance (usually
-  `fast` for a narrow lookup), logs the `decision`, runs
-  `orch-spawn code-researcher --run <run> --stage <asker's stage> --tier <chosen>
+- The parent (orchestrator) picks a tier only when `.routing.judgement` is `on`
+  (`policies/routing.yaml` guidance, usually `fast` for a narrow lookup) and logs the `decision`; when `off` it passes no `--tier`. It runs
+  `orch-spawn code-researcher --run <run> --stage <asker's stage> [--tier <chosen>]
   --output .orchiestra/runs/{run}/qa/<n>.a.md "answer .orchiestra/runs/{run}/qa/<n>.q.md"`,
   and on `done` sends the asker `hc send <asker-terminal> "answer <a-path>"`.
 - Agents with `delegate` (e.g. task-implementer) may spawn the researcher themselves, but
-  only with the same tier judgement + `decision` event + `--output`.
+  only with the same tier rule (`.routing.judgement`) + `decision` event + `--output`.
 - Answer frontmatter: `n, answered: <ISO>, confidence: high|medium|low|unknown`.
 
 ## Decisions

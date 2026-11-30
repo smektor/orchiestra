@@ -27,7 +27,7 @@ tier: standard
   estimate-tokens: 20000 + 8000*estimate-files + 3000*read-files (decomposition.yaml)
   acceptance:      ids of the criteria below (1..7)
   reviewers:       `default` (policies/review.yaml) or a comma list of reviewer ids
-  tier:            fast | standard | deep — chosen by task-designer with policies/routing.yaml
+  tier:            fast | standard | deep — chosen by task-designer from policies/routing.yaml guidance, always concrete
                    guidance (`default` = let the orchestrator judge)
   Required keys: id, epic, title, status, type, risk, files, estimate-files, estimate-tokens, acceptance.
   Optional (may be `none`/`default`/empty): depends-on, read-files, modules, test-first, reviewers, tier;

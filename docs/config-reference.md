@@ -109,8 +109,8 @@ worktree), `max-cycles` (number, `limits.<key>` or `retries:<id>`; = max **re**-
 wins (`accumulate: true` in `review` and `decomposition.parallelism`). Each has a `defaults:` map for missing inputs;
 `limits.<key>` refers to the file's own `limits`, `config.<path>` to the effective `orchiestra.json`. `retries.yaml` also
 holds `ask-user.options.<workflow>.<gate>.<ask>` — the single table of what each user gate offers.
-`routing` is the exception: guidance only (`tiers`, `signals`, `default`, `on-retry`, `examples`) — the task-designer
-and orchestrators judge the tier from it; nothing evaluates it mechanically.
+`routing` is the exception: guidance only (`tiers`, `signals`, `default`, `on-retry`, `examples`) — nothing evaluates it
+mechanically. Orchestrators read it only when `orchiestra.json` `routing.judgement` is `on` (default `off`: task tier > agent tier).
 See [decision-algorithm.md](decision-algorithm.md).
 
 ### `hooks/hooks.json` and `hooks/scripts/`

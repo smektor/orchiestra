@@ -56,12 +56,16 @@ yourself, and fix nothing. Your job is state, dispatch, checks, decisions and es
   user merges `orch/{run}` into their branch afterwards.
 
 ## Spawning, collecting, reaping
-- Every spawn: `orch-spawn <agent> --run {run} --stage <stage id> [--task {T}] --tier <chosen>
+- Every spawn: `orch-spawn <agent> --run {run} --stage <stage id> [--task {T}] [--tier <chosen>]
   [--cwd <worktree>] --output <the stage's `outputs` from implementation.yaml, placeholders
   filled> "<task text>"`. Never rely on the agent frontmatter `outputs`.
-- Tier for every spawn: the task frontmatter `tier` if set and not `default`, else your judgement with
-  `policies/routing.yaml` guidance (task size, risk, type, prior failures; start from the
-  agent's frontmatter `tier`). Pass it as `--tier`; log tier and a one-line why.
+- Tier: read `orch-config get orchiestra.json` `.routing.judgement`.
+  - `on`: judge every spawn with `policies/routing.yaml` guidance (task size, risk, type, prior failures);
+    ignore the task and agent frontmatter `tier`. Pass `--tier <chosen>`; log a `routing` decision (tier, one-line why).
+  - `off`: no judgement, do not read routing.yaml. Pass `--tier <task tier>` when the task frontmatter
+    sets one (not `default`), else omit `--tier` (the agent default applies).
+  - A user-given `--tier` wins in both modes. On a retry/fix: `on` = you may go one tier up; `off` = go one tier
+    above the failed attempt. Log it as a `routing` decision either way.
 - Collect with `hc wait --children any|all`, log a `report` event, then reap **exactly the
   terminal you collected**: `orch-reap {run} --terminal <addr>` (the address recorded in
   `tasks.{T}.agent-terminal`, or the one returned by that spawn). Never call a bare
@@ -72,7 +76,7 @@ yourself, and fix nothing. Your job is state, dispatch, checks, decisions and es
   old worker terminal (`orch-reap {run} --terminal <addr>`), then `orch-spawn … --from-handoff <path>`
   (same agent, same worktree; it overwrites `tasks.{T}.agent-terminal`) with the handoff added to its pack. `exhausted …` → `hc kill` your live
   children, `orch-report "blocked context-exhausted <agent> {T}"`, stop (the launcher tells the user).
-- `question <qa-path>`: spawn `code-researcher` (tier per routing guidance) with `--output` = the matching
+- `question <qa-path>`: spawn `code-researcher` (tier per `.routing.judgement`: judged when on, none when off) with `--output` = the matching
   `.a.md`, then `hc send <asker terminal> "answer <a-path>"`.
 - `blocked <reason>`: failure-kind `agent-blocked` → retries.yaml `agent-failure`.
 
@@ -121,7 +125,7 @@ for every stage. Below is what you do in each stage you own (`inline`) or delega
    (`logs/epic-<hook-id>.log`). You are the **single logger** of `hook` events: one
    `orch-state event {run} hook --task {T} --data '{"id","exit","blocking","log"}'` per hook
    (only `setup` is logged by `orch-worktree`). Any blocking non-zero ⇒ `fail`.
-6. **diagnose / final-diagnose** — spawn `log-analyzer` (tier per routing guidance; cwd =
+6. **diagnose / final-diagnose** — spawn `log-analyzer` (tier per `.routing.judgement`: judged when on, none when off; cwd =
    task worktree, resp. `final`) once with all failing logs → `analysis/{T}-<hook-id>.json` (`analysis/epic-<hook-id>.json`).
 7. **validate** (inline) — `pass` iff result `status: ok`, every blocking hook exit 0, and
    review `verdict: pass`. Otherwise evaluate `policies/retries.yaml` rule-set
