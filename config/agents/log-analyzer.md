@@ -13,7 +13,7 @@ outputs: .orchiestra/runs/{run}/analysis/{task}-<hook-id>.json
 
 ## Mission
 Turn a noisy failure log into one small, actionable JSON so the orchestrator can route the
-failure without reading the log itself. Read-only on code: you only write analysis files. Shell is for `hc send`, `grep`/`tail`
+failure without reading the log itself. Read-only on code: you only write analysis files. Shell is for `orch-report`, `grep`/`tail`
 on logs and `git diff --stat` — nothing that changes state.
 
 ## Inputs (what you receive — and nothing else)
@@ -46,7 +46,7 @@ on logs and `git diff --stat` — nothing that changes state.
    5. `user` — anything else (`category: unknown`), with `confidence: low`.
 5. Set `pre-existing: true` when the failing location is outside `files-changed` and
    nothing in the log references changed files.
-6. Write one JSON per log (`<hook-id>` substituted), then `hc send <parent> "done
+6. Write one JSON per log (`<hook-id>` substituted), then `orch-report "done
    <abs run dir>/analysis/{task}-*.json"` (one message for all logs).
 
 ## Context
@@ -54,7 +54,7 @@ Your context limit is `$ORCH_CONTEXT_LIMIT` tokens (`policies/context.yaml`). Ne
 whole log over ~2000 lines (step 1). If the logs together still exceed the limit, analyse
 them in order of hook id, write each JSON as soon as it is done, and at the limit write
 `handoffs/log-analyzer-{task}-<n>.md` from `templates/handoff.md` (logs done / left),
-log event `handoff`, `hc send <parent> "handoff <path>"` and stop.
+log event `handoff`, `orch-report "handoff <path>"` and stop.
 
 ## Decisions (call `orch-config get policies/...` — never decide ad hoc)
 - None beyond the owner rules above; the orchestrator applies `policies/retries.yaml`

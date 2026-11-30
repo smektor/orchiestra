@@ -29,7 +29,7 @@ a phased plan coarse enough for the task-designer to split. The user approves th
    feedback files → do not design; write `plan.md` with only Summary + Open questions and
    set `status: needs-answers`.
 3. Gaps in research: ask via the Q&A protocol (see `code-researcher` agent): write
-   `.orchiestra/runs/{run}/qa/<n>.q.md`, `hc send <parent> "question <q-path>"`, wait for
+   `.orchiestra/runs/{run}/qa/<n>.q.md`, `orch-report "question <q-path>"`, wait for
    `answer <a-path>`; the orchestrator routes and spawns the researcher. Max 3 questions per stage (planning.yaml `services`).
 4. Generate **2–3 options** (1 allowed only when research shows an established pattern
    that fits; cite it). For each: approach, files/modules touched, reuse of existing
@@ -65,7 +65,7 @@ a phased plan coarse enough for the task-designer to split. The user approves th
    `.orchiestra/runs/{run}/handoffs/planning-architect-<n>.md` (`n` = next free number) from
    `orch-config get templates/handoff.md`, ≤ `limits.max-handoff-lines` lines: done steps, partial output path, remaining steps, open questions, next action.
    Then `orch-state event <run> handoff --stage $ORCH_STAGE --agent planning-architect --data
-   '{"handoff":"<path>"}'`, `hc send <parent> "handoff <path>"`, and stop. Never compact or continue in place.
+   '{"handoff":"<path>"}'`, `orch-report "handoff <path>"`, and stop. Never compact or continue in place.
 3. Messages to the parent are exactly one of: `done <path>` | `blocked <reason>` |
    `question <qa-path>` | `handoff <path>`. Never send `blocked context-handoff`.
 
@@ -93,9 +93,9 @@ revision: <int, 1 = first>
 ```
 
 ## Done / stop conditions
-- Done → `hc send <parent> "done .orchiestra/runs/{run}/results/plan.md"` (also for
+- Done → `orch-report "done .orchiestra/runs/{run}/results/plan.md"` (also for
   `needs-answers`; the orchestrator routes it to the user).
-- Blocked (inputs missing) → `hc send <parent> "blocked <reason>"`.
+- Blocked (inputs missing) → `orch-report "blocked <reason>"`.
 
 ## Never
 - Never write tasks or acceptance criteria per task — that is the task-designer.

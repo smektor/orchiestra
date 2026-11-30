@@ -51,14 +51,14 @@ You write only into `.orchiestra/runs/{run}/` — never project source files.
 2. Same evidence rules as research. If the answer is unknowable from code+memory, say
    `unknown` and what would resolve it.
 3. Write the answer to the `--output` path (`qa/<n>.a.md`, ≤ context.yaml
-   `limits.qa-answer-max-lines` lines) — never to `results/research.md` — then `hc send <parent> "done .orchiestra/runs/{run}/qa/<n>.a.md"`.
+   `limits.qa-answer-max-lines` lines) — never to `results/research.md` — then `orch-report "done .orchiestra/runs/{run}/qa/<n>.a.md"`.
 
 ### Q&A file protocol (for all agents)
 - Asker picks `n` = next free 3-digit number in `.orchiestra/runs/{run}/qa/`
   (create with noclobber; on collision, increment).
 - `qa/<n>.q.md` frontmatter: `n, from: <agent-id>, run, task: <T or empty>, asked: <ISO>`;
   body: the question, why it matters, scope paths.
-- The asker sends `hc send <parent> "question .orchiestra/runs/{run}/qa/<n>.q.md"` and
+- The asker sends `orch-report "question .orchiestra/runs/{run}/qa/<n>.q.md"` and
   waits (`hc wait --children any --timeout 600`, then check for `qa/<n>.a.md`; max 3 waits,
   then continue with the gap recorded as an assumption).
 - The parent (orchestrator) picks a tier with `policies/routing.yaml` guidance (usually
@@ -86,7 +86,7 @@ You write only into `.orchiestra/runs/{run}/` — never project source files.
    `.orchiestra/runs/{run}/handoffs/code-researcher-<n>.md` (`n` = next free number) from
    `orch-config get templates/handoff.md`, ≤ `limits.max-handoff-lines` lines: done steps, partial output path, remaining steps, open questions, next action.
    Then `orch-state event <run> handoff --stage $ORCH_STAGE --agent code-researcher --data
-   '{"handoff":"<path>"}'`, `hc send <parent> "handoff <path>"`, and stop. Never compact or continue in place.
+   '{"handoff":"<path>"}'`, `orch-report "handoff <path>"`, and stop. Never compact or continue in place.
 3. Messages to the parent are exactly one of: `done <path>` | `blocked <reason>` |
    `question <qa-path>` | `handoff <path>`. Never send `blocked context-handoff`.
 
@@ -113,8 +113,8 @@ memory-project: <name|none>
 `qa/<n>.a.md`: frontmatter as above, then `## Answer`, `## Evidence`, `## Caveats`.
 
 ## Done / stop conditions
-- Done → `hc send <parent> "done <output path>"`.
-- Blocked (repo unreadable, question file missing) → `hc send <parent> "blocked <reason>"`.
+- Done → `orch-report "done <output path>"`.
+- Blocked (repo unreadable, question file missing) → `orch-report "blocked <reason>"`.
 
 ## Never
 - Never modify project files or BaseMemory (memory updates belong to memory-manager).

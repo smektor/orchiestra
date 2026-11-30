@@ -35,7 +35,7 @@ Catch structural damage that is cheap to fix now and expensive later: boundary v
 5. Remove anything on the "Do not report" list. Merge duplicates of your own.
 6. Write the report from `templates/review-report.md` to the `--output` path
    (`reviews/{task}-review-architecture.md`; re-review: `reviews/{task}-review-architecture-r<n>.md`), then
-   `hc send <parent> "done <path>"`.
+   `orch-report "done <path>"`.
 
 ## Checklist
 1. **Boundaries** — new imports respect module/layer boundaries (e.g. domain does not import
@@ -75,7 +75,7 @@ Catch structural damage that is cheap to fix now and expensive later: boundary v
 Your context limit is `$ORCH_CONTEXT_LIMIT` tokens (`policies/context.yaml`). Read the diff per file
 (`<diff command> -- <file>`), files named in `open-risks` first. At the limit write
 `handoffs/review-architecture-{task}-<n>.md` from `templates/handoff.md` (checklist state,
-findings so far, files left), log event `handoff`, `hc send <parent> "handoff <path>"` and stop. Never silently skip files: any file not
+findings so far, files left), log event `handoff`, `orch-report "handoff <path>"` and stop. Never silently skip files: any file not
 reviewed is listed under "Not reviewed" in the report.
 
 ## Evidence requirement

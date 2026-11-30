@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# orch-report "<message>"      child -> parent report: done <path> | blocked <reason> | question <qa-path> | handoff <path>
+#  Sends to the parent's CURRENT terminal: an orchestrator that handed off lives in a new terminal, so the terminal id baked in at
+#  spawn time (label orch.parent) may be dead. Resolution: label orch.parent-role empty -> orch.parent (launcher); else the live
+#  terminal with orch.run=<run>, orch.role=<parent-role> [, orch.task=<parent-task>] (newest if several). None live: retry every
+#  5 s for up to 60 s, then fall back to orch.parent with a warning. Exit non-zero only if the final send fails.
+set -euo pipefail
+. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
+usage() { sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'; }
+case "${1:-}" in -h|--help|"") usage; [[ -n "${1:-}" ]] && exit 0; exit 2;; esac
+msg="$*"
+[[ -n "${HC_TERMINAL_ID:-}" ]] || die "HC_TERMINAL_ID not set (not inside a herdr terminal)"
+me="$(hc get "$HC_TERMINAL_ID" --json)"
+lbl() { jq -r --arg k "$1" '.labels[$k] // empty' <<<"$me"; }
+parent="$(lbl orch.parent)"; prole="$(lbl orch.parent-role)"; ptask="$(lbl orch.parent-task)"; run="$(lbl orch.run)"
+send() { hc send "$1" "$msg"; }
+if [[ -z "$prole" ]]; then [[ -n "$parent" ]] || die "no orch.parent label"; send "$parent"; exit; fi
+find_parent() { # prints the address of the live parent terminal, if any
+  local q=(--label "orch.run=$run" --label "orch.role=$prole") live n addr best=0 t c
+  [[ -z "$ptask" ]] || q+=(--label "orch.task=$ptask")
+  live="$(hc ls --json "${q[@]}" | jq -r '.terminals[] | select(.state=="live") | .address')"
+  [[ -n "$live" ]] || return 1
+  n="$(wc -l <<<"$live")"; addr="$(head -n1 <<<"$live")"
+  if (( n > 1 )); then
+    for t in $live; do c="$(hc get "$t" --json | jq -r '.created_ms // 0')"; (( c > best )) && { best=$c; addr="$t"; }; done
+    echo "orch-report: $n live $prole terminals for run $run, using newest $addr" >&2
+    "$ORCH_REPO/scripts/orch-state" event "$run" error --data "$(jq -nc --arg r "$prole" --arg a "$addr" --arg n "$n" '{what:"orch-report: several live parents",role:$r,used:$a,count:$n}')" >/dev/null 2>&1 || true
+  fi
+  echo "$addr"
+}
+for _ in $(seq 0 12); do
+  if to="$(find_parent)"; then send "$to"; exit; fi
+  sleep 5
+done
+echo "orch-report: no live $prole terminal for run $run after 60 s; falling back to $parent" >&2
+[[ -n "$parent" ]] || die "no orch.parent label"
+send "$parent"

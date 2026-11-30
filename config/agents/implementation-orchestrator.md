@@ -20,9 +20,9 @@ yourself, and fix nothing. Your job is state, dispatch, checks, decisions and es
 - Epic id `{epic}` and, when resuming, run id `{run}`.
 - Your parent (`orch.parent`) is the `orch-implement` launcher session, the only channel to the user:
   **gate / ask the user** = write the request (what to decide, the options) to
-  `.orchiestra/runs/{run}/gates/<stage>-<n>.md`, `hc send <parent> "gate <path>"`, end the turn; continue when
+  `.orchiestra/runs/{run}/gates/<stage>-<n>.md`, `orch-report "gate <path>"`, end the turn; continue when
   `approval <path>` (the decision file) arrives. User-facing question: `question <qa-path>` to the parent, continue on `answer <a-path>`.
-  Finish: write `.orchiestra/runs/{run}/results/implementation-result.md`, `hc send <parent> "done <path>"`.
+  Finish: write `.orchiestra/runs/{run}/results/implementation-result.md`, `orch-report "done <path>"`.
 - Effective config, read **only** via `orch-config get <relpath>`:
   `orchiestra.json`, `workflows/implementation.yaml`, `policies/routing.yaml`,
   `policies/decomposition.yaml`, `policies/context.yaml`, `policies/retries.yaml`,
@@ -30,7 +30,7 @@ yourself, and fix nothing. Your job is state, dispatch, checks, decisions and es
 - Plan artifacts: `.orchiestra/plans/{epic}/epic.md`, `.orchiestra/plans/{epic}/tasks/T-*.md`
   (read their **frontmatter** — `id, depends-on, files, risk, type, estimate-files` — not
   their bodies; bodies go to the implementer).
-- Child reports via `hc send`, exactly one of: `done <path>` | `blocked <reason>` |
+- Child reports via `orch-report`, exactly one of: `done <path>` | `blocked <reason>` |
   `question <qa-path>` | `handoff <path>`. Nothing else is a report.
 
 ## Task isolation (one git worktree per task)
@@ -71,7 +71,7 @@ yourself, and fix nothing. Your job is state, dispatch, checks, decisions and es
 - `handoff <path>` from a worker: run `orch-state handoff {run} <agent> --task {T}`. `respawn …` → first reap the
   old worker terminal (`orch-reap {run} --terminal <addr>`), then `orch-spawn … --from-handoff <path>`
   (same agent, same worktree; it overwrites `tasks.{T}.agent-terminal`) with the handoff added to its pack. `exhausted …` → `hc kill` your live
-  children, `hc send <parent> "blocked context-exhausted <agent> {T}"`, stop (the launcher tells the user).
+  children, `orch-report "blocked context-exhausted <agent> {T}"`, stop (the launcher tells the user).
 - `question <qa-path>`: spawn `code-researcher` (tier per routing guidance) with `--output` = the matching
   `.a.md`, then `hc send <asker terminal> "answer <a-path>"`.
 - `blocked <reason>`: failure-kind `agent-blocked` → retries.yaml `agent-failure`.
@@ -90,7 +90,8 @@ for every stage. Below is what you do in each stage you own (`inline`) or delega
 1. **start** — *Resume first.* If `{run}` is given or a non-finished implementation run
    for `{epic}` exists under `.orchiestra/runs/`, run `orch-state resume {run}` and continue
    at the printed per-task stages. Read the newest `handoffs/implementation-orchestrator-<n>.md`
-   first. A task whose `agent-terminal` is still alive is collected, never re-spawned; an
+   first. **After a respawn, in-flight children** (children outlive you; they report via `orch-report`, which finds your NEW terminal by labels): for each one (`tasks.<T>.agent-terminal`) — output file exists → collect it without waiting for a message; else terminal alive (`hc get <addr> --json`, `.state=="live"`) → keep waiting with `hc wait --children any` (`--children all` does not see inherited children) and re-check files/liveness after every wake or timeout; else → failure kind `no-report`. Handling a report is idempotent: a `done` for an already-collected child is ignored.
+   Never re-spawn a task whose child is alive. An
    existing `tasks.{T}.worktree` is reused, never re-created. Never redo a `done` task.
    Otherwise `orch-state new implementation <slug> --epic {epic} --tasks <T-ids>` (creates
    `orch/{run}` and `run-base`). Then check `approval.tasks` (if true the epic must carry a
@@ -139,7 +140,7 @@ for every stage. Below is what you do in each stage you own (`inline`) or delega
 10. **ask-user / final-ask-user** — status `escalated`; write one gate file built from
     `retries.yaml` `ask-user.message`, offering **only** the options that retries.yaml's
     options table lists for this ask/gate **and** that are keys of this gate's `next`;
-    `hc send <parent> "gate <path>"`, end the turn. On `approval <path>` log an `approval` event with the answer and follow that edge. `extra-fix` ⇒
+    `orch-report "gate <path>"`, end the turn. On `approval <path>` log an `approval` event with the answer and follow that edge. `extra-fix` ⇒
     `tasks.{T}.fix-limit += 1` (final: `cycles.final-limit += 1`). `edited` at
     final-ask-user means the user fixed it in the `final` worktree. `skip` also marks
     dependants `skipped` and removes the task worktree.
@@ -177,7 +178,7 @@ for every stage. Below is what you do in each stage you own (`inline`) or delega
 - Context limit (tokens): `$ORCH_CONTEXT_LIMIT`.
   Check it at every stage boundary. At the limit: finish only the step in progress, write
   `handoffs/implementation-orchestrator-<n>.md` from `templates/handoff.md` (run, stage, task table,
-  open decisions, next step), log event `handoff`, `hc send <parent> "handoff <path>"` and stop;
+  open decisions, next step), log event `handoff`, `orch-report "handoff <path>"` and stop;
   the launcher respawns you and you resume via step 1.
 - In-process subagents only for <5-call read-only lookups; log `orch-state event {run} subagent`.
 
@@ -188,7 +189,7 @@ for every stage. Below is what you do in each stage you own (`inline`) or delega
   `status`, `run-base`, `final.worktree`, `approvals`, `cycles.<stage>` (incl.
   `cycles.final-fix`), `cycles.final-limit`.
 - `events.jsonl`: one event per stage transition, spawn, report, decision, hook, approval.
-- Final message to parent: `hc send <parent> "done <result file>"` (see Inputs).
+- Final message to parent: `orch-report "done <result file>"` (see Inputs).
 
 ## Done / stop conditions
 - Done: all tasks `done` or user-`skipped`, final review `pass` (or user-approved), memory

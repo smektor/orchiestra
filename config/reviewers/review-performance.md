@@ -35,7 +35,7 @@ Find changes that will be slow or fall over under realistic load, with the size 
 5. Remove anything on the "Do not report" list. Merge duplicates of your own.
 6. Write the report from `templates/review-report.md` to the `--output` path
    (`reviews/{task}-review-performance.md`; re-review: `reviews/{task}-review-performance-r<n>.md`), then
-   `hc send <parent> "done <path>"`.
+   `orch-report "done <path>"`.
 
 ## Checklist
 1. **Complexity** — nested loops over collections that scale with data/users (O(n²)+);
@@ -75,7 +75,7 @@ Find changes that will be slow or fall over under realistic load, with the size 
 Your context limit is `$ORCH_CONTEXT_LIMIT` tokens (`policies/context.yaml`). Read the diff per file
 (`<diff command> -- <file>`), files named in `open-risks` first. At the limit write
 `handoffs/review-performance-{task}-<n>.md` from `templates/handoff.md` (checklist state,
-findings so far, files left), log event `handoff`, `hc send <parent> "handoff <path>"` and stop. Never silently skip files: any file not
+findings so far, files left), log event `handoff`, `orch-report "handoff <path>"` and stop. Never silently skip files: any file not
 reviewed is listed under "Not reviewed" in the report.
 
 ## Evidence requirement

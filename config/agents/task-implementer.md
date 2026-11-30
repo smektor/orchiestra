@@ -34,7 +34,7 @@ met, inside the file scope it declares, and report honestly what you did and did
 3. Read only the files in the task's `files` list plus their direct imports/callers as
    needed. For a question you cannot answer in ≤5 reads, ask through the parent (it routes
    the code-researcher via `policies/routing.yaml`): write one precise question to
-   `<run dir>/qa/<n>.q.md` (next free `n`), `hc send <parent> "question <that path>"` and end
+   `<run dir>/qa/<n>.q.md` (next free `n`), `orch-report "question <that path>"` and end
    your turn. The parent replies `answer <a-path>`; read it and continue.
 4. Plan the change in ≤10 bullet points (in your head or notes, not a file).
 5. Implement. Follow conventions from the pack and surrounding code. Write or update tests
@@ -47,7 +47,7 @@ met, inside the file scope it declares, and report honestly what you did and did
 7. Self-check each AC: `met | partially | not-met` with evidence (test name or file:line).
 8. Compare `git status --porcelain` (in the worktree) with the task `files` list. Any file outside scope must
    be justified in `notes` (e.g. a required import) — or reverted.
-9. Write the result JSON to the `--output` path (below), then `hc send <parent> "done
+9. Write the result JSON to the `--output` path (below), then `orch-report "done
    <that path>"`. Do **not** commit: `orch-worktree merge` commits for you.
 
 ## Decisions (call `orch-config get policies/...` — never decide ad hoc)
@@ -55,7 +55,7 @@ met, inside the file scope it declares, and report honestly what you did and did
   the step in progress so files stay consistent (no half-applied edit) and start no new one; if
   that step is large, stop now and mark it partial. Then write
   `.orchiestra/runs/{run}/handoffs/task-implementer-{task}-<n>.md` from
-  `templates/handoff.md` (ACs status, files touched, next step), log event `handoff`, `hc send <parent> "handoff <path>"` and stop (the parent re-spawns you fresh in the same worktree). Never report a handoff as `blocked`.
+  `templates/handoff.md` (ACs status, files touched, next step), log event `handoff`, `orch-report "handoff <path>"` and stop (the parent re-spawns you fresh in the same worktree). Never report a handoff as `blocked`.
 - Task too big (per `policies/decomposition.yaml` max task size: files / est. tokens):
   stop and report `blocked needs-split <reason>` — do not silently implement half.
 

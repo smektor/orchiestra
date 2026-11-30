@@ -18,7 +18,8 @@ Keys are fixed; empty values are omitted.
 | `orch.role` | agent id, e.g. `task-implementer`, `review-security` |
 | `orch.epic`, `orch.task` | epic id, task id (`T-001`) |
 | `orch.model`, `orch.tier` | resolved model and tier |
-| `orch.parent` | terminal id of the spawning orchestrator (`$HC_TERMINAL_ID`) |
+| `orch.parent` | terminal id of the spawning orchestrator (`$HC_TERMINAL_ID`); stale after the parent's handoff, so children report via `orch-report` |
+| `orch.parent-role`, `orch.parent-task` | `$ORCH_ROLE` / `$ORCH_TASK` of the spawner (empty for the launcher); `orch-report` uses them to find the parent's current terminal |
 
 Labels are set at spawn (`hc run --label …`). Inside the session the `herdr-label-session` runtime hook
 (SessionStart) re-applies them from the `ORCH_*` environment (`ORCH_RUN, ORCH_STAGE, ORCH_ROLE, ORCH_WORKFLOW,
@@ -111,7 +112,7 @@ The authoritative record of a run is not herdr but `<project>/.orchiestra/runs/<
 
 ## Parent ↔ child messages
 
-One vocabulary. A child writes its result file, then sends exactly one message to `orch.parent` with `hc send <parent> "<text>"`:
+One vocabulary. A child writes its result file, then sends exactly one message with `orch-report "<text>"`. `orch-report` reads its own labels: no `orch.parent-role` (spawned by the launcher) → `hc send` to `orch.parent`; else it sends to the live terminal with the same `orch.run` and `orch.role=<parent-role>` (+ `orch.task=<parent-task>`), so a respawned orchestrator still gets it. Several live matches → newest by `created_ms`, event `error`; none → retries every 5 s for 60 s, then falls back to `orch.parent` with a warning. Parent → child `answer` stays `hc send <asker terminal>`:
 
 | Message | Direction | Meaning | Parent's action |
 |---|---|---|---|
@@ -129,8 +130,10 @@ An orchestrator's `handoff <path>` makes its parent reap the old terminal (`orch
 Nothing ever sends `blocked context-handoff`: the parent decides `exhausted` from the chain's handoff count.
 Agents that lost `delegate` (implementer, architect, designer) ask via `question` instead of spawning the researcher.
 Parents collect with `hc wait --children any` (next report) or `--children all`. No message within
-`retries.yaml` `report-timeout-min` (15/30/45 min for fast/standard/deep) is failure kind `no-report`. A task whose recorded
-`agent-terminal` is still alive is collected on resume, never re-spawned.
+`retries.yaml` `report-timeout-min` (15/30/45 min for fast/standard/deep) is failure kind `no-report`. After an orchestrator respawn,
+each in-flight child (`tasks.<T>.agent-terminal` / current `spawn` events) is checked: output file exists → collected; terminal still live → keep
+waiting (`hc wait --children any`, which wakes on a message from any sender; `--children all` does not see inherited children) and re-check
+files/liveness after each wake; neither → `no-report`. A duplicate `done` for a collected child is ignored.
 
 File names: handoffs `handoffs/<role>[-<task>]-<n>.md`; packs `packs/<role>-<task>.md`, `packs/<role>.md`,
 `packs/code-researcher-qa-<n>.md`; Q&A `qa/<n>.q.md` / `qa/<n>.a.md`.

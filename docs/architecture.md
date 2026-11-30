@@ -136,7 +136,7 @@ hc run --bg --outlive-parent --name orch-<HHMM-slug>-<agent>[-<task>][-<n>] --cw
   <runtime command> "<agent prompt reference + task + report instruction>"
 ```
 The task text always ends with: *write your result to `<output path>`, then
-`hc send <parent> "done <path>"` or `"blocked <reason>"`*. Two more child→parent
+`orch-report "done <path>"` or `"blocked <reason>"`* (resolves the parent's current terminal; see herdr.md). Two more child→parent
 messages exist: `"question <qa-path>"` (route to code-researcher, see its Q&A protocol) and
 `"handoff <path>"` (context exhausted: parent re-spawns the same agent with that handoff as pack).
 Spawned sessions also receive `ORCH_RUN, ORCH_STAGE, ORCH_ROLE, ORCH_WORKFLOW, ORCH_MODEL,

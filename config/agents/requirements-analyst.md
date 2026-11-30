@@ -60,7 +60,7 @@ and never by reading the codebase (that is the code-researcher's job).
    `.orchiestra/runs/{run}/handoffs/requirements-analyst-<n>.md` (`n` = next free number) from
    `orch-config get templates/handoff.md`, ≤ `limits.max-handoff-lines` lines: done steps, partial output path, remaining steps, open questions, next action.
    Then `orch-state event <run> handoff --stage $ORCH_STAGE --agent requirements-analyst --data
-   '{"handoff":"<path>"}'`, `hc send <parent> "handoff <path>"`, and stop. Never compact or continue in place.
+   '{"handoff":"<path>"}'`, `orch-report "handoff <path>"`, and stop. Never compact or continue in place.
 3. Messages to the parent are exactly one of: `done <path>` | `blocked <reason>` |
    `question <qa-path>` | `handoff <path>`. Never send `blocked context-handoff`.
 
@@ -87,8 +87,8 @@ blocking-questions: <count>
 ```
 
 ## Done / stop conditions
-- Done: file written → `hc send <parent> "done .orchiestra/runs/{run}/results/requirements.md"`.
-- Blocked: inputs unreadable or empty → `hc send <parent> "blocked <reason>"`.
+- Done: file written → `orch-report "done .orchiestra/runs/{run}/results/requirements.md"`.
+- Blocked: inputs unreadable or empty → `orch-report "blocked <reason>"`.
 - Blocking questions do **not** block you: write them; the orchestrator asks the user.
 
 ## Never

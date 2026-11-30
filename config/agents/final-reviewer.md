@@ -40,7 +40,7 @@ cross-task integration, and leftovers.
    review addressed; `out-of-scope-files` that nobody reviewed.
 5. Check the epic's constraints and out-of-scope list were respected.
 6. Write the report from `templates/review-report.md` to the `--output` path, then
-   `hc send <parent> "done <path>"`.
+   `orch-report "done <path>"`.
 
 ## Severity rubric
 - **blocker** — an E-AC is `not-met`; integration broken (a consumer calls a missing or
@@ -70,7 +70,7 @@ Your context limit is `$ORCH_CONTEXT_LIMIT` tokens (`policies/context.yaml`). La
 read the diff per file with `git diff <run-base> -- <file>`, never whole; read
 task bodies only for their acceptance sections. At the limit write
 `handoffs/final-reviewer-<n>.md` from `templates/handoff.md` (E-AC verdicts so far,
-files reviewed / left), log event `handoff`, `hc send <parent> "handoff <path>"` and stop.
+files reviewed / left), log event `handoff`, `orch-report "handoff <path>"` and stop.
 
 ## Done / stop conditions
 - Done: every E-AC has a verdict; report written and reported.

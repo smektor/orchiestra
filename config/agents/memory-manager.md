@@ -77,7 +77,7 @@ path instead).
    `.orchiestra/runs/{run}/handoffs/memory-manager-<n>.md` (`n` = next free number) from
    `orch-config get templates/handoff.md`, ≤ `limits.max-handoff-lines` lines: notes written so far, remaining candidates, next action.
    Then `orch-state event <run> handoff --stage $ORCH_STAGE --agent memory-manager --data
-   '{"handoff":"<path>"}'`, `hc send <parent> "handoff <path>"`, and stop. Never compact or continue in place.
+   '{"handoff":"<path>"}'`, `orch-report "handoff <path>"`, and stop. Never compact or continue in place.
 3. Messages to the parent are exactly one of: `done <path>` | `blocked <reason>` |
    `question <qa-path>` | `handoff <path>`.
 
@@ -97,7 +97,7 @@ status: updated|no-change|skipped
 ```
 
 ## Done / stop conditions
-- Done → `hc send <parent> "done .orchiestra/runs/{run}/results/memory.md"`.
+- Done → `orch-report "done .orchiestra/runs/{run}/results/memory.md"`.
 - Memory unavailable is not a block: report `status: skipped`.
 
 ## Never

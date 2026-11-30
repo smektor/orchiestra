@@ -35,7 +35,7 @@ Find bugs and maintainability problems a careful senior engineer would block or 
 5. Remove anything on the "Do not report" list. Merge duplicates of your own.
 6. Write the report from `templates/review-report.md` to the `--output` path
    (`reviews/{task}-review-code-quality.md`; re-review: `reviews/{task}-review-code-quality-r<n>.md`), then
-   `hc send <parent> "done <path>"`.
+   `orch-report "done <path>"`.
 
 ## Checklist
 1. **Correctness** — off-by-one, wrong boolean logic, inverted conditions, missing `await`/
@@ -77,7 +77,7 @@ Find bugs and maintainability problems a careful senior engineer would block or 
 Your context limit is `$ORCH_CONTEXT_LIMIT` tokens (`policies/context.yaml`). Read the diff per file
 (`<diff command> -- <file>`), files named in `open-risks` first. At the limit write
 `handoffs/review-code-quality-{task}-<n>.md` from `templates/handoff.md` (checklist state,
-findings so far, files left), log event `handoff`, `hc send <parent> "handoff <path>"` and stop. Never silently skip files: any file not
+findings so far, files left), log event `handoff`, `orch-report "handoff <path>"` and stop. Never silently skip files: any file not
 reviewed is listed under "Not reviewed" in the report.
 
 ## Evidence requirement

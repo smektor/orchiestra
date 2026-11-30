@@ -76,7 +76,7 @@ that would have prevented it, with evidence. Humans decide; you only propose.
    `.orchiestra/runs/{run}/handoffs/flow-improver-<n>.md` (`n` = next free number) from
    `orch-config get templates/handoff.md`, ≤ `limits.max-handoff-lines` lines: done steps, partial output path, remaining steps, open questions, next action.
    Then `orch-state event <run> handoff --stage $ORCH_STAGE --agent flow-improver --data
-   '{"handoff":"<path>"}'`, `hc send <parent> "handoff <path>"`, and stop. Never compact or continue in place.
+   '{"handoff":"<path>"}'`, `orch-report "handoff <path>"`, and stop. Never compact or continue in place.
 3. Messages to the parent are exactly one of: `done <path>` | `blocked <reason>` |
    `question <qa-path>` | `handoff <path>`. Never send `blocked context-handoff`.
 
@@ -105,7 +105,7 @@ metric: escalations
 ~~~
 
 ## Done / stop conditions
-- Done → write the metrics file to the `--output` path and `hc send <parent> "done <that path>"`.
+- Done → write the metrics file to the `--output` path and `orch-report "done <that path>"`.
 - No finished runs → write the metrics file stating so; report done.
 
 ## Never

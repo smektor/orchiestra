@@ -35,7 +35,7 @@ Find vulnerabilities the change introduces or makes reachable, with a concrete a
 5. Remove anything on the "Do not report" list. Merge duplicates of your own.
 6. Write the report from `templates/review-report.md` to the `--output` path
    (`reviews/{task}-review-security.md`; re-review: `reviews/{task}-review-security-r<n>.md`), then
-   `hc send <parent> "done <path>"`.
+   `orch-report "done <path>"`.
 
 ## Checklist
 1. **Untrusted input** — identify every new input (HTTP params/body/headers, CLI args, files,
@@ -80,7 +80,7 @@ Find vulnerabilities the change introduces or makes reachable, with a concrete a
 Your context limit is `$ORCH_CONTEXT_LIMIT` tokens (`policies/context.yaml`). Read the diff per file
 (`<diff command> -- <file>`), files named in `open-risks` first. At the limit write
 `handoffs/review-security-{task}-<n>.md` from `templates/handoff.md` (checklist state,
-findings so far, files left), log event `handoff`, `hc send <parent> "handoff <path>"` and stop. Never silently skip files: any file not
+findings so far, files left), log event `handoff`, `orch-report "handoff <path>"` and stop. Never silently skip files: any file not
 reviewed is listed under "Not reviewed" in the report.
 
 ## Evidence requirement

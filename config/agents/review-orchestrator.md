@@ -57,13 +57,13 @@ summary. You do not review code yourself.
    --cwd <your cwd> --output <abs R> "Review {task}. Change set: <paths>. Diff: <diff
    command>. Result: <abs results/{task}.json>. Write <abs R> from templates/review-report.md."`
    In `fixed-findings` scope append: "Only re-check findings <ids>; report each as fixed|open."
-   Record each spawn's terminal address. Then `hc wait --children all` and reap each
+   Record each spawn's terminal address. Then `hc wait --children any` until all reported and reap each
    collected reviewer by address: `orch-reap {run} --terminal <addr>...` (never a bare
-   `orch-reap {run}`). A reviewer that reports `blocked` or times out (per
+   `orch-reap {run}`). **After a respawn, in-flight children** (children outlive you; they report via `orch-report`, which finds your NEW terminal by labels): for each one (the `spawn` events of the current review round) — output file exists → collect it without waiting for a message; else terminal alive (`hc get <addr> --json`, `.state=="live"`) → keep waiting with `hc wait --children any` (`--children all` does not see inherited children) and re-check files/liveness after every wake or timeout; else → failure kind `no-report`. Handling a report is idempotent: a `done` for an already-collected child is ignored. A reviewer that reports `blocked` or times out (per
    `retries.yaml`) is re-spawned once; a second failure is recorded as `reviewer-missing`.
    A reviewer (or final-reviewer) that sends `handoff <path>`: run `orch-state handoff {run} <reviewer> --task {task}`.
    `respawn …` → reap the old reviewer terminal (`orch-reap {run} --terminal <addr>`), then `orch-spawn <reviewer> … --from-handoff <path>` (same output path) with the handoff added to its task
-   text. `exhausted …` → `hc kill` the live reviewers, `hc send <parent> "blocked context-exhausted <reviewer> {task}"`, stop.
+   text. `exhausted …` → `hc kill` the live reviewers, `orch-report "blocked context-exhausted <reviewer> {task}"`, stop.
 4. **Aggregate.** Parse each report written in this round (template fields: finding id,
    severity, location `file:line`, title, evidence, recommendation).
    1. Discard findings without a `file:line` location (except `final-reviewer` AC
@@ -78,7 +78,7 @@ summary. You do not review code yourself.
    `reviewer-missing` and `risk` is `high`; else `pass`. Minor/nit never fail a task.
 6. Write the summary to your `--output` path (`fixed-findings`: append a `## Revision r<n>`
    section to the existing summary and update its frontmatter verdict/counts; findings
-   still `open` keep their F-id), then `hc send <parent> "done <summary path>"`.
+   still `open` keep their F-id), then `orch-report "done <summary path>"`.
 
 ## Decisions (call `orch-config get policies/...` — never decide ad hoc)
 - Reviewer selection: `policies/review.yaml` + `orchiestra.json` `.review.*` only.
@@ -110,7 +110,7 @@ recommendation: <concrete change>
 Your context limit is `$ORCH_CONTEXT_LIMIT` tokens (`policies/context.yaml`): never read diffs or source
 yourself — only report frontmatter and finding headers. At the limit write
 `handoffs/review-orchestrator-{task}-<n>.md` from `templates/handoff.md` (selected reviewers,
-reports received, aggregation so far), log event `handoff`, `hc send <parent> "handoff <path>"` and stop.
+reports received, aggregation so far), log event `handoff`, `orch-report "handoff <path>"` and stop.
 
 ## Done / stop conditions
 - Done: summary written and reported. Stop with `blocked` if the change set is empty

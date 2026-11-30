@@ -35,7 +35,7 @@ Make sure the tests would actually fail if the change were wrong, and that every
 5. Remove anything on the "Do not report" list. Merge duplicates of your own.
 6. Write the report from `templates/review-report.md` to the `--output` path
    (`reviews/{task}-review-tests.md`; re-review: `reviews/{task}-review-tests-r<n>.md`), then
-   `hc send <parent> "done <path>"`.
+   `orch-report "done <path>"`.
 
 ## Checklist
 1. **AC coverage** — map each acceptance criterion to at least one test (name + file:line).
@@ -76,7 +76,7 @@ Make sure the tests would actually fail if the change were wrong, and that every
 Your context limit is `$ORCH_CONTEXT_LIMIT` tokens (`policies/context.yaml`). Read the diff per file
 (`<diff command> -- <file>`), files named in `open-risks` first. At the limit write
 `handoffs/review-tests-{task}-<n>.md` from `templates/handoff.md` (checklist state,
-findings so far, files left), log event `handoff`, `hc send <parent> "handoff <path>"` and stop. Never silently skip files: any file not
+findings so far, files left), log event `handoff`, `orch-report "handoff <path>"` and stop. Never silently skip files: any file not
 reviewed is listed under "Not reviewed" in the report.
 
 ## Evidence requirement

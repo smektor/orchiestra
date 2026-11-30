@@ -50,8 +50,8 @@ if [[ -z "$OUTPUT" ]]; then
 fi
 [[ "$OUTPUT" == /* ]] || OUTPUT="$proj/$OUTPUT"   # absolute in the MAIN project (worktrees don't carry gitignored run state)
 if [[ "$OUTPUT" == *'*'* ]]; then
-  donemsg="write one result file per item to $OUTPUT (replace * with the item id), then run: hc send ${HC_TERMINAL_ID:-<parent>} \"done <the directory holding them>\""
-else donemsg="write your result to $OUTPUT, then run: hc send ${HC_TERMINAL_ID:-<parent>} \"done $OUTPUT\""; fi
+  donemsg="write one result file per item to $OUTPUT (replace * with the item id), then run: orch-report \"done <the directory holding them>\""
+else donemsg="write your result to $OUTPUT, then run: orch-report \"done $OUTPUT\""; fi
 # --- cwd
 if [[ -z "$CWD" && -n "$TASK" && -f "$rundir/state.json" ]]; then
   case "$TASK" in final|epic) CWD="$(jq -r '.final.worktree // empty' "$rundir/state.json")";;   # final phase: one `final` worktree
@@ -79,7 +79,7 @@ Read config only via 'orch-config get <path>'; write run state only via 'orch-st
 
 TASK: $TEXT
 
-When finished $donemsg (or \"blocked <reason>\" / \"question <qa-path>\" / \"handoff <path>\" as your instructions say)."
+When finished $donemsg (or orch-report \"blocked <reason>\" / \"question <qa-path>\" / \"handoff <path>\" as your instructions say; always report with orch-report, never hc send to a parent terminal id)."
 # --- prompt-mode (M13): agent | file | first-message
 pmode_rt="$(jq -r '."prompt-mode" // empty' <<<"$rjson")"
 [[ -n "$pmode_rt" ]] || { grep -q '{prompt_file}' <<<"$(jq -r .command <<<"$rjson")" && pmode_rt=file || pmode_rt=agent; }
@@ -98,7 +98,8 @@ cmdv=(); for t in "${toks[@]}"; do
   t="${t//\{model\}/$model}"; t="${t//\{id\}/$agent}"; t="${t//\{prompt_file\}/$pf}"; t="${t//\{permission_mode\}/$pmode}"; t="${t//\{tier\}/$TIER}"
   cmdv+=("$t"); done
 labels=(orch=1 "orch.project=$pname" "orch.workflow=$wf" "orch.run=$RUN" "orch.stage=$STAGE" "orch.role=$agent"
-        "orch.epic=$EPIC" "orch.task=$TASK" "orch.model=$model" "orch.tier=$TIER" "orch.parent=$parent")
+        "orch.epic=$EPIC" "orch.task=$TASK" "orch.model=$model" "orch.tier=$TIER" "orch.parent=$parent"
+        "orch.parent-role=${ORCH_ROLE:-}" "orch.parent-task=${ORCH_TASK:-}")
 args=(hc run --bg --name "$NAME" --cwd "$CWD")
 (( OUTLIVE )) && args+=(--outlive-parent)
 for l in "${labels[@]}"; do [[ "${l#*=}" == "" ]] || args+=(--label "$l"); done

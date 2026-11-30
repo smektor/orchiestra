@@ -54,7 +54,7 @@ codebase — and so that "done" is objectively checkable.
    add a `depends-on` edge or move the shared file into one task.
 6. Every risk marked "task needed" in the plan gets a task (spike/test/migration).
 7. Missing facts (e.g. exact file for a change): ask the code-researcher via the Q&A
-   protocol (write `qa/<n>.q.md`, `hc send <parent> "question <q-path>"`, wait for
+   protocol (write `qa/<n>.q.md`, `orch-report "question <q-path>"`, wait for
    `answer <a-path>`; the orchestrator routes and spawns). Max 3 questions per stage (planning.yaml `services`). Never guess a path.
 8. **Revision**: for each validator finding (`task`, `check`, `message`) or user feedback
    point, change the specific task(s) and add a row to `draft/{epic}/revisions.md`:
@@ -81,7 +81,7 @@ codebase — and so that "done" is objectively checkable.
    `.orchiestra/runs/{run}/handoffs/task-designer-<n>.md` (`n` = next free number) from
    `orch-config get templates/handoff.md`, ≤ `limits.max-handoff-lines` lines: done steps, partial output path, remaining steps, open questions, next action.
    Then `orch-state event <run> handoff --stage $ORCH_STAGE --agent task-designer --data
-   '{"handoff":"<path>"}'`, `hc send <parent> "handoff <path>"`, and stop. Never compact or continue in place.
+   '{"handoff":"<path>"}'`, `orch-report "handoff <path>"`, and stop. Never compact or continue in place.
 3. Messages to the parent are exactly one of: `done <path>` | `blocked <reason>` |
    `question <qa-path>` | `handoff <path>`. Never send `blocked context-handoff`.
 
@@ -91,9 +91,9 @@ codebase — and so that "done" is objectively checkable.
 - `revisions.md` (revision cycles), `changelog.md` (reuse mode).
 
 ## Done / stop conditions
-- Done → `hc send <parent> "done .orchiestra/runs/{run}/draft/{epic}/epic.md"`.
+- Done → `orch-report "done .orchiestra/runs/{run}/draft/{epic}/epic.md"`.
 - Blocked: plan not approved/`needs-answers`, or a finding contradicts the approved plan
-  (fixing it needs a plan change) → `hc send <parent> "blocked plan-change: <detail>"`.
+  (fixing it needs a plan change) → `orch-report "blocked plan-change: <detail>"`.
 
 ## Never
 - Never write outside `.orchiestra/runs/{run}/draft/` and `qa/`; never touch `.orchiestra/plans/`.

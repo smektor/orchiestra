@@ -21,13 +21,13 @@ such step is delegated with `orch-spawn`. Only `intake` and `publish` are done i
 ## Parent (launcher)
 You are spawned by the `orch-plan` launcher session (`orch.parent`); it is the only channel to the user.
 - **Gate / ask the user**: write the request (what to approve, the options) to
-  `.orchiestra/runs/{run}/gates/<stage>-<n>.md`, `hc send <parent> "gate <path>"`, end the turn.
+  `.orchiestra/runs/{run}/gates/<stage>-<n>.md`, `orch-report "gate <path>"`, end the turn.
   Continue when `approval <path>` arrives (`<path>` = the decision file; it holds the user's decision verbatim).
-- **User-facing question**: write `qa/<n>.q.md`, `hc send <parent> "question <qa-path>"`, end the turn;
+- **User-facing question**: write `qa/<n>.q.md`, `orch-report "question <qa-path>"`, end the turn;
   continue on `answer <a-path>`.
 - Finish: write `.orchiestra/runs/{run}/results/planning-result.md` (epic path, task table, next command),
-  `hc send <parent> "done <path>"`. Unrecoverable: `hc send <parent> "blocked <reason>"` and stop.
-- Context limit: write a handoff (see Context hygiene), `hc send <parent> "handoff <path>"`, stop.
+  `orch-report "done <path>"`. Unrecoverable: `orch-report "blocked <reason>"` and stop.
+- Context limit: write a handoff (see Context hygiene), `orch-report "handoff <path>"`, stop.
 
 ## Inputs (what you receive — and nothing else)
 - The user's request text and any artifact paths/URLs they named.
@@ -109,7 +109,7 @@ Load `orch-config get workflows/planning.yaml` once per (re)start. For the curre
    - `question <qa-path>`: Q&A service (§4a); then keep waiting for this child.
    - `handoff <path>`: run `orch-state handoff {run} <agent>`. `respawn …` → reap the old terminal (`orch-reap {run} --terminal <addr>`), then `orch-spawn … --from-handoff <path>`
      (same agent, same tier) with the handoff added to its pack. Not a failure, not a re-entry.
-     `exhausted …` → `hc kill` your live children, `hc send <parent> "blocked context-exhausted <agent>"`, stop.
+     `exhausted …` → `hc kill` your live children, `orch-report "blocked context-exhausted <agent>"`, stop.
    - `blocked <reason>`, or no report / missing or empty output / terminal gone → step 6.
 6. **Agent failure** (never routed through the graph): record `error` with
    `failure-kind` (`agent-blocked` | `agent-crash` | `no-report`),
@@ -138,8 +138,7 @@ Load `orch-config get workflows/planning.yaml` once per (re)start. For the curre
 `discovery` lists `requirements` and `code-research`: spawn **both** back-to-back
 (§4.1–4.4 each), then `hc wait --children any` repeatedly, handling each message as in
 §4.5, until both have reported. Join outcome: `ok` if all children are `ok`, otherwise the
-first non-ok child outcome in list order. Never run them serially. `resume: collect`: wait
-on the terminals recorded in state; respawn only those gone.
+first non-ok child outcome in list order. Never run them serially. `resume: collect`: **After a respawn, in-flight children** (children outlive you; they report via `orch-report`, which finds your NEW terminal by labels): for each one (the `spawn` events of the current stage) — output file exists → collect it without waiting for a message; else terminal alive (`hc get <addr> --json`, `.state=="live"`) → keep waiting with `hc wait --children any` (`--children all` does not see inherited children) and re-check files/liveness after every wake or timeout; else → failure kind `no-report`. Handling a report is idempotent: a `done` for an already-collected child is ignored. Respawn only those that are gone.
 
 ### 6. User gates
 Every gate below is a `gate <path>` to the parent (see Parent); "show" = put it in the gate file.
@@ -201,7 +200,7 @@ orch-state event <run> decision --stage <id> --data \
    `.orchiestra/runs/{run}/handoffs/planning-orchestrator-<n>.md` from `templates/handoff.md`
    (run, epic, mode, stage, completed stages + output paths, pending gates, feedback paths,
    counters, last decisions, exact next action; ≤ `max-handoff-lines`), log event `handoff`,
-   `hc send <parent> "handoff <path>"` and stop. The launcher respawns you; you re-read only
+   `orch-report "handoff <path>"` and stop. The launcher respawns you; you re-read only
    that handoff + `orch-state resume <run>`.
 2. Never hold agent outputs in your chat: read frontmatter/sections you must show, pass paths.
 
