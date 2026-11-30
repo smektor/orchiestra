@@ -1,0 +1,643 @@
+<title>Orchiestra Implementation Flow</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600&display=swap">
+<style>
+/* Same design system as planning.html. Layout: single reading column; graph + sticky detail/step panel side by side on wide screens, stacked on phones. */
+:root {
+  --bg: #f4f6f8; --surface: #ffffff; --fg: #18212d; --muted: #586474; --line: #c5cdd8; --edge: #6b7686;
+  --gate-bg: #fbf0d9; --gate: #a8681a; --join: #5c6bc0; --hl: #0e8a8c; --hl-soft: #d6efef; --warn: #b4442f;
+  --f-head: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+  --f-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #11151b; --surface: #1a2029; --fg: #e3e8ef; --muted: #9aa5b4; --line: #364150; --edge: #8793a3;
+  --gate-bg: #36291a; --gate: #e2a24c; --join: #8c9aef; --hl: #3fc9cb; --hl-soft: #173a3c; --warn: #f07a62; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #11151b; --surface: #1a2029; --fg: #e3e8ef; --muted: #9aa5b4; --line: #364150; --edge: #8793a3;
+  --gate-bg: #36291a; --gate: #e2a24c; --join: #8c9aef; --hl: #3fc9cb; --hl-soft: #173a3c; --warn: #f07a62; color-scheme: dark }
+
+body { background: var(--bg); color: var(--fg); font: 15px/1.55 var(--f-body); }
+.wrap { max-width: 1240px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 2rem 4rem; display: grid; gap: 3rem; }
+h1, h2, h3 { font-family: var(--f-head); font-weight: 600; text-wrap: balance; margin: 0; line-height: 1.15; }
+h1 { font-size: 2.1rem; } h2 { font-size: 1.5rem; } h3 { font-size: 1.05rem; }
+p { margin: 0; max-width: 68ch; }
+code, .mono { font-family: var(--f-mono); font-size: .86em; }
+a { color: var(--hl); }
+.eyebrow { font: 600 .72rem/1 var(--f-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+header { display: grid; gap: .8rem; }
+section { display: grid; gap: 1.2rem; }
+.lede { color: var(--muted); }
+
+.legend { display: flex; flex-wrap: wrap; gap: .6rem 1.4rem; font-size: .85rem; color: var(--muted); align-items: center; }
+.legend span { display: inline-flex; gap: .45rem; align-items: center; }
+.sw { width: 26px; height: 14px; display: inline-block; border: 1.5px solid var(--fg); background: var(--surface); border-radius: 2px; }
+.sw.gate { background: var(--gate-bg); border-color: var(--gate); clip-path: polygon(18% 0, 82% 0, 100% 50%, 82% 100%, 18% 100%, 0 50%); border: 0; }
+.sw.script { border-color: var(--join); border-left-width: 5px; border-right-width: 5px; border-left-style: double; border-right-style: double; }
+.sw.end { border-radius: 99px; }
+.sw.pt { width: 16px; height: 16px; border-radius: 99px; border-color: var(--hl); background: var(--hl-soft); color: var(--hl); font: 600 9px/13px var(--f-mono); text-align: center; }
+
+.split { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 1.5rem; align-items: start; }
+@media (max-width: 920px) { .split { grid-template-columns: minmax(0, 1fr); } }
+figure { margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; overflow-x: auto; }
+figure svg { display: block; width: 100%; min-width: 640px; height: auto; }
+figcaption { padding: .7rem 1rem; font-size: .82rem; color: var(--muted); border-top: 1px solid var(--line); }
+
+.panel { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 1rem); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 1.1rem 1.2rem; display: grid; gap: .8rem; min-width: 0; max-height: calc(100vh - 2rem); overflow-y: auto; }
+.panel dl { margin: 0; display: grid; gap: .55rem; }
+.panel dt { font: 600 .7rem/1 var(--f-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.panel dd { margin: .2rem 0 0; font-size: .88rem; overflow-wrap: anywhere; }
+.pills { display: flex; gap: .35rem; flex-wrap: wrap; }
+.pill { display: inline-block; font: 600 .72rem/1 var(--f-mono); padding: .3rem .5rem; border-radius: 99px; background: var(--hl-soft); color: var(--hl); }
+.pill.gate { background: var(--gate-bg); color: var(--gate); }
+.pill.script { background: var(--bg); color: var(--join); border: 1px solid var(--join); }
+.outs { display: flex; flex-wrap: wrap; gap: .3rem; }
+.outs code { background: var(--bg); padding: .1rem .35rem; border-radius: 3px; }
+
+/* svg */
+.node { cursor: pointer; }
+.node rect, .node polygon { fill: var(--surface); stroke: var(--fg); stroke-width: 1.4; }
+.node.gate polygon { fill: var(--gate-bg); stroke: var(--gate); }
+.node.script rect { stroke: var(--join); }
+.node.script line { stroke: var(--join); stroke-width: 1.2; }
+.node.end rect { fill: var(--bg); }
+.node .t1 { font: 600 12.5px var(--f-mono); fill: var(--fg); }
+.node .t2 { font: 400 10.5px var(--f-body); fill: var(--muted); }
+.node .pt circle { fill: var(--hl-soft); stroke: var(--hl); stroke-width: 1.2; }
+.node .pt text { font: 600 9px var(--f-mono); fill: var(--hl); }
+.node:hover rect, .node:hover polygon, .node:focus-visible rect, .node:focus-visible polygon { stroke-width: 2.6; }
+.node:focus { outline: none; }
+.node.sel rect, .node.sel polygon { stroke: var(--hl); stroke-width: 2.6; }
+.edge { fill: none; stroke: var(--edge); stroke-width: 1.3; }
+.elbl rect { fill: var(--surface); }
+.elbl text { font: 500 10.5px var(--f-mono); fill: var(--muted); }
+.arrow { fill: var(--edge); } .arrow-hl { fill: var(--hl); }
+.stub circle { fill: var(--bg); stroke: var(--edge); }
+.stub text { font: 500 10.5px var(--f-mono); fill: var(--muted); }
+.band line { stroke: var(--line); stroke-dasharray: 6 5; }
+.band text { font: 600 10px var(--f-mono); letter-spacing: .08em; text-transform: uppercase; fill: var(--muted); }
+
+/* example graph states */
+.ex .edge, .ex .elbl { opacity: .28; }
+.ex .node { opacity: .45; }
+.ex .edge.on, .ex .elbl.on { opacity: 1; }
+.ex .edge.on { stroke: var(--hl); stroke-width: 2; }
+.ex .edge.now { stroke: var(--hl); stroke-width: 3.4; }
+.ex .elbl.now text { fill: var(--hl); font-weight: 600; }
+.ex .node.on { opacity: 1; }
+.ex .node.now rect, .ex .node.now polygon { stroke: var(--hl); stroke-width: 3; }
+.ex .edge, .ex .node { transition: opacity .25s, stroke .25s; }
+@media (prefers-reduced-motion: reduce) { .ex .edge, .ex .node { transition: none; } }
+
+.stepper { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+button { font: 600 .85rem var(--f-body); padding: .45rem .9rem; border-radius: 4px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); cursor: pointer; }
+button:hover { border-color: var(--hl); }
+button:focus-visible, input:focus-visible, tr:focus-visible { outline: 2px solid var(--hl); outline-offset: 2px; }
+button:disabled { opacity: .4; cursor: default; }
+input[type=range] { flex: 1; min-width: 120px; accent-color: var(--hl); }
+.counter { font: 600 .85rem var(--f-mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.step-title { font-family: var(--f-head); font-size: 1.15rem; }
+.say { font-size: .9rem; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: .25rem .7rem; font: .8rem var(--f-mono); }
+.kv b { color: var(--hl); font-weight: 600; }
+
+.tablewrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+.timeline { max-height: 34rem; overflow-y: auto; }
+table { border-collapse: collapse; width: 100%; font-size: .84rem; }
+th, td { text-align: left; vertical-align: top; padding: .55rem .75rem; border-bottom: 1px solid var(--line); }
+th { font: 600 .7rem var(--f-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); background: var(--bg); position: sticky; top: 0; }
+td { font-variant-numeric: tabular-nums; }
+td.m { font-family: var(--f-mono); font-size: .78rem; white-space: nowrap; }
+.timeline tbody tr { cursor: pointer; }
+.timeline tbody tr:hover { background: var(--bg); }
+.timeline tbody tr.cur { background: var(--hl-soft); }
+.timeline td:first-child { font-family: var(--f-mono); color: var(--muted); }
+.out { font-family: var(--f-mono); font-size: .78rem; white-space: nowrap; }
+.out.bad { color: var(--warn); }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1.5rem; }
+.grid2 > div { display: grid; gap: .6rem; min-width: 0; align-content: start; }
+.note { font-size: .85rem; color: var(--muted); border-left: 3px solid var(--gate); padding-left: .8rem; max-width: none; }
+.chain { font: .82rem var(--f-mono); color: var(--fg); }
+</style>
+
+<div class="wrap">
+<header>
+  <span class="eyebrow">orchiestra · workflow</span>
+  <h1>Implementation flow</h1>
+  <p class="lede">How <code>/orch-implement &lt;epic&gt;</code> turns an approved epic into a branch you can merge. The launcher (the <code>/orch-implement</code> session) spawns <code>implementation-orchestrator</code>, which walks the stage graph in <code>config/workflows/implementation.yaml</code>. Tasks run <strong>one at a time</strong>, each in its own git worktree on <code>orch-task/&lt;run&gt;/&lt;T&gt;</code>. A task that passes is committed and merged into <code>orch/&lt;run&gt;</code>. When every task is done, the whole epic is checked and reviewed in a <code>final</code> worktree. Agents never commit, and the system never touches your branch: at the end <em>you</em> merge <code>orch/&lt;run&gt;</code>. Every label on an arrow below is a real <code>next:</code> key.</p>
+  <div class="legend">
+    <span><i class="sw"></i>agent stage</span>
+    <span><i class="sw script"></i>script gate</span>
+    <span><i class="sw gate"></i>user gate</span>
+    <span><i class="sw end"></i>terminal</span>
+    <span><i class="sw pt">T</i>runs once per task</span>
+  </div>
+</header>
+
+<section aria-labelledby="g1">
+  <h2 id="g1">Stage graph</h2>
+  <div class="split">
+    <figure>
+      <svg id="graph" viewBox="0 0 960 1430" role="img" aria-label="Implementation workflow stage graph: a per-task loop of dispatch, implement, review, checks, validate, fix, merge and task-done, then epic completion with final checks, final review, final fix, approval, integrate, memory update and retrospective. ask-user gates sit on the left."></svg>
+      <figcaption>Top band: the per-task loop, repeated until <code>dispatch</code> finds no task left. Bottom band: epic completion in the <code>final</code> worktree. Fix loops sit to the right; user gates sit to the left. Select a stage for its inputs, outputs, working directory and limits.</figcaption>
+    </figure>
+    <aside class="panel" id="detail" aria-live="polite"></aside>
+  </div>
+</section>
+
+<section aria-labelledby="lim">
+  <h2 id="lim">Rules, limits and escalation</h2>
+  <div class="grid2">
+    <div>
+      <h3>How <code>validate</code> decides</h3>
+      <p class="say"><code>policies/retries.yaml</code> → rule-set <code>task-validation</code>. The first rule that matches wins. The decision is logged as a <code>decision</code> event.</p>
+      <div class="tablewrap"><table>
+        <thead><tr><th>#</th><th>rule</th><th>when</th><th>outcome</th></tr></thead>
+        <tbody>
+          <tr><td>1</td><td class="m">pass</td><td>result ok, checks green, review verdict pass</td><td class="m">pass</td></tr>
+          <tr><td>2</td><td class="m">implementer-failed</td><td>result fail or blocked</td><td class="m">retry · ask-user</td></tr>
+          <tr><td>3</td><td class="m">needs-user</td><td>diagnose owner = user</td><td class="m">ask-user (environment)</td></tr>
+          <tr><td>4</td><td class="m">flaky</td><td>owner flaky, no rerun yet, no blocker/major</td><td class="m">rerun-checks</td></tr>
+          <tr><td>5</td><td class="m">same-failure-again</td><td>same check, same cause, after a fix</td><td class="m">ask-user (fix-ineffective)</td></tr>
+          <tr><td>6</td><td class="m">fix-cycle</td><td><code>cycles &lt; fix-limit</code></td><td class="m">fix</td></tr>
+          <tr><td>7</td><td class="m">only-minors-left</td><td>no blocker/major, checks green</td><td class="m">accept-with-notes</td></tr>
+          <tr><td>—</td><td class="m">default</td><td>anything else</td><td class="m">ask-user (cycles-exhausted)</td></tr>
+        </tbody>
+      </table></div>
+      <p class="say"><code>final-validate</code> uses rule-set <code>final-validation</code>: pass, needs-user, final-fix (<code>cycles.final-fix &lt; cycles.final-limit</code>), only-minors-left, default ask-user.</p>
+    </div>
+    <div>
+      <h3>Limits</h3>
+      <p class="say">The fix bounds come from <code>orchiestra.json</code> → <code>limits</code>. The others come from <code>retries.yaml</code> → <code>limits</code>. <code>fix</code> and <code>final-fix</code> have no <code>exhausted</code> edge: the bound is checked in validate, before the stage is entered.</p>
+      <div class="tablewrap"><table>
+        <thead><tr><th>limit</th><th>value</th><th>bounds</th></tr></thead>
+        <tbody>
+          <tr><td class="m">fix-cycles-per-task</td><td>1</td><td>initial <code>tasks.&lt;T&gt;.fix-limit</code>; <code>extra-fix</code> adds 1</td></tr>
+          <tr><td class="m">final-review-cycles</td><td>1</td><td>initial <code>cycles.final-limit</code>; <code>extra-fix</code> adds 1</td></tr>
+          <tr><td class="m">flaky-reruns</td><td>1</td><td>check re-runs per task; no fix cycle used</td></tr>
+          <tr><td class="m">agent-retries</td><td>1</td><td>re-spawns after blocked / crash / no report</td></tr>
+          <tr><td class="m">max-escalated-tasks</td><td>2</td><td>escalated at once or in a row → <code>run-paused</code></td></tr>
+          <tr><td class="m">report-timeout-min</td><td>15 / 30 / 45</td><td>fast / standard / deep tier, then <code>no-report</code></td></tr>
+        </tbody>
+      </table></div>
+    </div>
+  </div>
+  <div class="grid2">
+    <div>
+      <h3>What <code>ask-user</code> offers</h3>
+      <p class="say">Before it enters a gate, the orchestrator sets <code>escalation: {stage, task, ask}</code>. The options come from <code>retries.yaml</code> → <code>ask-user.options.implementation</code>.</p>
+      <div class="tablewrap"><table>
+        <thead><tr><th>ask</th><th>raised by</th><th>options</th></tr></thead>
+        <tbody>
+          <tr><td class="m">environment</td><td>validate: owner user</td><td class="m">edited, retry, skip, abort</td></tr>
+          <tr><td class="m">fix-ineffective</td><td>validate: same failure again</td><td class="m">extra-fix, edited, retry, skip, replan</td></tr>
+          <tr><td class="m">cycles-exhausted</td><td>validate default</td><td class="m">extra-fix, edited, skip, replan, abort</td></tr>
+          <tr><td class="m">agent-failed</td><td>agent-failure default</td><td class="m">retry, edited, skip, replan, abort</td></tr>
+          <tr><td class="m">run-paused</td><td>2 tasks escalated; dispatch stuck</td><td class="m">retry, replan, abort</td></tr>
+          <tr><td class="m">merge-conflict</td><td>merge exit 3</td><td class="m">retry-merge, retry, skip, abort</td></tr>
+          <tr><td class="m">merge-failed</td><td>merge other error</td><td class="m">retry-merge, skip, abort</td></tr>
+          <tr><td class="m">worktree</td><td>dispatch fail</td><td class="m">retry, skip, abort</td></tr>
+          <tr><td class="m">setup-failed</td><td>worktree setup exit 4</td><td class="m">retry, skip, abort</td></tr>
+          <tr><td class="m">start-failed</td><td>start fail</td><td class="m">replan, abort</td></tr>
+        </tbody>
+      </table></div>
+    </div>
+    <div>
+      <h3>What <code>final-ask-user</code> and <code>approve-final</code> offer</h3>
+      <p class="say">Same mechanism, for the epic as a whole. <code>approve-final</code> is skipped (as <code>approved</code>) when <code>approval.final</code> is false.</p>
+      <div class="tablewrap"><table>
+        <thead><tr><th>gate / ask</th><th>raised by</th><th>options</th></tr></thead>
+        <tbody>
+          <tr><td class="m">environment</td><td>final-validate: owner user</td><td class="m">edited, accept, abort</td></tr>
+          <tr><td class="m">cycles-exhausted</td><td>final-validate default</td><td class="m">extra-fix, edited, accept, replan, abort</td></tr>
+          <tr><td class="m">agent-failed</td><td>final-fix fail</td><td class="m">extra-fix, edited, accept, abort</td></tr>
+          <tr><td class="m">rejected</td><td>approve-final rejected</td><td class="m">extra-fix, edited, replan, abort</td></tr>
+          <tr><td class="m">merge-conflict</td><td>integrate conflict / fail</td><td class="m">edited, abort</td></tr>
+          <tr><td class="m">setup-failed</td><td>final worktree setup</td><td class="m">edited, abort</td></tr>
+          <tr><td class="m">approve-final</td><td>default gate</td><td class="m">approved, rejected</td></tr>
+        </tbody>
+      </table></div>
+    </div>
+  </div>
+  <p class="note"><strong>Task status:</strong> <span class="chain">pending → running → review → checks → fixing → merging → done</span>, plus <code>escalated</code> (waiting for the user), <code>skipped</code> and <code>failed</code>. <strong>Option meanings:</strong> <code>retry</code> re-implements in a fresh worktree; failures are kept, so the orchestrator may pick a higher tier. <code>extra-fix</code> adds exactly 1 to the fix limit. <code>edited</code> means you changed files in the named worktree: nothing is re-spawned and checks run again. <code>retry-merge</code> means you resolved the conflict. <code>skip</code> marks the task and every task that depends on it as <code>skipped</code>. <strong>Not graph edges:</strong> <code>blocked</code>, crashes, a missing report and <code>handoff</code> go through the <code>agent-failure</code> rules. A <code>question</code> is answered by <code>code-researcher</code> as a service.</p>
+</section>
+
+<section aria-labelledby="ex">
+  <span class="eyebrow">worked example</span>
+  <h2 id="ex">Run i-20261130-0915-rate-limit</h2>
+  <p class="lede">This run continues the <a href="planning.html">planning example</a>: epic <code>E-rate-limit</code> with five approved tasks. T-001 is the Redis client. T-002 is the limiter middleware (depends on T-001). T-003 is per-tier config (depends on T-002). T-004 adds 429 responses and <code>Retry-After</code> (depends on T-002). T-005 is the admin endpoint (depends on T-003). The defaults are used: one fix cycle per task, one final fix round, <code>approval.final</code> on. The run takes these detours: a security fix cycle, a flaky test, a merge conflict and an epic-level fix. Step through it with the buttons or the arrow keys.</p>
+  <div class="split">
+    <figure>
+      <svg id="exgraph" class="ex" viewBox="0 0 960 1430" role="img" aria-label="The same stage graph with the example run's path highlighted step by step."></svg>
+      <figcaption>Teal edges are the transitions taken so far. The thick ones are the current step; a step can cover several stages when nothing interesting happens.</figcaption>
+    </figure>
+    <aside class="panel" id="step" aria-live="polite">
+      <div class="stepper">
+        <button id="prev" type="button" aria-label="Previous step">←</button>
+        <input id="slider" type="range" min="0" value="0" aria-label="Step">
+        <button id="next" type="button" aria-label="Next step">→</button>
+        <span class="counter" id="cnt"></span>
+      </div>
+      <div id="stepbody" style="display:grid;gap:.7rem"></div>
+    </aside>
+  </div>
+  <div class="tablewrap timeline">
+    <table>
+      <thead><tr><th>#</th><th>task</th><th>stage</th><th>outcome → next</th><th>written</th><th>counters after</th><th>events</th></tr></thead>
+      <tbody id="tl"></tbody>
+    </table>
+  </div>
+</section>
+</div>
+
+<script>
+const NS = "http://www.w3.org/2000/svg";
+
+/* ---------- graph data (coordinates on a 960×1430 grid) ---------- */
+// k: agent | script | gate | end; pt: runs once per task
+const N = {
+  "start":          { x:450, y:40,   k:"agent",  sub:"orchestrator · inline" },
+  "dispatch":       { x:450, y:120,  k:"agent",  sub:"inline · next ready task" },
+  "implement":      { x:450, y:200,  k:"agent",  sub:"task-implementer", pt:1 },
+  "review":         { x:450, y:280,  k:"agent",  sub:"review-orchestrator", pt:1 },
+  "re-review":      { x:750, y:280,  k:"agent",  sub:"review-orchestrator", pt:1 },
+  "checks":         { x:450, y:360,  k:"script", sub:"hooks post-task", pt:1 },
+  "diagnose":       { x:750, y:360,  k:"agent",  sub:"log-analyzer", pt:1 },
+  "validate":       { x:450, y:450,  k:"agent",  sub:"inline · task-validation", pt:1 },
+  "fix":            { x:750, y:450,  k:"agent",  sub:"fix-agent", pt:1 },
+  "ask-user":       { x:130, y:450,  k:"gate",   sub:"user gate · escalation" },
+  "merge":          { x:450, y:560,  k:"script", sub:"orch-worktree merge", pt:1 },
+  "task-done":      { x:450, y:650,  k:"agent",  sub:"inline · remove worktree", pt:1 },
+  "final-checks":   { x:450, y:780,  k:"script", sub:"hooks post-epic" },
+  "final-diagnose": { x:750, y:780,  k:"agent",  sub:"log-analyzer" },
+  "final-review":   { x:450, y:870,  k:"agent",  sub:"review-orchestrator · epic" },
+  "final-validate": { x:450, y:960,  k:"agent",  sub:"inline · final-validation" },
+  "final-fix":      { x:750, y:960,  k:"agent",  sub:"fix-agent per task" },
+  "final-ask-user": { x:130, y:1050, k:"gate",   sub:"user gate · escalation" },
+  "approve-final":  { x:450, y:1050, k:"gate",   sub:"user gate" },
+  "integrate":      { x:450, y:1140, k:"script", sub:"orch-worktree merge final" },
+  "memory-update":  { x:450, y:1230, k:"agent",  sub:"memory-manager" },
+  "retrospective":  { x:450, y:1320, k:"agent",  sub:"flow-improver" },
+  "end":            { x:450, y:1400, k:"end",    sub:"status done", w:110, h:36 },
+};
+// [id, from, to, label, points, labelX, labelY]
+const E = [
+  ["e1","start","dispatch","ok · resumed",[[450,62],[450,98]],450,80],
+  ["e2","start","ask-user","fail",[[365,40],[20,40],[20,450],[43,450]],200,40],
+  ["e4","dispatch","ask-user","stuck · setup-failed · fail",[[365,112],[20,112],[20,450],[43,450]],200,112],
+  ["e3","dispatch","implement","ok",[[450,142],[450,178]],450,160],
+  ["e5","dispatch","final-checks","none-left",[[535,112],[930,112],[930,730],[450,730],[450,758]],700,730],
+  ["e8","implement","ask-user","setup-failed",[[365,192],[20,192],[20,450],[43,450]],200,192],
+  ["e6","implement","review","ok",[[450,222],[450,258]],450,240],
+  ["e7","implement","validate","fail",[[365,216],[320,216],[320,436],[365,436]],320,280],
+  ["e9","review","checks","pass · fail",[[450,302],[450,338]],450,320],
+  ["e10","checks","validate","ok",[[460,382],[460,428]],460,405],
+  ["e11","checks","diagnose","fail",[[535,366],[665,366]],630,366],
+  ["e12","diagnose","validate","ok",[[750,382],[750,410],[520,410],[520,428]],640,410],
+  ["e15","validate","checks","rerun-checks",[[395,428],[395,382]],395,405],
+  ["e16","validate","implement","retry",[[365,448],[290,448],[290,204],[365,204]],290,320],
+  ["e17","validate","ask-user","ask-user",[[365,462],[209,462]],255,462],
+  ["e14","validate","fix","fix",[[535,442],[665,442]],600,442],
+  ["e19","fix","validate","fail",[[665,460],[535,460]],600,460],
+  ["e18","fix","re-review","ok",[[835,450],[870,450],[870,280],[835,280]],870,365],
+  ["e20","re-review","checks","pass · fail",[[665,280],[600,280],[600,346],[535,346]],600,312],
+  ["e13","validate","merge","pass · accept-with-notes",[[450,472],[450,538]],450,515],
+  ["e21","merge","task-done","ok",[[450,582],[450,628]],450,595],
+  ["e22","merge","ask-user","conflict · fail",[[365,566],[145,566],[145,472]],265,566],
+  ["e23","task-done","dispatch","ok",[[535,650],[900,650],[900,128],[535,128]],900,560],
+  ["e28","ask-user","dispatch","skip",[[70,428],[70,128],[365,128]],70,260],
+  ["e24","ask-user","implement","retry",[[110,428],[110,204],[365,204]],110,320],
+  ["e26","ask-user","checks","edited",[[150,428],[150,360],[365,360]],150,395],
+  ["e27","ask-user","merge","retry-merge",[[180,472],[180,554],[365,554]],180,515],
+  ["e25","ask-user","fix","extra-fix",[[110,472],[110,615],[650,615],[650,466],[665,466]],300,615],
+  ["f1","final-checks","final-review","ok",[[450,802],[450,848]],450,825],
+  ["f2","final-checks","final-diagnose","fail",[[535,780],[665,780]],600,780],
+  ["f3","final-checks","final-ask-user","setup-failed",[[365,790],[90,790],[90,1028]],230,790],
+  ["f4","final-diagnose","final-review","ok",[[750,802],[750,830],[520,830],[520,848]],640,830],
+  ["f5","final-review","final-validate","pass · fail",[[450,892],[450,938]],450,915],
+  ["f6","final-validate","approve-final","pass · accept-with-notes",[[450,982],[450,1028]],450,1012],
+  ["f7","final-validate","final-fix","fix",[[535,952],[665,952]],600,952],
+  ["f8","final-validate","final-ask-user","ask-user",[[365,968],[130,968],[130,1028]],250,968],
+  ["f9","final-fix","final-checks","ok",[[835,960],[870,960],[870,745],[510,745],[510,758]],870,860],
+  ["f10","final-fix","final-ask-user","fail",[[720,982],[720,994],[190,994],[190,1028]],580,994],
+  ["f11","final-ask-user","final-fix","extra-fix",[[170,1072],[170,1100],[790,1100],[790,982]],620,1100],
+  ["f12","final-ask-user","final-checks","edited",[[43,1050],[30,1050],[30,772],[365,772]],200,772],
+  ["f13","final-ask-user","approve-final","accept",[[217,1044],[365,1044]],258,1044],
+  ["f15","approve-final","final-ask-user","rejected",[[365,1058],[217,1058]],322,1058],
+  ["f14","approve-final","integrate","approved",[[450,1072],[450,1118]],450,1086],
+  ["f17","integrate","final-ask-user","conflict · fail",[[365,1140],[130,1140],[130,1072]],255,1140],
+  ["f16","integrate","memory-update","ok",[[450,1162],[450,1208]],450,1185],
+  ["f18","memory-update","retrospective","ok · fail",[[450,1252],[450,1298]],450,1275],
+  ["f19","retrospective","end","ok · fail",[[450,1342],[450,1382]],450,1362],
+];
+// stubs to `end` (replan → status replan, abort → status aborted)
+const STUBS = [
+  { pts:[[70,472],[70,655]], c:[70,661], t:[82,665], label:"replan · abort → end" },
+  { pts:[[90,1072],[90,1190]], c:[90,1196], t:[102,1200], label:"replan · abort → end" },
+];
+
+/* ---------- stage details (from implementation.yaml) ---------- */
+const D = {
+  "start": { who:"implementation-orchestrator (inline)", cwd:"main tree", in:["plans/{epic}/epic.md","plans/{epic}/tasks/*.md","state.json"], out:["task table in state.json"], next:"ok / resumed → dispatch · fail → ask-user (start-failed)", resume:"rerun",
+    note:"Resume comes first: on an existing run, each task resumes at the stage its status implies, and a live agent terminal is collected, never re-spawned. fail means one of these: the epic is not approved, there is a dependency cycle, a depends-on id is unknown, or orch/<run> or run-base is missing." },
+  "dispatch": { who:"implementation-orchestrator (inline)", cwd:"main tree", in:["state.json task table"], out:["worktree <worktree.dir>/<project>/<run>/<T>","tasks.<T>.base-ref, .worktree","hook event setup"], next:"ok → implement · none-left → final-checks · stuck / setup-failed / fail → ask-user", resume:"rerun",
+    note:"Picks one task at a time: the lowest-id pending task whose depends-on are all done. orch-worktree create branches orch-task/<run>/<T> from the current orch/<run> tip. It then runs checks.setup (exit 4 → setup-failed) and links the worktree.link paths. stuck: nothing is ready and some task is escalated (ask run-paused). fail: any other create error (ask worktree)." },
+  "implement": { who:"task-implementer", cwd:"task worktree", hooks:"pre-task (before spawn)", in:["packs/task-implementer-{task}.md"], out:["results/{task}.json"], next:"ok → review · fail → validate · setup-failed → ask-user", resume:"collect",
+    note:"A failing blocking pre-task hook gives outcome fail. If the worktree is missing on retry or resume, it is re-created first (exit 4 → setup-failed). blocked, crash, no report and handoff are handled by the retries.yaml agent-failure rules, not by an edge." },
+  "review": { who:"review-orchestrator (scope task)", cwd:"task worktree", in:["task file","results/{task}.json","task diff: git diff <base-ref> + untracked"], out:["reviews/{task}-summary.md","reviews/{task}-<reviewer>.md"], next:"pass / fail → checks", resume:"collect",
+    note:"Reviewers start from review.task-reviewers (code-quality, tests). policies/review.yaml then adds more: security for api/middleware/auth paths, architecture for high risk or 2+ modules, performance for db/cache/jobs. At most 4 run, in parallel. validate reads the verdict; checks always run." },
+  "re-review": { who:"review-orchestrator (scope fixed-findings)", cwd:"task worktree", in:["reviews/{task}-summary.md","fix diff"], out:["## Revision r<n> in the summary","reviews/{task}-<reviewer>-r{n}.md"], next:"pass / fail → checks", resume:"collect",
+    note:"Only the reviewers that had an open blocker or major run again. Checks then run again before validate." },
+  "checks": { who:"script gate (orchestrator runs the hooks)", cwd:"task worktree", hooks:"post-task: lint, typecheck, test", in:["orchiestra.json checks.*"], out:["logs/{task}-<hook-id>.log","hook events {id, exit, blocking, log}"], next:"ok → validate · fail → diagnose", resume:"rerun",
+    note:"The orchestrator is the only process that logs hook events. fail means a blocking hook exited non-zero." },
+  "diagnose": { who:"log-analyzer", cwd:"task worktree", in:["logs/{task}-*.log","results/{task}.json"], out:["analysis/{task}-<hook-id>.json"], next:"ok → validate", resume:"rerun",
+    note:"One spawn reads all failing logs. Each analysis is {check, location, probable-cause, owner}. The owner (implementer, fix, user or flaky) drives the validate rules." },
+  "validate": { who:"implementation-orchestrator (inline)", cwd:"main tree", in:["results/{task}.json","hook events","reviews/{task}-summary.md","analysis/{task}-*.json","task counters"], out:["decision event"], next:"pass / accept-with-notes → merge · fix → fix · rerun-checks → checks · retry → implement · ask-user → ask-user", resume:"rerun", limit:"fix-cycle needs tasks.<T>.cycles < fix-limit (1)",
+    note:"retries.yaml rule-set task-validation, first match wins. See the table below the graph." },
+  "fix": { who:"fix-agent", cwd:"task worktree", in:["reviews/{task}-summary.md (blocker + major only)","analysis/{task}-*.json (owner fix | implementer)","task file"], out:["results/{task}-fix-{n}.json"], next:"ok → re-review · fail → validate", resume:"rerun", limit:"counter tasks.<T>.cycles, +1 on every entry",
+    note:"There is no exhausted edge: validate checks the bound before it sends the task here. Each finding is reported as fixed, not-fixed or disputed." },
+  "merge": { who:"script gate: orch-worktree merge {run} {task}", cwd:"task worktree", in:["task worktree"], out:["commit \"<T>: <title>\"","--no-ff merge into orch/<run>"], next:"ok → task-done · conflict / fail → ask-user", resume:"rerun (idempotent)",
+    note:"Exit codes: 0 merged; 3 conflict (the merge is aborted, ask merge-conflict); 1 any other error (ask merge-failed). Only this script commits; agents never do." },
+  "task-done": { who:"implementation-orchestrator (inline)", cwd:"main tree", hooks:"post-review (non-blocking)", in:[], out:["orch-worktree remove <run> <T>","status done"], next:"ok → dispatch", resume:"rerun",
+    note:"Finishing a task resets consecutive-task-failures." },
+  "ask-user": { who:"user gate (escalation.ask)", cwd:"—", in:["escalation {stage, task, ask}","evidence: logs, analysis, reviews, worktree path"], out:["decision","approval event"], next:"retry → implement · extra-fix → fix · edited → checks · retry-merge → merge · skip → dispatch · replan / abort → end", resume:"ask",
+    note:"Before the pause, the task is marked escalated and the run waiting-user. The launcher shows one message (retries.yaml ask-user.message) with the options for that ask. replan ends the run with status replan: run /orch-plan with this epic." },
+  "final-checks": { who:"script gate (orchestrator runs the hooks)", cwd:"final worktree", hooks:"post-epic: build, test-epic", in:["orchiestra.json checks.*"], out:["logs/epic-<hook-id>.log"], next:"ok → final-review · fail → final-diagnose · setup-failed → final-ask-user", resume:"rerun",
+    note:"The first entry runs orch-worktree create <run> final from the orch/<run> tip after the last task merge. It is recorded under state .final, not .tasks. Later entries reuse the same worktree." },
+  "final-diagnose": { who:"log-analyzer", cwd:"final worktree", in:["logs/epic-*.log"], out:["analysis/epic-<hook-id>.json"], next:"ok → final-review", resume:"rerun" },
+  "final-review": { who:"review-orchestrator (scope epic)", cwd:"final worktree", in:["plan","all results","epic diff: git diff <run-base> + untracked"], out:["reviews/final-summary.md"], next:"pass / fail → final-validate", resume:"collect",
+    note:"Reviewers: final-reviewer plus review.final-reviewers (architecture, security, performance), at most 5." },
+  "final-validate": { who:"implementation-orchestrator (inline)", cwd:"main tree", in:["post-epic hook events","reviews/final-summary.md","analysis/epic-*.json"], out:["decision event"], next:"pass / accept-with-notes → approve-final · fix → final-fix · ask-user → final-ask-user", resume:"rerun", limit:"final-fix needs cycles.final-fix < cycles.final-limit (1)",
+    note:"retries.yaml rule-set final-validation: pass, needs-user, final-fix, only-minors-left, otherwise ask-user cycles-exhausted." },
+  "final-fix": { who:"fix-agent, one spawn per affected task", cwd:"final worktree", in:["reviews/final-summary.md findings, mapped to tasks by file"], out:["results/epic-fix-{n}-{task}.json"], next:"ok → final-checks · fail → final-ask-user", resume:"rerun", limit:"counter cycles.final-fix, +1 on every entry",
+    note:"The spawns run one after another and all edit the final worktree directly. No task worktrees are used here." },
+  "final-ask-user": { who:"user gate (escalation.ask)", cwd:"—", in:["escalation","evidence"], out:["decision"], next:"extra-fix → final-fix · edited → final-checks · accept → approve-final · replan / abort → end", resume:"ask",
+    note:"extra-fix adds 1 to cycles.final-limit. accept takes the open findings to approve-final, where they are listed. edited means you changed the final worktree." },
+  "approve-final": { who:"user gate", cwd:"—", in:["final-summary verdict","open minor findings","task table (incl. skipped)","branch orch/<run>"], out:["approval event"], next:"approved → integrate · rejected → final-ask-user (ask rejected)", resume:"ask", limit:"skip-if not approval.final → approved" },
+  "integrate": { who:"script gate: orch-worktree merge {run} final", cwd:"final worktree", in:["final worktree"], out:["final fixes committed into orch/<run>","final worktree removed"], next:"ok → memory-update · conflict / fail → final-ask-user", resume:"rerun" },
+  "memory-update": { who:"memory-manager", cwd:"main tree", in:["plans/{epic}/epic.md","results/*.json","reviews/*-summary.md","analysis/*.json","decision events"], out:["results/memory.md"], next:"ok / fail → retrospective", resume:"rerun",
+    note:"A memory failure never blocks completion." },
+  "retrospective": { who:"flow-improver", cwd:"main tree", in:["events.jsonl","state.json"], out:[".orchiestra/proposals/{date}-{slug}.md"], next:"ok / fail → end (status done)", resume:"rerun",
+    note:"Writes proposals only and never applies them." },
+  "end": { who:"terminal", cwd:"—", in:[], out:["results/implementation-result.md"], next:"run status from end-status (done · replan · aborted)", resume:"—",
+    note:"The launcher tells you to merge orch/<run> into your branch. The system never touches your branch." },
+};
+
+/* ---------- builder ---------- */
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function build(svg, prefix, onSelect) {
+  const defs = el("defs", {}, svg);
+  for (const [id, cls] of [["a","arrow"],["h","arrow-hl"]]) {
+    const m = el("marker", { id: prefix+id, viewBox:"0 0 10 10", refX:"9", refY:"5", markerWidth:"7", markerHeight:"7", orient:"auto-start-reverse" }, defs);
+    el("path", { d:"M0,0 L10,5 L0,10 z", class: cls }, m);
+  }
+  // band divider between the per-task loop and epic completion
+  const band = el("g", { class: "band" }, svg);
+  el("line", { x1: 0, y1: 712, x2: 960, y2: 712 }, band);
+  el("text", { x: 110, y: 704 }, band).textContent = "▲ per task, one at a time";
+  el("text", { x: 110, y: 726 }, band).textContent = "▼ epic completion";
+
+  const gE = el("g", {}, svg), gL = el("g", {}, svg), gN = el("g", {}, svg);
+  const edges = {}, labels = {}, nodes = {};
+  for (const [id, f, t, lab, pts, lx, ly] of E) {
+    const p = el("polyline", { points: pts.map(q => q.join(",")).join(" "), class: "edge", "marker-end": `url(#${prefix}a)` }, gE);
+    edges[id] = p;
+    if (lab) {
+      const g = el("g", { class: "elbl" }, gL);
+      const r = el("rect", { rx: 2 }, g);
+      const tx = el("text", { x: lx, y: ly + 3.6, "text-anchor": "middle" }, g);
+      tx.textContent = lab;
+      labels[id] = { g, r, tx };
+    }
+  }
+  for (const s of STUBS) {
+    const sg = el("g", { class: "stub" }, gE);
+    el("polyline", { points: s.pts.map(q => q.join(",")).join(" "), class: "edge" }, sg);
+    el("circle", { cx: s.c[0], cy: s.c[1], r: 5 }, sg);
+    el("text", { x: s.t[0], y: s.t[1] }, sg).textContent = s.label;
+  }
+
+  for (const id in N) {
+    const n = N[id], w = n.w || 170, h = n.h || 44, x0 = n.x - w/2, x1 = n.x + w/2;
+    const g = el("g", { class: "node " + n.k, tabindex: "0", role: "button", "aria-label": id + ", " + n.sub + (n.pt ? ", per task" : "") }, gN);
+    if (n.k === "gate") {
+      const i = 14;
+      el("polygon", { points: `${x0},${n.y} ${x0+i},${n.y-h/2} ${x1-i},${n.y-h/2} ${x1},${n.y} ${x1-i},${n.y+h/2} ${x0+i},${n.y+h/2}` }, g);
+    } else {
+      el("rect", { x: x0, y: n.y - h/2, width: w, height: h, rx: n.k === "end" ? h/2 : 3 }, g);
+      if (n.k === "script") for (const lx of [x0 + 7, x1 - 7]) el("line", { x1: lx, y1: n.y - h/2, x2: lx, y2: n.y + h/2 }, g);
+    }
+    el("text", { x: n.x, y: n.y - 2, "text-anchor": "middle", class: "t1" }, g).textContent = id;
+    el("text", { x: n.x, y: n.y + 12, "text-anchor": "middle", class: "t2" }, g).textContent = n.sub;
+    if (n.pt) {
+      const b = el("g", { class: "pt" }, g);
+      el("circle", { cx: x1, cy: n.y - h/2, r: 8 }, b);
+      el("text", { x: x1, y: n.y - h/2 + 3.2, "text-anchor": "middle" }, b).textContent = "T";
+    }
+    nodes[id] = g;
+    if (onSelect) {
+      g.addEventListener("click", () => onSelect(id));
+      g.addEventListener("keydown", ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); onSelect(id); } });
+    }
+  }
+  // size label backgrounds after fonts settle
+  const fit = () => { for (const id in labels) { const L = labels[id], b = L.tx.getBBox();
+    L.r.setAttribute("x", b.x - 4); L.r.setAttribute("y", b.y - 1); L.r.setAttribute("width", b.width + 8); L.r.setAttribute("height", b.height + 2); } };
+  fit(); document.fonts && document.fonts.ready.then(fit);
+  return { edges, labels, nodes };
+}
+
+/* ---------- section 1: explorer ---------- */
+const esc = s => String(s).replace(/[&<>]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;" }[c]));
+const KIND = { agent:["agent stage",""], script:["script gate","script"], gate:["user gate","gate"], end:["terminal",""] };
+const detail = document.getElementById("detail");
+let G1;
+function showDetail(id) {
+  const d = D[id], n = N[id], [kl, kc] = KIND[n.k];
+  for (const k in G1.nodes) G1.nodes[k].classList.toggle("sel", k === id);
+  const list = a => a.length ? `<div class="outs">${a.map(x => `<code>${esc(x)}</code>`).join("")}</div>` : "—";
+  detail.innerHTML = `
+    <div class="pills"><span class="pill ${kc}">${kl}</span>${n.pt ? '<span class="pill">per task</span>' : ""}</div>
+    <h3 class="mono" style="font-size:1.1rem">${esc(id)}</h3>
+    <dl>
+      <div><dt>run by</dt><dd>${esc(d.who)}</dd></div>
+      <div><dt>cwd</dt><dd class="mono">${esc(d.cwd)}</dd></div>
+      ${d.hooks ? `<div><dt>hooks</dt><dd class="mono">${esc(d.hooks)}</dd></div>` : ""}
+      <div><dt>inputs</dt><dd>${list(d.in)}</dd></div>
+      <div><dt>outputs</dt><dd>${list(d.out)}</dd></div>
+      <div><dt>outcomes → next</dt><dd class="mono">${esc(d.next)}</dd></div>
+      ${d.limit ? `<div><dt>limits</dt><dd class="mono">${esc(d.limit)}</dd></div>` : ""}
+      <div><dt>on resume</dt><dd class="mono">${esc(d.resume)}</dd></div>
+      ${d.note ? `<div><dt>note</dt><dd>${esc(d.note)}</dd></div>` : ""}
+    </dl>`;
+}
+G1 = build(document.getElementById("graph"), "g1", showDetail);
+showDetail("validate");
+
+/* ---------- section 2: worked example ---------- */
+// node: where the step ends; e: edges taken in this step; c: counters after the step
+const C1 = { "T-002.cycles":1 }, C2 = { ...C1, "T-003 flaky reruns":1 }, C3 = { ...C2, "cycles.final-fix":1 };
+const S = [
+  { task:"—", node:"start", e:["e1"], out:"ok → dispatch", title:"Start",
+    say:"You run /orch-implement E-rate-limit. The launcher checks that the epic is approved and calls orch-state new implementation. This creates branch orch/<run> at your current HEAD (run-base), then the launcher spawns the orchestrator. The orchestrator loads the five tasks and checks that the depends-on graph has no cycles.",
+    files:["state.json (task table)"], c:{}, ev:["stage-enter start","stage-exit ok"] },
+  { task:"T-001", node:"dispatch", e:["e3"], out:"ok → implement", title:"Dispatch T-001",
+    say:"T-001 is the only task with no dependencies. orch-worktree create makes a worktree on orch-task/<run>/T-001 and runs checks.setup (pnpm install --frozen-lockfile).",
+    files:["<worktree.dir>/api/<run>/T-001/"], c:{}, ev:["hook setup exit 0","stage-exit ok"] },
+  { task:"T-001", node:"implement", e:["e6"], out:"ok → review", title:"Implement T-001",
+    say:"task-implementer adds src/lib/redis.ts and the REDIS_URL config, with unit tests. It reports done.",
+    files:["packs/task-implementer-T-001.md","results/T-001.json"], c:{}, ev:["spawn task-implementer","report"] },
+  { task:"T-001", node:"review", e:["e9"], out:"pass → checks", title:"Review T-001",
+    say:"No review.yaml rule matches src/lib/, so only the default task reviewers run: code-quality and tests. Both pass.",
+    files:["reviews/T-001-summary.md","reviews/T-001-review-*.md"], c:{}, ev:["decision review (2 reviewers)","spawn ×2","report pass"] },
+  { task:"T-001", node:"checks", e:["e10"], out:"ok → validate", title:"Checks T-001",
+    say:"lint, typecheck and test run in the T-001 worktree. All exit 0.",
+    files:["logs/T-001-lint.log","logs/T-001-typecheck.log","logs/T-001-test.log"], c:{}, ev:["hook lint 0","hook typecheck 0","hook test 0"] },
+  { task:"T-001", node:"validate", e:["e13"], out:"pass → merge", title:"Validate T-001",
+    say:"Rule pass: the result is ok, the checks are green and the verdict is pass.",
+    files:[], c:{}, ev:["decision task-validation pass"] },
+  { task:"T-001", node:"merge", e:["e21"], out:"ok → task-done", title:"Merge T-001",
+    say:"orch-worktree merge commits \"T-001: Redis client and config\" in the worktree and merges it --no-ff into orch/<run>.",
+    files:["commit on orch/<run>"], c:{}, ev:["stage-exit ok"] },
+  { task:"T-001", node:"task-done", e:["e23"], out:"ok → dispatch", title:"T-001 done",
+    say:"The worktree is removed and T-001 is marked done. No post-review hooks are configured.",
+    files:[], c:{}, ev:["status done"] },
+  { task:"T-002", node:"implement", e:["e3","e6"], out:"ok → review", title:"Dispatch and implement T-002",
+    say:"T-002 (limiter middleware) is now ready. Its worktree branches from the new orch/<run> tip, so it already contains T-001. The implementer adds src/api/middleware/rate-limit.ts.",
+    files:["results/T-002.json"], c:{}, ev:["hook setup exit 0","spawn task-implementer","report"] },
+  { task:"T-002", node:"review", e:["e9"], out:"fail → checks", bad:1, title:"Review T-002: major finding",
+    say:"The paths match **/api/** and **/middleware/**, so the security-paths rule adds review-security. It finds F-1 (major): the limiter keys on the raw X-Api-Key header before auth runs, so a caller can rotate fake keys to bypass the limit.",
+    files:["reviews/T-002-summary.md","reviews/T-002-review-security.md"], c:{}, ev:["decision review (+review-security)","report fail (1 major)"] },
+  { task:"T-002", node:"checks", e:["e10"], out:"ok → validate", title:"Checks T-002",
+    say:"Checks always run, even after a failed review. All are green.",
+    files:["logs/T-002-*.log"], c:{}, ev:["hook ×3 exit 0"] },
+  { task:"T-002", node:"validate", e:["e14"], out:"fix → fix", bad:1, title:"Validate T-002: fix cycle",
+    say:"pass does not match (the verdict is fail). Rules 2 to 5 do not match either. fix-cycle matches: cycles 0 < fix-limit 1.",
+    files:[], c:{}, ev:["decision task-validation fix-cycle"] },
+  { task:"T-002", node:"fix", e:["e18"], out:"ok → re-review", title:"Fix T-002",
+    say:"tasks.T-002.cycles becomes 1. fix-agent moves the limiter after the auth middleware and keys on the authenticated key id. It reports F-1 as fixed.",
+    files:["results/T-002-fix-1.json"], c:C1, ev:["orch-state incr cycles","spawn fix-agent","report"] },
+  { task:"T-002", node:"re-review", e:["e20"], out:"pass → checks", title:"Re-review T-002",
+    say:"With scope fixed-findings, only review-security runs again. It closes F-1 and writes revision r1.",
+    files:["reviews/T-002-summary.md (## Revision r1)","reviews/T-002-review-security-r1.md"], c:C1, ev:["spawn review-security","report pass"] },
+  { task:"T-002", node:"validate", e:["e10","e13"], out:"pass → merge", title:"Checks and validate T-002",
+    say:"Checks run again on the fixed code and are green. validate matches pass.",
+    files:["logs/T-002-*.log"], c:C1, ev:["hook ×3 exit 0","decision pass"] },
+  { task:"T-002", node:"task-done", e:["e21","e23"], out:"ok → task-done → dispatch", title:"Merge T-002, done",
+    say:"Merged into orch/<run> and the worktree is removed. T-003 and T-004 now both depend only on finished tasks.",
+    files:["commit on orch/<run>"], c:C1, ev:["stage-exit ok","status done"] },
+  { task:"T-003", node:"review", e:["e3","e6","e9"], out:"pass → checks", title:"T-003 implemented, review pass",
+    say:"dispatch picks T-003 (per-tier config) because it has the lowest id among the ready tasks. The implementer adds the plan-tier limits table and a loader. Review passes.",
+    files:["results/T-003.json","reviews/T-003-summary.md"], c:C1, ev:["spawn task-implementer","spawn review ×2","report pass"] },
+  { task:"T-003", node:"checks", e:["e11"], out:"fail → diagnose", bad:1, title:"Checks T-003: test fails",
+    say:"lint and typecheck pass. test exits 1: an integration test times out while connecting to Redis.",
+    files:["logs/T-003-test.log"], c:C1, ev:["hook test exit 1 (blocking)"] },
+  { task:"T-003", node:"diagnose", e:["e12"], out:"ok → validate", title:"Diagnose T-003",
+    say:"log-analyzer finds that the Redis test container was still starting when the first test connected. The code is fine: owner flaky.",
+    files:["analysis/T-003-test.json"], c:C1, ev:["spawn log-analyzer","report"] },
+  { task:"T-003", node:"validate", e:["e15"], out:"rerun-checks → checks", title:"Validate T-003: flaky",
+    say:"The flaky rule matches: owner flaky, no reruns yet, and no blocker or major open. Checks run once more, and no fix cycle is used.",
+    files:[], c:C2, ev:["decision task-validation flaky"] },
+  { task:"T-003", node:"task-done", e:["e10","e13","e21","e23"], out:"pass → merge → task-done → dispatch", title:"T-003 green, merged",
+    say:"On the rerun the tests pass. validate passes, and T-003 is merged and done.",
+    files:["logs/T-003-test.log (rerun)","commit on orch/<run>"], c:C2, ev:["hook test exit 0","decision pass","status done"] },
+  { task:"T-004", node:"validate", e:["e3","e6","e9","e10","e13"], out:"pass → merge", title:"T-004 implemented and passing",
+    say:"T-004 (429 responses and Retry-After) was branched before T-003 merged, so its worktree base is the T-002 merge. Implementation, review and checks all pass on the first try.",
+    files:["results/T-004.json","reviews/T-004-summary.md"], c:C2, ev:["spawn ×3","hook ×3 exit 0","decision pass"] },
+  { task:"T-004", node:"merge", e:["e22"], out:"conflict → ask-user", bad:1, title:"Merge T-004: conflict",
+    say:"orch-worktree merge exits 3. T-003 and T-004 both changed the middleware registration in src/api/middleware/index.ts, so the merge is aborted. escalation is {stage: merge, task: T-004, ask: merge-conflict}, T-004 is escalated and the run is waiting-user.",
+    files:[], c:C2, ev:["decision merge conflict","status escalated"] },
+  { task:"T-004", node:"ask-user", e:["e27"], out:"retry-merge → merge", title:"Ask user: merge-conflict",
+    say:"The options are retry-merge, retry, skip and abort. You merge orch/<run> into the T-004 worktree, keep both registrations in the right order, and reply retry-merge.",
+    files:["gate file + .decision.md"], c:C2, ev:["approval retry-merge"] },
+  { task:"T-004", node:"task-done", e:["e21","e23"], out:"ok → task-done → dispatch", title:"T-004 merged, done",
+    say:"The merge script is idempotent, so it now commits your resolution and merges it cleanly.",
+    files:["commit on orch/<run>"], c:C2, ev:["stage-exit ok","status done"] },
+  { task:"T-005", node:"task-done", e:["e3","e6","e9","e10","e13","e21","e23"], out:"pass → merge → task-done → dispatch", title:"T-005: clean pass",
+    say:"T-005 (admin endpoint) goes through the happy path with no detours.",
+    files:["results/T-005.json","reviews/T-005-summary.md"], c:C2, ev:["… as T-001","status done"] },
+  { task:"epic", node:"dispatch", e:["e5"], out:"none-left → final-checks", title:"No tasks left",
+    say:"All five tasks are done, so dispatch reports none-left and the epic phase starts.",
+    files:[], c:C2, ev:["stage-exit none-left"] },
+  { task:"epic", node:"final-checks", e:["f1"], out:"ok → final-review", title:"Final checks",
+    say:"On this first entry, orch-worktree create <run> final makes the final worktree from the orch/<run> tip. build and test-epic pass in it.",
+    files:["logs/epic-build.log","logs/epic-test-epic.log"], c:C2, ev:["hook setup","hook build 0","hook test-epic 0"] },
+  { task:"epic", node:"final-review", e:["f5"], out:"fail → final-validate", bad:1, title:"Final review: major",
+    say:"final-reviewer, review-architecture, review-security and review-performance read the whole epic diff. Architecture finds F-1 (major): the plan-tier lookup is written twice, once in the T-003 loader and once in the T-005 admin endpoint.",
+    files:["reviews/final-summary.md"], c:C2, ev:["spawn ×4","report fail (1 major)"] },
+  { task:"epic", node:"final-validate", e:["f7"], out:"fix → final-fix", bad:1, title:"Final validate: fix round",
+    say:"The final-fix rule matches: cycles.final-fix 0 < final-limit 1.",
+    files:[], c:C2, ev:["decision final-validation final-fix"] },
+  { task:"epic", node:"final-fix", e:["f9"], out:"ok → final-checks", title:"Final fix",
+    say:"cycles.final-fix becomes 1. The finding touches files from T-003 and T-005, so fix-agent runs twice, one after the other, both in the final worktree. The T-005 endpoint now calls the T-003 loader.",
+    files:["results/epic-fix-1-T-003.json","results/epic-fix-1-T-005.json"], c:C3, ev:["orch-state incr cycles.final-fix","spawn fix-agent ×2"] },
+  { task:"epic", node:"final-validate", e:["f1","f5"], out:"pass → approve-final", title:"Final checks and review again",
+    say:"build and test-epic pass. The final review is run again and passes. Next, final-validate matches pass.",
+    files:["reviews/final-summary.md (updated)"], c:C3, ev:["hook ×2 exit 0","report pass","decision pass"] },
+  { task:"epic", node:"approve-final", e:["f6","f14"], out:"approved → integrate", title:"Approve final",
+    say:"The launcher shows you the verdict, the open minor findings (none), the task table and the branch orch/<run>. You approve.",
+    files:["gate file + .decision.md"], c:C3, ev:["approval approved"] },
+  { task:"epic", node:"integrate", e:["f16"], out:"ok → memory-update", title:"Integrate",
+    say:"orch-worktree merge <run> final commits the final fix into orch/<run>, then the final worktree is removed.",
+    files:["commit on orch/<run>"], c:C3, ev:["stage-exit ok"] },
+  { task:"epic", node:"memory-update", e:["f18"], out:"ok → retrospective", title:"Memory update",
+    say:"memory-manager records the auth-before-limiter rule and the flaky Redis test container in Basic Memory.",
+    files:["results/memory.md"], c:C3, ev:["spawn memory-manager","report"] },
+  { task:"epic", node:"retrospective", e:["f19"], out:"ok → end (done)", title:"Retrospective, run done",
+    say:"flow-improver reads events.jsonl and proposes a health check that waits for the test containers. It only writes the proposal. The run ends with status done, and the launcher tells you to merge orch/<run> into your branch.",
+    files:[".orchiestra/proposals/2026-11-30-wait-for-test-containers.md","results/implementation-result.md"], c:C3, ev:["spawn flow-improver","status done"] },
+];
+
+const G2 = build(document.getElementById("exgraph"), "g2", id => {
+  let i = S.findIndex((s, k) => k > cur && s.node === id); if (i < 0) i = S.findIndex(s => s.node === id); if (i >= 0) go(i);
+});
+const slider = document.getElementById("slider"), cnt = document.getElementById("cnt"),
+      body = document.getElementById("stepbody"), tl = document.getElementById("tl"),
+      prev = document.getElementById("prev"), next = document.getElementById("next");
+slider.max = S.length - 1;
+
+const ctr = c => Object.keys(c).length ? Object.entries(c).map(([k, v]) => `${esc(k)}=${v}`).join("<br>") : "—";
+tl.innerHTML = S.map((s, i) => `<tr data-i="${i}" tabindex="0"><td>${i + 1}</td><td class="m">${s.task}</td><td class="m">${s.node}</td>
+  <td class="out${s.bad ? " bad" : ""}">${esc(s.out)}</td><td class="m">${s.files.map(esc).join("<br>") || "—"}</td>
+  <td class="m">${ctr(s.c)}</td><td class="m">${s.ev.map(esc).join("<br>")}</td></tr>`).join("");
+tl.addEventListener("click", ev => { const r = ev.target.closest("tr"); if (r) go(+r.dataset.i); });
+tl.addEventListener("keydown", ev => { const r = ev.target.closest("tr"); if (r && ev.key === "Enter") go(+r.dataset.i); });
+
+let cur = 0;
+function go(i) {
+  cur = Math.max(0, Math.min(S.length - 1, i));
+  const s = S[cur], on = new Set(), onN = new Set(["start"]);
+  for (let k = 0; k <= cur; k++) { S[k].e.forEach(e => on.add(e)); onN.add(S[k].node); }
+  for (const [id, f, t] of E) if (on.has(id)) { onN.add(f); onN.add(t); }
+  for (const [id] of E) {
+    const now = s.e.includes(id), p = G2.edges[id];
+    p.classList.toggle("on", on.has(id)); p.classList.toggle("now", now);
+    p.setAttribute("marker-end", `url(#g2${on.has(id) ? "h" : "a"})`);
+    const L = G2.labels[id]; if (L) { L.g.classList.toggle("on", on.has(id)); L.g.classList.toggle("now", now); }
+  }
+  for (const id in G2.nodes) { G2.nodes[id].classList.toggle("on", onN.has(id)); G2.nodes[id].classList.toggle("now", id === s.node); }
+  slider.value = cur; cnt.textContent = `${cur + 1} / ${S.length}`;
+  prev.disabled = cur === 0; next.disabled = cur === S.length - 1;
+  body.innerHTML = `<span class="eyebrow">${s.task === "—" ? "run" : esc(s.task)} · stage ${esc(s.node)}</span>
+    <div class="step-title">${esc(s.title)}</div>
+    <p class="say">${esc(s.say)}</p>
+    <div class="kv"><span>outcome</span><b${s.bad ? ' style="color:var(--warn)"' : ""}>${esc(s.out)}</b>
+      <span>written</span><span>${s.files.map(esc).join("<br>") || "—"}</span>
+      <span>counters</span><span>${ctr(s.c)}</span></div>`;
+  [...tl.children].forEach((r, k) => r.classList.toggle("cur", k === cur));
+}
+prev.onclick = () => go(cur - 1); next.onclick = () => go(cur + 1);
+slider.oninput = () => go(+slider.value);
+document.getElementById("step").addEventListener("keydown", ev => {
+  if (ev.target === slider) return;
+  if (ev.key === "ArrowRight") { ev.preventDefault(); go(cur + 1); }
+  if (ev.key === "ArrowLeft") { ev.preventDefault(); go(cur - 1); }
+});
+go(0);
+</script>

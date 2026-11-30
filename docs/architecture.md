@@ -48,7 +48,7 @@ Agents read config **only through `orch-config get`**, never by guessing paths.
 ```text
 overview.md                  product intent
 docs/architecture.md         this contract
-docs/flows/                  planning.md, planning.html, implementation.md (mermaid; html = interactive)   [slice E]
+docs/flows/                  planning.md, planning.html, implementation.md, implementation.html (mermaid; html = interactive)   [slice E]
 docs/decision-algorithm.md, docs/herdr.md, docs/extending.md, docs/config-reference.md [slice E]
 config/
   orchiestra.json            global settings (see §6)
