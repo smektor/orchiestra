@@ -48,7 +48,7 @@ Agents read config **only through `orch-config get`**, never by guessing paths.
 ```text
 overview.md                  product intent
 docs/architecture.md         this contract
-docs/flows/                  planning.md, implementation.md (mermaid)   [slice E]
+docs/flows/                  planning.md, planning.html, implementation.md (mermaid; html = interactive)   [slice E]
 docs/decision-algorithm.md, docs/herdr.md, docs/extending.md, docs/config-reference.md [slice E]
 config/
   orchiestra.json            global settings (see §6)
@@ -220,7 +220,7 @@ stages:
 Each stage: `id`, `agent` or `gate: user|script`, optional `per`, `parallel`,
 `max-cycles`, `hooks`, `next` (outcome → stage id; `end` terminates).
 Extended keys: `parallel: [stage ids]` on a join stage whose children carry `join: <id>`;
-`skip-if` / `skip-outcome`; `inputs` / `outputs`; `resume: rerun|ask|continue`; `scope`;
+`skip-if` / `skip-outcome`; `inputs` / `outputs`; `resume: rerun|collect|ask`; `scope`;
 `services` (on-demand helpers, e.g. Q&A); `max-cycles: retries:<id>` (limit from retries.yaml)
 with `next.exhausted` taken when exceeded (`max-cycles` = maximum number of re-entries); `cwd: worktree|final`;
 `counter`, `resets` (loop counters); `run:` (script gates, e.g. `orch-worktree merge {run} {task}`); `end-status`

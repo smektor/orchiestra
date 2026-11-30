@@ -12,8 +12,16 @@ the YAML. The header of that file also defines the **rules shared by both workfl
   `orchiestra.json context.max-handoffs` (2) times the run stops (`blocked context-exhausted <agent>` to the launcher).
 - Counters live in `state.json` (`cycles.<stage>`, `failures.<stage>`), start at 0 and move only with
   `orch-state incr` on a real re-entry — never on resume or on a same-stage retry. `max-cycles` = maximum number of
-  **re**-entries; entering once more takes `next.exhausted`.
+  **re**-entries; entering once more takes `next.exhausted`. `failures.<stage>` resets to 0 when the stage exits
+  with an outcome.
 - `end` terminates the run; `end-status: {outcome: status}` sets the final status (`aborted`, `failed`, default `done`).
+
+**Launcher ↔ orchestrator.** The `/orch-plan` session is the launcher and the only channel to the user. It creates the
+run (`orch-state new planning <slug>`, epic id `E-<slug>` unless an existing epic is given) and spawns
+`planning-orchestrator`. The orchestrator writes each gate to `gates/<stage>-<n>.md` and sends `gate <path>`. The
+launcher shows it to the user, writes the decision to `gates/<stage>-<n>.decision.md`, and replies `approval <path>`.
+User-facing questions go the same way (`question` / `answer`). At the end, the orchestrator writes
+`results/planning-result.md` and sends `done <path>`. Message vocabulary: [herdr.md](../herdr.md).
 
 ## Stage graph
 
@@ -127,7 +135,7 @@ Paths relative to `.orchiestra/runs/<run>/` unless they start with `.orchiestra/
 | `architect` | planning-architect | requirements, research, `feedback/plan-*.md`, existing epic | `results/plan.md` | ok→approve-plan · questions→clarify · exhausted→ask-user | rerun |
 | `approve-plan` | gate: user (skipped if `approval.plan` false) | plan Summary, Risks, Open questions | approval event | approved→design-tasks · rejected→architect · abort→end | ask |
 | `design-tasks` | task-designer | plan.md, `templates/epic.md`, `templates/task.md`, decomposition.yaml | `draft/<epic>/epic.md`, `draft/<epic>/tasks/T-NNN.md` | ok→validate-tasks | rerun |
-| `validate-tasks` | task-validator | `draft/<epic>/`, decomposition.yaml | `results/validation-{n}.json`, `n = cycles.revise-tasks + cycles.rework-tasks + 1` | pass→approve-tasks · fail→revise-tasks | rerun |
+| `validate-tasks` | task-validator | `draft/<epic>/`, decomposition.yaml | `results/validation-{n}.json` (`n` = number of existing `validation-*.json` + 1) | pass→approve-tasks · fail→revise-tasks | rerun |
 | `revise-tasks` | task-designer (revision) | draft, latest validation JSON | draft in place + `draft/<epic>/revisions.md` | ok→validate-tasks · exhausted→ask-user | rerun |
 | `approve-tasks` | gate: user (skipped if `approval.tasks` false); counter `cycles.approve-tasks` | epic objectives, task table, validator verdict | approval event, `feedback/tasks-{n}.md` on rejection | approved→publish · rejected→rework-tasks · replan→architect · abort→end · exhausted→ask-user | ask |
 | `rework-tasks` | task-designer (from user feedback); `resets: cycles.revise-tasks` | draft, `feedback/tasks-{n}.md` | draft in place + `revisions.md` | ok→validate-tasks | rerun |
@@ -140,69 +148,52 @@ Context files: handoffs `handoffs/<role>[-<task>]-<n>.md` (orchestrator: `planni
 
 ## Typical run (sequence)
 
-New epic, plan approved first time, one validation revision, tasks rejected once by the user.
+Happy path: new epic, one Q&A, plan and tasks approved first time. The detours (clarify, rejections, a validation loop
+that runs out) are stepped through in [`planning.html`](planning.html).
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor U as User
-    participant PO as planning-orchestrator (t1)
-    participant ST as orch-state / events.jsonl
-    participant H as herdr (hc)
-    participant RA as requirements-analyst
+    participant L as launcher (/orch-plan)
+    participant PO as planning-orchestrator
+    participant A as stage agents
     participant CR as code-researcher
-    participant AR as planning-architect
-    participant TD as task-designer
-    participant TV as task-validator
-    participant MM as memory-manager
 
-    U->>PO: /orch-plan "add OAuth login"
-    PO->>ST: orch-state new planning oauth, prints p-YYYYMMDD-HHMM-oauth
-    PO->>H: hc label t1 orch.workflow=planning orch.role=planning-orchestrator
-    PO->>ST: stage-enter intake, write input/request.md, stage-exit new
-    PO->>ST: stage-enter discovery
-    PO->>ST: decision routing for each spawn (judged tier + why)
-    par spawn children
-        PO->>H: orch-spawn requirements-analyst --output results/requirements.md
-        PO->>H: orch-spawn code-researcher --output results/research.md
+    U->>L: /orch-plan "add OAuth login"
+    L->>L: orch-state new planning oauth → p-YYYYMMDD-HHMM-oauth (epic E-oauth)
+    L->>PO: orch-spawn planning-orchestrator --output results/planning-result.md
+    PO->>PO: intake: write input/request.md → new
+    par discovery (join)
+        PO->>A: orch-spawn requirements-analyst --output results/requirements.md
+        PO->>CR: orch-spawn code-researcher --output results/research.md
     end
-    Note over H: hc run --bg --outlive-parent with labels orch.*, claude --agent orch-requirements-analyst --permission-mode auto
-    PO->>ST: event spawn x2 (name, model, tier, terminal)
-    PO->>H: hc wait --children all
-    RA-->>PO: hc send t1 "done .orchiestra/runs/run/results/requirements.md"
-    CR-->>PO: hc send t1 "done .../results/research.md"
-    PO->>H: orch-reap run --terminal addr, once per collected child (never a bare run)
-    PO->>ST: event report x2, stage-exit discovery ok
-    PO->>H: orch-spawn planning-architect --stage architect (tier deep, its default)
-    AR-->>PO: hc send t1 "question .../qa/1.q.md"
-    PO->>H: orch-spawn code-researcher --output qa/1.a.md
-    CR-->>PO: hc send t1 "done .../qa/1.a.md"
-    PO-->>AR: hc send AR "answer .../qa/1.a.md"
-    AR-->>PO: hc send t1 "done .../results/plan.md"
-    PO->>U: gate approve-plan (Summary, Risks, Open questions)
-    U-->>PO: approve
-    PO->>ST: event approval, stage-exit approved
-    PO->>H: orch-spawn task-designer --stage design-tasks
-    TD-->>PO: done draft/epic/
-    PO->>H: orch-spawn task-validator --stage validate-tasks
-    TV-->>PO: done results/validation-1.json (FAIL)
-    PO->>H: orch-spawn task-designer --stage revise-tasks
-    TD-->>PO: done draft/epic/revisions.md
-    PO->>H: orch-spawn task-validator, validation-2.json is PASS
-    PO->>U: gate approve-tasks (task table + verdict)
-    U-->>PO: rejected with feedback
-    PO->>ST: write feedback/tasks-1.md, then orch-state incr cycles.approve-tasks on the re-entry
-    PO->>H: orch-spawn task-designer --stage rework-tasks (resets cycles.revise-tasks)
-    TD-->>PO: done draft/epic/revisions.md
-    PO->>H: validate-tasks again, PASS
-    PO->>U: gate approve-tasks
-    U-->>PO: approved
-    PO->>PO: publish: copy draft to .orchiestra/plans/epic/ (status approved)
-    PO->>H: orch-spawn memory-manager --stage memory-update
-    MM-->>PO: done results/memory.md
-    PO->>ST: stage-exit, status done
-    PO->>U: epic path, next: /orch-implement epic-id
+    A-->>PO: orch-report "done …/requirements.md"
+    CR-->>PO: orch-report "done …/research.md"
+    Note over PO: hc wait --children any until both report, then orch-reap --terminal addr per child
+    PO->>A: orch-spawn planning-architect --output results/plan.md
+    A-->>PO: question qa/1.q.md
+    PO->>CR: orch-spawn code-researcher --output qa/1.a.md
+    CR-->>PO: done qa/1.a.md
+    PO-->>A: hc send "answer qa/1.a.md"
+    A-->>PO: done results/plan.md
+    PO->>L: gate gates/approve-plan-1.md
+    L->>U: Summary, Risks, Open questions
+    U-->>L: approved
+    L-->>PO: approval gates/approve-plan-1.decision.md
+    PO->>A: design-tasks → validate-tasks (PASS)
+    PO->>L: gate gates/approve-tasks-1.md
+    L->>U: objectives + task table + validation path
+    U-->>L: approved
+    L-->>PO: approval …decision.md
+    PO->>PO: publish → .orchiestra/plans/E-oauth/ (status approved)
+    PO->>A: orch-spawn memory-manager → results/memory.md
+    PO-->>L: done results/planning-result.md
+    L->>U: epic path, next: /orch-implement E-oauth
 ```
+
+Every spawn is logged as `spawn`; with `routing.judgement: on` it is preceded by a `decision` (policy routing, tier + why),
+otherwise the agent's frontmatter tier applies (e.g. planning-architect `deep`).
 
 Event types written (`events.jsonl`): `stage-enter`, `stage-exit`, `spawn`, `report`, `decision`, `approval`, and when
 relevant `error`, `subagent`, `handoff`, `cli-compaction`, `hook`. See [herdr.md](../herdr.md).

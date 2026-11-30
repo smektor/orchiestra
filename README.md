@@ -66,7 +66,7 @@ Undo the install with `scripts/apply-system.sh --uninstall --yes`.
 ```text
 overview.md                   product intent
 docs/architecture.md          the contract every file conforms to
-docs/flows/                   planning.md, implementation.md   (mermaid stage graphs, tables, sequences)
+docs/flows/                   planning.md, planning.html, implementation.md   (mermaid stage graphs, tables, sequences; html = interactive)
 docs/decision-algorithm.md    policies as one algorithm, worked examples
 docs/config-reference.md      file kinds, keys, layer resolution, overriding
 docs/herdr.md                 labels, naming, spawn flags, reaping, tracking sessions, messages, counters

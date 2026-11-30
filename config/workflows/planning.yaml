@@ -132,7 +132,7 @@ stages:
   - id: validate-tasks
     agent: task-validator
     inputs: draft/{epic}/, policies/decomposition.yaml
-    outputs: .orchiestra/runs/{run}/results/validation-{n}.json   # {verdict: PASS|FAIL, tasks: {T: [findings]}}; n = cycles.revise-tasks + cycles.rework-tasks + 1
+    outputs: .orchiestra/runs/{run}/results/validation-{n}.json   # {verdict: PASS|FAIL, tasks: {T: [findings]}}; n = number of existing validation-*.json + 1
     resume: rerun
     next: { pass: approve-tasks, fail: revise-tasks }
 

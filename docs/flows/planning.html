@@ -199,7 +199,6 @@ tbody tr { cursor: pointer; }
       <tbody id="tl"></tbody>
     </table>
   </div>
-  <p class="note">The <code>validation-{n}.json</code> names follow the YAML formula <code>n = cycles.revise-tasks + cycles.rework-tasks + 1</code>. Because the first revise entry does not count as a re-entry, the formula gives <code>n = 1</code> for the first two validations, so <code>validation-1.json</code> would be overwritten. The example numbers them 1, 2, 3 for readability.</p>
 </section>
 </div>
 
@@ -265,10 +264,10 @@ const STUB = { from:"intake", pts:[[535,40],[588,40]], label:"fail → end (fail
 const D = {
   "intake": { who:"planning-orchestrator (inline)", in:["user request","external artifacts","optional existing epic id"], out:["input/request.md"], next:"new / reuse → discovery · fail → end", resume:"rerun", note:"An existing epic id switches to reuse mode: every stage also reads .orchiestra/plans/{epic}/ and architect/designer write a changelog." },
   "discovery": { who:"join of requirements + code-research", in:[], out:[], next:"ok → architect · questions → clarify · exhausted → ask-user", resume:"collect", limit:"max-cycles retries:clarification (2)", note:"Outcome is ok when both children report ok, else the first non-ok child outcome." },
-  "requirements": { who:"requirements-analyst", in:["input/","existing epic (reuse)","feedback/clarify-*.md"], out:["results/requirements.md"], next:"ok / questions → discovery (join)", resume:"collect", note:"Outcome questions when requirements.md has at least one item under Blocking questions." },
+  "requirements": { who:"requirements-analyst", in:["input/","existing epic (reuse)","feedback/clarify-*.md"], out:["results/requirements.md"], next:"ok / questions → discovery (join)", resume:"collect", note:"Outcome questions when requirements.md frontmatter blocking-questions > 0." },
   "code-research": { who:"code-researcher", in:["input/request.md","BaseMemory","codebase"], out:["results/research.md"], next:"ok → discovery (join)", resume:"collect" },
-  "clarify": { who:"user gate", in:["Blocking questions from requirements.md or plan.md"], out:["feedback/clarify-{n}.md"], next:"answered → discovery · abort → end", resume:"ask" },
-  "architect": { who:"planning-architect", in:["results/requirements.md","results/research.md","feedback/plan-*.md","existing epic (reuse)"], out:["results/plan.md"], next:"ok → approve-plan · questions → clarify · exhausted → ask-user", resume:"rerun", limit:"max-cycles retries:plan-gate (3)", note:"plan.md sections: Summary, Options, Decision, Risks, Open questions, Changelog (reuse)." },
+  "clarify": { who:"user gate", in:["requirements.md ## Blocking questions","plan.md ## Open questions (from architect)"], out:["feedback/clarify-{n}.md"], next:"answered → discovery · abort → end", resume:"ask" },
+  "architect": { who:"planning-architect", in:["results/requirements.md","results/research.md","feedback/plan-*.md","existing epic (reuse)"], out:["results/plan.md"], next:"ok → approve-plan · questions → clarify · exhausted → ask-user", resume:"rerun", limit:"max-cycles retries:plan-gate (3)", note:"Outcome questions when plan.md has status: needs-answers. plan.md sections: Summary, Options, Decision, Risks, Open questions, Changelog (reuse)." },
   "approve-plan": { who:"user gate", in:["plan.md Summary, Risks, Open questions (verbatim)"], out:["approval event","feedback/plan-{n}.md on rejection"], next:"approved → design-tasks · rejected → architect · abort → end", resume:"ask", limit:"skip-if not approval.plan → approved" },
   "design-tasks": { who:"task-designer", in:["results/plan.md","templates/epic.md","templates/task.md","policies/decomposition.yaml"], out:["draft/{epic}/epic.md","draft/{epic}/tasks/T-NNN.md"], next:"ok → validate-tasks", resume:"rerun" },
   "validate-tasks": { who:"task-validator", in:["draft/{epic}/","policies/decomposition.yaml"], out:["results/validation-{n}.json"], next:"pass → approve-tasks · fail → revise-tasks", resume:"rerun", note:"JSON: {verdict: PASS|FAIL, tasks: {T: [findings]}}. A task bigger than standard or over 2 modules must be split (or, if it cannot be, deep)." },
@@ -369,7 +368,7 @@ showDetail("architect");
 /* ---------- section 2: worked example ---------- */
 const S = [
   { node:"intake", e:["e1"], out:"new → discovery", title:"Intake",
-    say:"User runs /orch-plan \"add rate limiting to the public API\". No epic id is given, so the mode is new. orch-state creates the run and the orchestrator writes the request file.",
+    say:"User runs /orch-plan \"add rate limiting to the public API\". No epic id is given, so the mode is new and the epic id is E-rate-limit. The launcher creates the run (orch-state new) and spawns planning-orchestrator, which writes the request file.",
     files:["input/request.md"], c:{}, ev:["stage-enter intake","stage-exit new"] },
   { node:"discovery", e:["e2","e3","e5"], out:"questions → clarify", title:"Discovery, round 1",
     say:"requirements-analyst and code-researcher run in parallel. Research finds the Express middleware chain in src/api/. Requirements lists one blocking question: limit per API key or per user?",
@@ -393,20 +392,20 @@ const S = [
     say:"The user approves the Redis plan.",
     files:[], c:{ "cycles.discovery":1, "cycles.architect":1 }, ev:["approval (approved)","stage-exit approved"] },
   { node:"design-tasks", e:["e13"], out:"ok → validate-tasks", title:"Design tasks",
-    say:"task-designer drafts epic rate-limit with four tasks: T-001 Redis client and config, T-002 limiter middleware, T-003 per-tier limits plus admin endpoint plus docs, T-004 429 responses and Retry-After headers.",
-    files:["draft/rate-limit/epic.md","draft/rate-limit/tasks/T-001…T-004.md"], c:{ "cycles.discovery":1, "cycles.architect":1 }, ev:["spawn task-designer","report","stage-exit ok"] },
+    say:"task-designer drafts epic E-rate-limit with four tasks: T-001 Redis client and config, T-002 limiter middleware, T-003 per-tier limits plus admin endpoint plus docs, T-004 429 responses and Retry-After headers.",
+    files:["draft/E-rate-limit/epic.md","draft/E-rate-limit/tasks/T-001…T-004.md"], c:{ "cycles.discovery":1, "cycles.architect":1 }, ev:["spawn task-designer","report","stage-exit ok"] },
   { node:"validate-tasks", e:["e14"], out:"fail → revise-tasks", bad:1, title:"Validation 1: FAIL",
     say:"T-003 lists 11 files over 3 modules (max 2), so the validator demands a split.",
     files:["results/validation-1.json"], c:{ "cycles.discovery":1, "cycles.architect":1 }, ev:["spawn task-validator","report FAIL","stage-exit fail"] },
   { node:"revise-tasks", e:["e15"], out:"ok → validate-tasks", title:"Revise 1 (first entry, free)",
     say:"task-designer splits T-003 into T-003 per-tier config and T-005 admin endpoint. The change is logged in revisions.md. First entry, so cycles.revise-tasks stays 0.",
-    files:["draft/rate-limit/tasks/T-005.md","draft/rate-limit/revisions.md"], c:{ "cycles.discovery":1, "cycles.architect":1, "cycles.revise-tasks":0 }, ev:["spawn task-designer","report","stage-exit ok"] },
+    files:["draft/E-rate-limit/tasks/T-005.md","draft/E-rate-limit/revisions.md"], c:{ "cycles.discovery":1, "cycles.architect":1, "cycles.revise-tasks":0 }, ev:["spawn task-designer","report","stage-exit ok"] },
   { node:"validate-tasks", e:["e14"], out:"fail → revise-tasks", bad:1, title:"Validation 2: FAIL",
     say:"T-005 now has 8 acceptance criteria, too big for one standard task. It mixes the admin endpoint with docs.",
     files:["results/validation-2.json"], c:{ "cycles.discovery":1, "cycles.architect":1, "cycles.revise-tasks":0 }, ev:["spawn task-validator","report FAIL","stage-exit fail"] },
   { node:"revise-tasks", e:["e15"], out:"ok → validate-tasks", title:"Revise 2 (re-entry 1 of 1)",
     say:"Re-entry: cycles.revise-tasks becomes 1, which is the task-validation limit. The designer moves the docs criteria into T-004.",
-    files:["draft/rate-limit/revisions.md"], c:{ "cycles.discovery":1, "cycles.architect":1, "cycles.revise-tasks":1 }, ev:["spawn task-designer","report","stage-exit ok"] },
+    files:["draft/E-rate-limit/revisions.md"], c:{ "cycles.discovery":1, "cycles.architect":1, "cycles.revise-tasks":1 }, ev:["spawn task-designer","report","stage-exit ok"] },
   { node:"validate-tasks", e:["e14","e16"], out:"fail → revise-tasks → exhausted → ask-user", bad:1, title:"Validation 3: FAIL, budget spent",
     say:"T-004 now spans 3 modules (max-modules 2). Another revise-tasks entry would be re-entry 2, over the limit of 1, so the edge exhausted is taken instead. The orchestrator sets escalation {stage: revise-tasks, ask: validation-exhausted}.",
     files:["results/validation-3.json"], c:{ "cycles.discovery":1, "cycles.architect":1, "cycles.revise-tasks":1 }, ev:["report FAIL","decision (exhausted)","stage-exit exhausted"] },
@@ -417,11 +416,11 @@ const S = [
     say:"The orchestrator sends a gate; the launcher shows the epic objectives, the five-task table and the path to validation-3.json. The user approves. First entry, so cycles.approve-tasks stays 0.",
     files:[], c:{ "cycles.discovery":1, "cycles.architect":1, "cycles.revise-tasks":1 }, ev:["approval (approved)","stage-exit approved"] },
   { node:"publish", e:["e27"], out:"ok → memory-update", title:"Publish",
-    say:"The draft is copied to .orchiestra/plans/rate-limit/ and every task gets status approved.",
-    files:[".orchiestra/plans/rate-limit/epic.md",".orchiestra/plans/rate-limit/tasks/T-001…T-005.md"], c:{ "cycles.discovery":1, "cycles.architect":1, "cycles.revise-tasks":1 }, ev:["stage-enter publish","stage-exit ok"] },
+    say:"The draft is copied to .orchiestra/plans/E-rate-limit/ and every task gets status approved.",
+    files:[".orchiestra/plans/E-rate-limit/epic.md",".orchiestra/plans/E-rate-limit/tasks/T-001…T-005.md"], c:{ "cycles.discovery":1, "cycles.architect":1, "cycles.revise-tasks":1 }, ev:["stage-enter publish","stage-exit ok"] },
   { node:"memory-update", e:["e29"], out:"ok → end (done)", title:"Memory update, run done",
-    say:"memory-manager records the Redis-over-in-memory decision and the per-key rule in Basic Memory. The run ends with status done; the user is told to continue with /orch-implement rate-limit.",
-    files:["results/memory.md"], c:{ "cycles.discovery":1, "cycles.architect":1, "cycles.revise-tasks":1 }, ev:["spawn memory-manager","report","stage-exit ok","status done"] },
+    say:"memory-manager records the Redis-over-in-memory decision and the per-key rule in Basic Memory. The run ends with status done: the orchestrator writes planning-result.md and sends done to the launcher, which tells the user to continue with /orch-implement E-rate-limit.",
+    files:["results/memory.md","results/planning-result.md"], c:{ "cycles.discovery":1, "cycles.architect":1, "cycles.revise-tasks":1 }, ev:["spawn memory-manager","report","stage-exit ok","status done"] },
 ];
 
 const G2 = build(document.getElementById("exgraph"), "g2", id => {
