@@ -1,36 +1,31 @@
 ---
-reviewer: review-<id>        # or `summary` for the aggregated report
+skill: <skill-name>          # `final-reviewer` for the built-in epic acceptance review
+step: s1                     # s<i>: index in review.task / review.final (final-reviewer: s0)
 run: i-YYYYMMDD-HHMM-slug
 task: T-NNN                  # or `epic`
-scope: task                  # task | fixed-findings | epic
+scope: task                  # task | epic
+round: 1                     # r<n>: n>1 only re-checks the previous round's blocker/major ids
 base-ref: <git sha>            # task: tasks.<T>.base-ref (diff taken in the task worktree); epic: run-base
 verdict: pass                # pass | fail  (fail iff open blocker or major)
 counts: blocker=0, major=0, minor=0, nit=0
 ---
-<!-- File: reviews/<task>-<reviewer>.md; re-review round n: reviews/<task>-<reviewer>-r<n>.md;
-     summary: reviews/<task>-summary.md (epic: reviews/final-summary.md) -->
-# Review: <reviewer> — <task>
-
-## Summary
-<!-- <= 5 lines: what was reviewed (files, lines changed), overall judgement. -->
+<!-- File: reviews/<task>-s<i>-<skill>.md; round n>1: reviews/<task>-s<i>-<skill>-r<n>.md;
+     epic: reviews/epic-s<i>-<skill>[-r<n>].md; final-reviewer: reviews/epic-final-reviewer.md -->
+# Review: <skill> — <task>
 
 ## Findings
-<!-- One block per finding. Id = <reviewer-short>-<n> (summary keeps original ids).
-     Findings without evidence are invalid (policies/review.yaml aggregation.evidence). -->
-### SEC-1 · blocker · <short title>
+<!-- One block per finding. Id = F-<n> (stable across rounds). Findings without file:line
+     evidence are invalid (see agents/skill-reviewer.md rubric). -->
+### F-1 · blocker · <short title>
 - Location: `path/to/file.ts:42-48`
 - Evidence: <quoted code or reproduction steps>
 - Problem: <what is wrong and its concrete consequence>
 - Fix: <the smallest change that resolves it>
 - Acceptance criterion: <AC id affected, or none>
-- Reviewers: <summary only: all reviewers that reported it>
-- Status: open            # open | fixed | not-fixed | disputed (set by re-review)
-
-## Checked and fine
-<!-- Checklist items examined with no finding (one line each) — proves coverage. -->
+- Status: open            # open | fixed (set on re-check rounds)
 
 ## Follow-ups
-<!-- minor/nit findings that do not block; summary report collects them for the epic. -->
+<!-- minor/nit findings that do not block. -->
 
 ## Dropped
-<!-- summary only: findings removed by dedupe or for missing evidence, with reason. -->
+<!-- findings removed for missing evidence, with reason. -->

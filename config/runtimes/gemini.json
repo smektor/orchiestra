@@ -32,7 +32,8 @@
     "memory": [],
     "delegate": [
       "run_shell_command"
-    ]
+    ],
+    "skill": []
   },
   "_note": "gemini CLI was not installed when this file was written; flags unverified (--yolo, --prompt-interactive take the first message as the next argv). EXPERIMENTAL. prompt-mode first-message: orch-spawn prepends the agent prompt to the task message.",
   "permission-mode": "yolo"

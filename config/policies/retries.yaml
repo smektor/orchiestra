@@ -10,8 +10,6 @@
 #                     (agent kinds come from child messages, see workflows/planning.yaml header)
 #   owner             log-analyzer verdict for failing checks: implementer | fix | user | flaky | none
 #   result-status     results/{task}.json status: ok | fail | blocked
-#   verdict           review summary verdict: pass | fail | none (no review yet)
-#   open-blockers, open-majors, open-minors   counts of open findings in the latest summary
 #   fix-cycles        tasks.<T>.cycles             fix-limit    tasks.<T>.fix-limit
 #   final-cycles      cycles.final-fix             final-limit  cycles.final-limit
 #   failures          tasks.<T>.failures, or failures.<stage> for non-task stages — already
@@ -21,7 +19,7 @@
 #   run-escalations   tasks currently `escalated` in this run
 #   consecutive-task-failures  tasks escalated in a row (reset by any task reaching done)
 #
-# Expression language (shared with review.yaml): literals 42/true/ids/"str"/[a,b]; compare == != < <= > >=;
+# Expression language: literals 42/true/ids/"str"/[a,b]; compare == != < <= > >=;
 # and/or/not; `x in [a, b]`; `paths any-match [globs]` (also all-match); `limits.<key>` = the file's own
 # `limits`, `config.<path>` = effective orchiestra.json. Missing inputs take `defaults`; else the comparison is false.
 # Each rule-set: `rules`, first match wins, else `default`. `then.action` is an outcome in the current
@@ -31,15 +29,11 @@
 # {policy, rule-set, rule, action, why}.
 # ---------------------------------------------------------------------------
 id: retries
-inputs: [stage, failure-kind, owner, result-status, verdict, open-blockers, open-majors, open-minors, fix-cycles, fix-limit, final-cycles, final-limit, failures, flaky-reruns, same-failure, run-escalations, consecutive-task-failures]
+inputs: [stage, failure-kind, owner, result-status, fix-cycles, fix-limit, final-cycles, final-limit, failures, flaky-reruns, same-failure, run-escalations, consecutive-task-failures]
 defaults:
   failure-kind: none
   owner: none
   result-status: ok
-  verdict: none
-  open-blockers: 0
-  open-majors: 0
-  open-minors: 0
   fix-cycles: 0
   fix-limit: config.limits.fix-cycles-per-task
   final-cycles: 0
@@ -82,9 +76,9 @@ rule-sets:
   task-validation:
     rules:
     - id: pass
-      when: "result-status == ok and failure-kind == none and verdict == pass"
+      when: "result-status == ok and failure-kind == none"
       then: { action: pass }
-      why: "result ok, blocking checks green, no open blocker/major"
+      why: "result ok and blocking checks green (review findings are handled earlier, in the review loop)"
     - id: implementer-failed
       when: "result-status in [fail, blocked]"
       then: { action: "evaluate agent-failure (failure-kind agent-blocked); its `retry` maps to outcome retry" }
@@ -94,7 +88,7 @@ rule-sets:
       then: { action: ask-user, ask: environment }
       why: "missing credentials, services or decisions cannot be fixed by an agent"
     - id: flaky
-      when: "owner == flaky and flaky-reruns < limits.flaky-reruns and open-blockers == 0 and open-majors == 0"
+      when: "owner == flaky and flaky-reruns < limits.flaky-reruns"
       then: { action: rerun-checks }
       why: "one re-run separates flakes from real failures; it does not consume a fix cycle"
     - id: same-failure-again
@@ -104,20 +98,16 @@ rule-sets:
     - id: fix-cycle
       when: "fix-cycles < fix-limit"
       then: { action: fix }
-      why: "default bounded loop: one implement -> review -> fix cycle per task"
-    - id: only-minors-left
-      when: "open-blockers == 0 and open-majors == 0 and failure-kind != check-fail"
-      then: { action: accept-with-notes }
-      why: "minor/nit findings never block; they are recorded as follow-ups in results/{task}.json"
+      why: "default bounded loop: one check-fix cycle per task (review fixes do not count)"
     default: { action: ask-user, ask: cycles-exhausted }
 
   # ---- implementation: stage `final-validate` ----
   final-validation:
     rules:
     - id: pass
-      when: "failure-kind == none and verdict == pass"
+      when: "failure-kind == none"
       then: { action: pass }
-      why: "post-epic checks green and final reviewers found no blocker/major"
+      why: "post-epic checks green (final review findings are handled earlier, in the final review loop)"
     - id: needs-user
       when: "owner == user"
       then: { action: ask-user, ask: environment }
@@ -126,10 +116,6 @@ rule-sets:
       when: "final-cycles < final-limit"
       then: { action: fix }
       why: "one bounded epic-level fix round"
-    - id: only-minors-left
-      when: "open-blockers == 0 and open-majors == 0 and failure-kind != check-fail"
-      then: { action: accept-with-notes }
-      why: "minor findings are shown to the user at approve-final, not fixed automatically"
     default: { action: ask-user, ask: cycles-exhausted }
 
 ask-user:
@@ -170,6 +156,7 @@ ask-user:
         worktree: [retry, skip, abort]
         setup-failed: [retry, skip, abort]            # checks.setup failed in a new worktree (exit 4); fix env/lockfile, then retry
         start-failed: [replan, abort]
+        review-unresolved: [continue, edited, skip, abort]   # fix-agent left a review finding not-fixed (needs-user); continue = accept it and advance to the next review step
       final-ask-user:
         environment: [edited, accept, abort]
         cycles-exhausted: [extra-fix, edited, accept, replan, abort]
@@ -177,12 +164,13 @@ ask-user:
         rejected: [extra-fix, edited, replan, abort]  # user rejected at approve-final
         merge-conflict: [edited, abort]               # integrate failed
         setup-failed: [edited, abort]                 # final worktree setup failed; user runs setup in it, then edited
+        review-unresolved: [continue, edited, abort]  # as above, final phase
       approve-final:
         default: [approved, rejected]
   semantics:
     - "Never infer an answer from silence or ambiguity — ask again."
     - "`retry` resets nothing: failures stay; the orchestrator may step up the tier."
     - "`extra-fix` adds exactly 1 to tasks.<T>.fix-limit (final-ask-user: cycles.final-limit); logged as an approval event."
-    - "`continue` sets cycles.<escalation.stage>-limit = cycles.<escalation.stage> + 1 and re-enters that stage."
+    - "`continue` at ask `review-unresolved` accepts the unresolved findings, advances review.step (round 1) and re-enters `review` / `final-review`; otherwise `continue` sets cycles.<escalation.stage>-limit = cycles.<escalation.stage> + 1 and re-enters that stage."
     - "`skip` marks the task and every dependant `skipped` and removes their worktrees; approve-final lists skipped tasks."
     - "`edited` means the user changed files in the named worktree (or the draft); nothing is re-spawned, validation runs again."

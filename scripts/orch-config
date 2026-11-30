@@ -6,10 +6,10 @@ usage() { cat <<U
 usage: orch-config path|get|explain <relpath> [--project DIR]
        orch-config list [--workflow planning|implementation|shared] [--project DIR]
   path     print the winning file (for merged json: the highest layer containing it)
-  get      print effective content (json deep-merged; agents/reviewers with .patch.md applied)
+  get      print effective content (json deep-merged; agents with .patch.md applied)
   explain  list contributing layers
-  list     effective agents+reviewers grouped by workflow (frontmatter `workflow`, patches applied)
-env: ORCH_HOME (system dir, default ~/.config/orchiestra, else repo config/), ORCH_PROJECT
+  list     effective agents grouped by workflow (frontmatter `workflow`, patches applied)
+env: ORCH_HOME (system dir, default ~/.config/orchiestra, else repo config/), ORCH_USER_HOME (user layer, default ${XDG_CONFIG_HOME:-~/.config}/orchiestra-user), ORCH_PROJECT
 U
 }
 [[ $# -ge 1 ]] || { usage; exit 2; }
@@ -18,7 +18,7 @@ if [[ "$1" == list ]]; then
   shift; only=""
   while (( $# )); do case "$1" in --workflow) only="$2"; shift;; --project) export ORCH_PROJECT="$2"; shift;; *) die "unknown arg $1";; esac; shift; done
   mapfile -t L < <(layers); declare -A seen; rows=()
-  for d in "${L[@]}"; do for sub in agents reviewers; do for f in "$d/$sub"/*.md; do
+  for d in "${L[@]}"; do for sub in agents; do for f in "$d/$sub"/*.md; do
     [[ -e "$f" ]] || continue; b="$(basename "$f" .md)"; b="${b%.patch}"
     [[ -z "${seen[$sub/$b]:-}" ]] || continue; seen[$sub/$b]=1
     tmp="$(mktemp)"; "$0" get "$sub/$b.md" >"$tmp" 2>/dev/null || { rm -f "$tmp"; continue; }
@@ -35,11 +35,11 @@ cmd="$1"; rel="${2:-}"; shift $(( $# >= 2 ? 2 : $# ))
 [[ -n "$rel" ]] || { usage; exit 2; }
 case "$rel" in /*|*..*) die "relpath must be relative without ..";; esac
 mapfile -t L < <(layers)
-is_agent=0; [[ "$rel" =~ ^(agents|reviewers)/[^/]+\.md$ && "$rel" != *.patch.md ]] && is_agent=1
+is_agent=0; [[ "$rel" =~ ^agents/[^/]+\.md$ && "$rel" != *.patch.md ]] && is_agent=1
 hits=(); for d in "${L[@]}"; do [[ -f "$d/$rel" ]] && hits+=("$d/$rel"); done
 patches=(); if (( is_agent )); then for d in "${L[@]}"; do [[ -f "$d/${rel%.md}.patch.md" ]] && patches+=("$d/${rel%.md}.patch.md"); done; fi
 (( ${#hits[@]} )) || die "not found in any layer: $rel"
-layer_of() { local f="$1" d; for d in "${L[@]}"; do [[ "$f" == "$d/"* ]] && { [[ "$d" == "$ORCH_SYS" ]] && echo system || { [[ "$d" == */local ]] && echo local || echo project; }; return; }; done; }
+layer_of() { local f="$1" d; for d in "${L[@]}"; do [[ "$f" == "$d/"* ]] && { if [[ "$d" == "$ORCH_SYS" ]]; then echo system; elif [[ "$d" == "$ORCH_USER" ]]; then echo user; elif [[ "$d" == */local ]]; then echo local; else echo project; fi; return; }; done; }
 render_agent() {
   local base="${hits[-1]}" fm body p k line; fm="$(fm_lines "$base")"; body="$(fm_body "$base")"
   for p in "${patches[@]}"; do
@@ -64,6 +64,6 @@ case "$cmd" in
       echo "$(layer_of "$f")  $f  ($r)"
     done
     for f in "${patches[@]}"; do echo "$(layer_of "$f")  $f  (patch)"; done
-    if [[ "$rel" == *.json ]]; then echo "rule: deep merge system*project*local"; elif (( is_agent )); then echo "rule: highest full file + patches"; else echo "winner: ${hits[-1]}"; fi;;
+    if [[ "$rel" == *.json ]]; then echo "rule: deep merge system*user*project*local"; elif (( is_agent )); then echo "rule: highest full file + patches"; else echo "winner: ${hits[-1]}"; fi;;
   *) usage; exit 2;;
 esac

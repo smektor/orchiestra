@@ -27,7 +27,7 @@ limits:
 
 # File names (one form each):
 #   handoffs/<role>[-<task>]-<n>.md   n = 1, 2, … per role (+task); e.g. handoffs/implementation-orchestrator-2.md
-#   packs/<role>-<task>.md            per-task agents, e.g. packs/review-security-T-003.md
+#   packs/<role>-<task>.md            per-task agents, e.g. packs/skill-reviewer-T-003.md
 #   packs/<role>.md                   stage-scoped agents without a task; Q&A: packs/code-researcher-qa-<n>.md
 # Context packs: what the orchestrator writes to those pack files
 # (paths + short excerpts, never full transcripts). `include` in order; `never` is binding.
@@ -57,28 +57,24 @@ packs:
     include: ["plans/{epic}/tasks/{task}.md", "epic.md sections Context + Constraints only", "results/<dep>.json summaries of depends-on tasks (files changed + notes, <= 20 lines each)", "latest handoffs/task-implementer-{task}-<n>.md", "orchiestra.json .checks commands"]
     memory: { query: "conventions + decisions for task files' modules", max: 5 }
     never: ["orchestrator conversation", "other tasks' files or diffs", "full epic task list", "review reports of other tasks"]
-  review-orchestrator:
-    include: ["task file", "results/{task}.json", "changed files in the task worktree: git diff --name-only <base-ref> + untracked", "policies/review.yaml"]
+  skill-reviewer:
+    include: ["task diff in the worktree: git diff <base-ref> + untracked files (epic: git diff <run-base>)", "task acceptance criteria (epic: epic.md E-ACs)", "results/{task}.json files+tests", "skill name + args, round, finding ids to re-check"]
     memory: none
-    never: ["implementer handoffs or reasoning"]
-  reviewer:                       # every review-* agent
-    include: ["task diff in the worktree: git diff <base-ref> + untracked files", "task acceptance criteria", "results/{task}.json files+tests", "reviewer checklist"]
-    memory: { query: "conventions for the reviewer's area", max: 3 }
-    never: ["implementer reasoning", "other reviewers' reports (independence)"]
+    never: ["implementer reasoning", "other steps' reports (independence)"]
   fix-agent:
-    include: ["reviews/{task}-summary.md blocker+major findings only", "analysis/{task}-*.json with owner fix|implementer", "task file", "task diff in the worktree: git diff <base-ref> + untracked files"]
+    include: ["one review report (reviews/{task}-s<i>-<skill>[-r<n>].md): blocker+major findings only", "analysis/{task}-*.json with owner fix|implementer", "task file", "task diff in the worktree: git diff <base-ref> + untracked files"]
     memory: none
-    never: ["minor/nit findings", "full review reports"]
+    never: ["minor/nit findings", "other steps' reports"]
   log-analyzer:
     include: ["per failing log: first error block + last 200 lines", "results/{task}.json files changed", "orchiestra.json .checks command for that hook"]
     memory: none
     never: ["passing logs", "source beyond files named in the error"]
   final-reviewer:
-    include: ["plans/{epic}/epic.md", "all results/*.json", "git diff --stat <run-base>..orch/<run> (after a final-fix: git -C <final worktree> diff --stat <run-base>)", "reviews/*-summary.md verdict lines", "analysis/epic-*.json"]
+    include: ["plans/{epic}/epic.md", "all results/*.json", "git diff --stat <run-base>..orch/<run> (after a final-fix: git -C <final worktree> diff --stat <run-base>)", "reviews/*.md frontmatter verdict/counts", "analysis/epic-*.json"]
     memory: { query: "architecture decisions for the epic's modules", max: 5 }
     never: ["per-task handoffs"]
   memory-manager:
-    include: ["plans/{epic}/epic.md", "decision + approval events (jq filter on events.jsonl)", "planning: results/plan.md + results/research.md", "implementation: results/*.json + reviews/*-summary.md + analysis/*.json"]
+    include: ["plans/{epic}/epic.md", "decision + approval events (jq filter on events.jsonl)", "planning: results/plan.md + results/research.md", "implementation: results/*.json + reviews/*.md frontmatter (verdict/counts) + analysis/*.json"]
     memory: { query: "existing notes for the epic's modules (to update, not duplicate)", max: 10 }
     never: ["raw diffs", "logs"]
   flow-improver:

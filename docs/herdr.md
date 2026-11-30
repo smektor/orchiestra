@@ -15,7 +15,7 @@ Keys are fixed; empty values are omitted.
 | `orch.workflow` | `planning` \| `implementation` |
 | `orch.run` | run id, e.g. `i-20261126-1810-auth` |
 | `orch.stage` | stage id from the workflow YAML |
-| `orch.role` | agent id, e.g. `task-implementer`, `review-security` |
+| `orch.role` | agent id, e.g. `task-implementer`, `skill-reviewer` |
 | `orch.epic`, `orch.task` | epic id, task id (`T-001`) |
 | `orch.model`, `orch.tier` | resolved model and tier |
 | `orch.parent` | terminal id of the spawning orchestrator (`$HC_TERMINAL_ID`); stale after the parent's handoff, so children report via `orch-report` |
@@ -84,7 +84,7 @@ orch-reap <run> --task T [--role R] [--all]      # by label; a bare `orch-reap <
 ```
 
 Orchestrators reap by the address they recorded (`tasks.<T>.agent-terminal`, or the address printed by the spawn they
-just collected) — never the whole run, because siblings (e.g. discovery's parallel children, other reviewers) may still be
+just collected) — never the whole run, because siblings (e.g. discovery's parallel children, other review steps) may still be
 working. `orch-reap` reads role, run and status with `hc get <addr> --json` (labels are not in `hc ls --json`) and
 skips: the caller's own terminal, any terminal whose status is `working` (3 tries, 2 s apart), terminals whose `orch.run`
 is not `<run>`, and `*-orchestrator` roles unless `--all`. It then does `hc kill` + `hc rm`, which also frees the herdr name

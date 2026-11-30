@@ -9,7 +9,7 @@ The system consists of two independent but interconnected workflows:
 - **Planning & Research** — transforms user input and project context into validated implementation plans and tasks.
 - **Implementation** — executes approved tasks through specialized agents, automated checks, and configurable code reviews.
 
-The environment should be configurable per project, allowing different agents, models, tools, reviewers, hooks, and execution strategies.
+The environment should be configurable per project, allowing different agents, models, tools, review skills, hooks, and execution strategies.
 
 ---
 
@@ -124,18 +124,13 @@ This allows existing plans to be adapted when implementation reveals unexpected 
                   [Task Implementer]
                           |
                           v
-                  [Review Orchestrator]
-                          |
-                 +--------+--------+
-                 |        |        |
-                 v        v        v
-              Review  Review   Review
-              Agent 1 Agent 2  Agent N
-                 |        |        |
-                 +--------+--------+
+                   [Skill Reviewer]
+                  (one per review step,
+                   configured skills)
                           |
                           v
-                  REVIEW AGGREGATION
+                      [Fix Agent]
+                  (if a step fails)
                           |
                           v
                  [Script / Hook Runner]
@@ -162,7 +157,8 @@ This allows existing plans to be adapted when implementation reveals unexpected 
                    EPIC COMPLETION
                           |
                           v
-                 [Final Review Agents]
+                 [Final Reviewer +
+                  Skill Reviewers]
                           |
                           v
                   FINAL VALIDATION
@@ -180,9 +176,8 @@ This allows existing plans to be adapted when implementation reveals unexpected 
 |---|---|
 | Implementation Orchestrator | Manages the implementation workflow, workflow state, agent execution, task dispatching, hooks, scripts, and recovery. |
 | Task Implementer | Implements one assigned task based on its specification and project context. |
-| Review Orchestrator | Selects and launches appropriate review agents according to project configuration and task requirements. |
-| Review Agents | Independently review code changes against specific criteria, such as architecture, security, performance, and code quality. |
-| Fix Agent | Implements corrections based on review findings. Each review can have a dedicated fix agent. |
+| Skill Reviewer | Runs one configured review skill (e.g. `code-review`) on a task or epic diff and normalises its findings into a severity-graded, evidence-checked report with a pass/fail verdict. |
+| Fix Agent | Implements corrections based on review findings. A failing review step gets its own fix agent. |
 | Memory Manager | Updates project knowledge after successful implementation and validation. |
 
 ### Supporting Components
@@ -197,11 +192,11 @@ This allows existing plans to be adapted when implementation reveals unexpected 
 
 - The Implementation Orchestrator manages the entire epic but delegates individual tasks to specialized agents.
 - Each task has an isolated execution context.
-- Review agents are configurable per project and potentially per task.
+- Review is an ordered list of skill steps (`review.task`, `review.final`), configurable globally in the user layer and per project.
 - Script execution results and logs must be accessible to the orchestrator.
 - Default limit: one implementation → review → fix cycle per task.
 - A separate final review takes place after epic completion.
-- Final review agents can differ from task-level reviewers.
+- The final review runs the built-in final-reviewer first, then its own list of skill steps, which can differ from the task-level list.
 - Workflow execution can be resumed or retriggered based on the persisted Workflow State.
 
 ---

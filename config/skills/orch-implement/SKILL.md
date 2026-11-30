@@ -1,6 +1,6 @@
 ---
 name: orch-implement
-description: Run an Orchiestra implementation workflow for an approved epic — dispatches tasks to implementer/reviewer/fix agents with hooks, retry limits and resumable state. Use for "implement epic X", "orch-implement <epic>", or resuming an implementation run.
+description: Run an Orchiestra implementation workflow for an approved epic — dispatches tasks to implementer/skill-reviewer/fix agents with hooks, retry limits and resumable state. Use for "implement epic X", "orch-implement <epic>", or resuming an implementation run.
 ---
 # orch-implement <epic> — implementation launcher
 

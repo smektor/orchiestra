@@ -29,7 +29,7 @@ elif [[ -f "$DIR/uv.lock" ]]; then add setup "uv sync --frozen"; fi
 cfg="$(jq -n --arg n "$name" --argjson c "$checks" '{version:1, project:{name:$n, "memory-project":$n}, checks:$c}')"
 echo "project: $name  checks: $checks"
 if (( DRY )); then echo "would create $O/{orchiestra.json,local/,README.md} and add .orchiestra/local/ to $DIR/.gitignore"; exit 0; fi
-mkdir -p "$O/local" "$O/plans" "$O/agents" "$O/reviewers"
+mkdir -p "$O/local" "$O/plans" "$O/agents"
 [[ -f "$O/orchiestra.json" ]] && echo "keep existing $O/orchiestra.json" || { echo "$cfg" > "$O/orchiestra.json"; echo "wrote $O/orchiestra.json"; }
 touch "$O/local/.gitkeep"
 gi="$DIR/.gitignore"
@@ -37,10 +37,10 @@ for l in ".orchiestra/local/" ".orchiestra/runs/" ".orchiestra/worktrees/"; do g
 [[ -f "$O/README.md" ]] || cat > "$O/README.md" <<'R'
 # .orchiestra — project layer of the Orchiestra agent environment
 
-Files here override the system config (`~/.config/orchiestra`). Resolution: local > project > system.
+Files here override the system config (`~/.config/orchiestra`). Resolution: local > project > user (`${ORCH_USER_HOME:-${XDG_CONFIG_HOME:-~/.config}/orchiestra-user}`, your personal defaults across projects) > system.
 
-- `orchiestra.json` — deep-merged over system settings (project name, memory project, `checks`, limits, reviewers). Set a key to `null` to delete it.
-- `agents/<id>.md`, `reviewers/<id>.md` — full replacement of an agent. `agents/<id>.patch.md` — frontmatter keys override, body is appended as "Project-specific instructions".
+- `orchiestra.json` — deep-merged over system settings (project name, memory project, `checks`, limits, `review` skill steps — a project list replaces the global one). Set a key to `null` to delete it.
+- `agents/<id>.md` — full replacement of an agent. `agents/<id>.patch.md` — frontmatter keys override, body is appended as "Project-specific instructions".
 - `policies/*.yaml`, `workflows/*.yaml` — replace the system file entirely.
 - `local/` — gitignored personal tweaks, same layout (highest priority).
 - `plans/` — planning artifacts (committed). `runs/` — workflow state, `worktrees/` — per-task git worktrees (both gitignored).

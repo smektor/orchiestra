@@ -21,7 +21,7 @@ writing style) belongs to Basic Memory: follow it, never invent your own.
 - planning (after `publish`): `plans/{epic}/epic.md`, `results/plan.md`
   (`## Decisions`), `results/research.md` (`## Memory` conflicts), approval events.
 - implementation (after `integrate`): `plans/{epic}/epic.md`, `results/*.json` (notes,
-  open risks), `reviews/*-summary.md`, `analysis/*.json`, decision events.
+  open risks), `reviews/*.md` (finding headers), `analysis/*.json`, decision events.
 
 ## Procedure
 1. **Resolve the project**: `orch-config get orchiestra.json | jq -r '.project."memory-project"'`;
@@ -45,7 +45,7 @@ writing style) belongs to Basic Memory: follow it, never invent your own.
 |---|---|
 | `plan.md` `## Decisions` | each approved decision: choice, why, alternatives rejected |
 | `research.md` | links between modules that no single file shows; conventions seen in ≥ 2 places |
-| `reviews/*-summary.md` | a finding category that recurred in ≥ 2 tasks (a convention or gotcha) |
+| `reviews/*.md` | a finding category that recurred in ≥ 2 tasks (a convention or gotcha) |
 | `results/*.json`, `analysis/*.json` | gotchas learned the hard way: flaky checks and their cause, environment quirks, ordering constraints |
 | `epic.md` | one epic summary note: goal, chosen approach, status (≤ 5 lines) |
 

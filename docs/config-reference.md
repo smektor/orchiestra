@@ -7,6 +7,8 @@ Contract: [architecture.md](architecture.md).
 
 ```text
 system   ~/.config/orchiestra  → symlink to <repo>/config   (apply-system.sh)
+user     ~/.config/orchiestra-user/      your global defaults for every project (optional; ORCH_USER_HOME,
+                                         default ${XDG_CONFIG_HOME:-~/.config}/orchiestra-user)
 project  <project>/.orchiestra/          committed
 local    <project>/.orchiestra/local/    gitignored, personal, highest priority
 ```
@@ -15,19 +17,19 @@ Resolution is implemented once, in `scripts/orch-config`. For a relative path `P
 
 | File kind | Rule |
 |---|---|
-| `*.json` | **deep merge** `system * project * local`; a `null` value deletes the key |
+| `*.json` | **deep merge** `system * user * project * local`; a `null` value deletes the key |
 | `*.yaml`, other `*.md` | **replace** — the highest layer that has the file wins (no partial merge) |
-| `agents/<id>.md`, `reviewers/<id>.md` | a full file in a higher layer replaces; a `<id>.patch.md` is applied on top: its frontmatter keys override, its body is appended under `## Project-specific instructions` |
+| `agents/<id>.md` | a full file in a higher layer replaces; a `<id>.patch.md` is applied on top: its frontmatter keys override, its body is appended under `## Project-specific instructions` |
 
 ```bash
 orch-config path    policies/routing.yaml   # winning file
 orch-config get     orchiestra.json         # effective content (merged JSON / resolved file)
 orch-config explain agents/task-implementer.md   # which layers contribute, and how
-orch-config list [--workflow planning]          # effective agents+reviewers grouped by flow
+orch-config list [--workflow planning]          # effective agents grouped by flow
 ```
 
 Agents read config **only** through `orch-config get`. The project is the nearest ancestor containing `.orchiestra/`
-(or `ORCH_PROJECT`); the system dir is `ORCH_HOME` → `~/.config/orchiestra` → `<repo>/config`.
+(or `ORCH_PROJECT`); the system dir is `ORCH_HOME` → `~/.config/orchiestra` → `<repo>/config`; the user dir is `ORCH_USER_HOME` → `${XDG_CONFIG_HOME:-~/.config}/orchiestra-user`.
 
 ## 2. File kinds
 
@@ -42,8 +44,8 @@ Agents read config **only** through `orch-config get`. The project is the neares
 | `limits.fix-cycles-per-task` | 1 | initial `tasks.<T>.fix-limit` (`extra-fix` adds 1 per task) |
 | `limits.final-review-cycles` | 1 | initial `cycles.final-limit` (epic-level fix rounds) |
 | `approval.plan` / `tasks` / `final` | true | human gates (`false` skips that gate) |
-| `review.task-reviewers` | code-quality, tests | base reviewer set for `scope: task` |
-| `review.final-reviewers` | architecture, security, performance | added to `final-reviewer` for `scope: epic` |
+| `review.task` | `[]` | ordered skill-review steps run after each task is implemented: `{skill (required), args?, rechecks? (default 0 = review once, fix once; n = up to n extra re-check rounds of the previous blocker/major findings), tier?}`. A higher layer's list **replaces** the lower one; `[]` = no skill review |
+| `review.final` | `[]` | same step shape, run after the built-in `final-reviewer` on the epic diff in the `final` worktree |
 | `hooks.pre-task` / `post-task` / `post-epic` | `[]` / lint,typecheck,test / build,test-epic | check ids run at that event |
 | `checks` | `{}` | check name → shell command, run **in the task worktree** (post-task) or the `final` worktree (post-epic). `test-epic` falls back to `checks.test` when unset |
 | `checks.setup` | `null` | command run once in every **new** worktree (task and `final`) before anything else, e.g. `pnpm install --frozen-lockfile --prefer-offline`. `project-init.sh` detects it: pnpm-lock → that, package-lock → `npm ci --prefer-offline`, uv.lock → `uv sync --frozen`, else unset. Logged as `hook` id `setup` by `orch-worktree`; failure exits 4 → ask-user `setup-failed` |
@@ -52,7 +54,7 @@ Agents read config **only** through `orch-config get`. The project is the neares
 | `herdr.enabled`, `herdr.label-prefix` | true, `orch` | herdr integration |
 | `paths.state` / `plans` / `proposals` | `.orchiestra/runs` / `plans` / `proposals` | artifact locations |
 
-### `agents/<id>.md`, `reviewers/<id>.md` — agent definitions
+### `agents/<id>.md` — agent definitions
 
 Flat frontmatter (`key: value`, comma lists) + a body with fixed sections (Mission, Inputs, Procedure, Decisions,
 Output contract, Done / stop conditions, Never). Keys: `id` (= filename), `role`, `workflow`
@@ -61,13 +63,12 @@ read, write, shell, web, memory, delegate), `delegates-to`, `inputs`, `outputs`,
 `permission-mode` (overrides the runtime's mode for this agent; patchable per project). `outputs` has no inline `#`
 comments; when it has placeholders other than `{run}/{task}/{epic}` or several paths, `orch-spawn --output` is required.
 No model or tool names — adapters derive them from `tier` and `capabilities`. Rendered as `orch-<id>`
-(reviewers `review-*`, role `reviewer`); Claude Code runs them with `claude --agent orch-<id>`.
+Claude Code runs them with `claude --agent orch-<id>`.
 
 `workflow` is the single source of flow membership. Files stay flat (`agents/<id>.md`): the path is the override
 contract for project layers, so moving an agent between flows changes one key, never a path. `orch-config list`
 shows the grouping. `doctor.sh` fails if a stage in `workflows/<name>.yaml` uses an agent whose `workflow` is
-neither `<name>` nor `shared`. Reviewers are chosen by `policies/review.yaml` rather than by a stage, so the
-stages do not check them.
+neither `<name>` nor `shared`.
 
 Flow map for the rest of `config/`. Most of it serves both flows, which is why `config/` is not split by flow:
 
@@ -75,7 +76,7 @@ Flow map for the rest of `config/`. Most of it serves both flows, which is why `
 |---|---|---|---|
 | `workflows/`, `skills/` | `planning.yaml`, `orch-plan` | `implementation.yaml`, `orch-implement` | — |
 | `templates/` | writes `epic.md`, `task.md` | reads `epic.md`, `task.md`; `review-report.md` | `handoff.md`, `state.example.json` |
-| `policies/` | — | `review.yaml` | `decomposition`, `retries`, `routing`, `context` |
+| `policies/` | — | — | `decomposition`, `retries`, `routing`, `context` |
 | `hooks/`, `runtimes/`, `orchiestra.json` | — | — | all |
 
 ### `runtimes/<runtime>.json` — runtime adapters
@@ -104,8 +105,8 @@ worktree), `max-cycles` (number, `limits.<key>` or `retries:<id>`; = max **re**-
 
 ### `policies/*.yaml` — decision rules
 
-`context`, `retries` and `review`: ordered `rules` with `when` / `then` / `why`, first match
-wins (`accumulate: true` in `review`); the expression language is in the `retries.yaml` header. `decomposition`
+`context` and `retries`: ordered `rules` with `when` / `then` / `why`, first match
+wins; the expression language is in the `retries.yaml` header. `decomposition`
 (tiers, split, tests) is guidance the task-designer applies and the task-validator checks. Each has a `defaults:` map for missing inputs;
 `limits.<key>` refers to the file's own `limits`, `config.<path>` to the effective `orchiestra.json`. `retries.yaml` also
 holds `ask-user.options.<workflow>.<gate>.<ask>` — the single table of what each user gate offers.
@@ -132,7 +133,7 @@ log), `SessionEnd` (logged as type `hook`), `PostToolUse` (`context-limit.sh`: m
 
 ### `templates/`
 
-`epic.md`, `task.md` (required vs optional keys, `E-AC-n` criteria ids), `review-report.md` (also `-r<n>` re-review
+`epic.md`, `task.md` (required vs optional keys, `E-AC-n` criteria ids), `review-report.md` (also `-r<n>` re-check
 reports), `handoff.md` (`handoffs/<role>[-<task>]-<n>.md`), `state.example.json` (counters, `run-base`, `branch`, per-task
 `worktree` / `base-ref`) — the formats agents fill in.
 
@@ -172,7 +173,7 @@ Examples:
   "limits": { "fix-cycles-per-task": 2 },
   "checks": { "setup": "pnpm install --frozen-lockfile --prefer-offline" },
   "worktree": { "link": [".env"] },
-  "review": { "task-reviewers": ["review-code-quality", "review-tests", "review-security"] },
+  "review": { "task": [{ "skill": "code-review", "args": "high" }] },
   "approval": { "final": false } }
 ```
 

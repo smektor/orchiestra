@@ -3,7 +3,7 @@
 This document is the **contract**. Every config file, agent and script in this repo
 must conform to it. Product intent lives in `../overview.md`.
 
-Orchiestra is **configuration**, not a program: agent definitions, reviewers,
+Orchiestra is **configuration**, not a program: agent definitions, review skill steps,
 workflow stage graphs, decision policies, hooks, runtime maps, templates and a few
 small bash scripts (deps: `bash`, `jq`, `hc`; nothing else) that apply them.
 
@@ -19,6 +19,9 @@ small bash scripts (deps: `bash`, `jq`, `hc`; nothing else) that apply them.
       │                           → ~/.claude/settings.json hooks        (managed merge)
       │                           → mcptoon skills orch-plan, orch-implement
       ▼
+ ~/.config/orchiestra-user/   (user layer, your global defaults across projects;
+      │                        ORCH_USER_HOME, default ${XDG_CONFIG_HOME:-~/.config}/orchiestra-user)
+      ▼
  <project>/.orchiestra/  (project layer, committed in the project repo)
       │  scripts/project-init.sh      scaffolds it
       │  scripts/project-override.sh  copies a system file in for editing
@@ -29,13 +32,13 @@ small bash scripts (deps: `bash`, `jq`, `hc`; nothing else) that apply them.
 
 ### Resolution rules (implemented once, in `scripts/orch-config`)
 For a relative path `P` (e.g. `policies/routing.yaml`) the effective file is resolved
-local → project → system:
+local → project → user → system:
 
 | File kind | Rule |
 |---|---|
-| `*.json` | **deep merge** `system * project * local` (`jq -s 'reduce .[] as $x ({}; . * $x)'`). `null` value deletes a key. |
+| `*.json` | **deep merge** `system * user * project * local` (`jq -s 'reduce .[] as $x ({}; . * $x)'`). `null` value deletes a key. |
 | `*.yaml`, `*.md` (non-agent) | **replace**: highest layer that has the file wins. |
-| `agents/<id>.md`, `reviewers/<id>.md` | replace if a full file exists; otherwise a `<id>.patch.md` is applied: its frontmatter keys override the base keys, its body is **appended** under `## Project-specific instructions`. |
+| `agents/<id>.md` | replace if a full file exists; otherwise a `<id>.patch.md` is applied: its frontmatter keys override the base keys, its body is **appended** under `## Project-specific instructions`. |
 
 `orch-config path <P>` prints the winning path; `orch-config get <P>` prints the effective
 content (merged JSON or resolved file); `orch-config explain <P>` lists which layers contributed.
@@ -54,9 +57,8 @@ config/
   orchiestra.json            global settings (see §6)
   runtimes/<runtime>.json    claude-code.json, gemini.json, pi.json (see §5)
   agents/<id>.md             runtime-neutral agents (see §3)
-  reviewers/<id>.md          review agents (same format, role: reviewer)
   workflows/planning.yaml, implementation.yaml     stage graphs (see §7)
-  policies/routing.yaml, decomposition.yaml, context.yaml, retries.yaml, review.yaml (see §8)
+  policies/routing.yaml, decomposition.yaml, context.yaml, retries.yaml (see §8)
   hooks/hooks.json           hook definitions (see §9)
   hooks/scripts/*.sh         hook implementations
   templates/epic.md, task.md, review-report.md, handoff.md, state.example.json
@@ -99,10 +101,9 @@ Frontmatter is **flat `key: value`** (one line each, comma lists) so bash/awk ca
 
 Roles (ids): planning — `planning-orchestrator, requirements-analyst, code-researcher,
 planning-architect, task-designer, task-validator`; implementation — `implementation-orchestrator,
-task-implementer, review-orchestrator, fix-agent, log-analyzer, final-reviewer`;
-shared — `memory-manager, flow-improver`. Reviewers (`config/reviewers/`):
-`architecture, security, performance, code-quality, tests` (role: reviewer, id prefixed
-`review-`, e.g. `review-security`).
+task-implementer, skill-reviewer, fix-agent, log-analyzer, final-reviewer`;
+shared — `memory-manager, flow-improver`. Reviews are not agents per concern: `skill-reviewer` runs one
+configured review skill per step (`review.task` / `review.final`, §6).
 
 Rendered name in any runtime: `orch-<id>` (e.g. `orch-task-implementer`).
 
@@ -189,8 +190,7 @@ Placeholders: `{id} {model} {permission_mode} {prompt_file} {tier}`. `prompt-mod
   "context": { "handoff-at-tokens": 120000, "max-handoffs": 2, "per-agent": {} },
   "limits": { "fix-cycles-per-task": 1, "final-review-cycles": 1 },
   "approval": { "plan": true, "tasks": true, "final": true },
-  "review": { "task-reviewers": ["review-code-quality", "review-tests"],
-              "final-reviewers": ["review-architecture", "review-security", "review-performance"] },
+  "review": { "task": [], "final": [] },   // ordered steps {skill, args?, rechecks?, tier?}; a list replaces, never merges
   "hooks": { "pre-task": [], "post-task": ["lint", "typecheck", "test"], "post-epic": ["build", "test-epic"] },
   "herdr": { "enabled": true, "label-prefix": "orch" },
   "paths": { "state": ".orchiestra/runs", "plans": ".orchiestra/plans", "proposals": ".orchiestra/proposals" }
@@ -248,13 +248,12 @@ the signals to weigh, a default (`standard`) and examples. The task-designer set
 orchestrator reads it only when `routing.judgement` is `on` (then judges every spawn, ignores task/agent tier, passes `--tier` and logs the why); when `off` the chain is `--tier` > task tier > agent tier.
 Variants: `retries.yaml` groups rules as `rule-sets.<name>.{rules,default}`;
 `decomposition.yaml` is guidance (`tiers, split, merge, tests`), not rules;
-`review.yaml` uses `accumulate: true`. The `when` expression language is defined once in the
+The `when` expression language is defined once in the
 `retries.yaml` header (comparisons, and/or/not, `in [..]`, `paths any-match|all-match [globs]`;
 an unknown input makes a comparison false).
 Files: `routing.yaml` (tier guidance), `decomposition.yaml` (when to split a task,
 max task size, test level), `context.yaml` (handoff rule at the
-`orchiestra.json` `context` token limit, context packs), `retries.yaml` (cycle limits, escalation, when to stop and ask the user),
-`review.yaml` (which reviewers per task type/risk/paths).
+`orchiestra.json` `context` token limit, context packs), `retries.yaml` (cycle limits, escalation, when to stop and ask the user).
 
 ---
 
@@ -298,7 +297,7 @@ come from `.orchiestra/orchiestra.json` → `"checks": {"lint": "pnpm lint", ...
   `merge` (the script commits `<T>: <title>`, `--no-ff` into `orch/<run>`, idempotent, exit 3 on
   conflict → ask-user); `remove`. Agents never commit. Epic diff = `git diff <run-base>..orch/<run>`.
   The final phase uses one pseudo-task worktree `final` (state `.final`, created at the first `final-checks`):
-  final-checks / review / final-fix run in it, fixes edit it directly, `orch-worktree merge <run> final` integrates it;
+  final-review / final-checks / final-fix run in it, fixes edit it directly, `orch-worktree merge <run> final` integrates it;
   the only counter is `cycles.final-fix` (limit `cycles.final-limit`). The user merges `orch/<run>` after final approval.
   The orchestrator is the single logger of `hook` events (except `setup`).
 - Run subdirs: `input/` (request), `draft/` (planning drafts until publish), `results/`, `reviews/`,

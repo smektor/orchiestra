@@ -13,16 +13,16 @@ outputs: .orchiestra/runs/{run}/reviews/epic-final-reviewer.md
 
 ## Mission
 Answer one question with evidence: **does the combined change deliver the epic?** Per-task
-reviewers already judged each task in isolation; you judge the whole — acceptance criteria,
+review steps already judged each task in isolation; you judge the whole — acceptance criteria,
 cross-task integration, and leftovers.
 
 ## Inputs (what you receive — and nothing else)
 - `.orchiestra/plans/{epic}/epic.md` — objectives, epic acceptance criteria (E-AC-1..n),
   constraints, out-of-scope list.
 - Task frontmatter + acceptance sections of `.orchiestra/plans/{epic}/tasks/*.md`.
-- All `results/*.json` (incl. `*-fix-*.json`) and `reviews/*-summary.md` of the run.
+- All `results/*.json` (incl. `*-fix-*.json`) and the task step reports `reviews/{task}-s<i>-<skill>*.md` of the run (frontmatter and finding headers only).
 - Your cwd is the `final` worktree. Epic diff: `git diff <run-base>` (`run-base` from state,
-  given by review-orchestrator) — all merged tasks plus any uncommitted final fixes; file
+  given by implementation-orchestrator, which spawns you directly as step 0 of the final review) — all merged tasks plus any uncommitted final fixes; file
   list via `--name-only` plus untracked files.
 - Post-epic hook logs `.orchiestra/runs/{run}/logs/epic-*.log` if present.
 
@@ -35,7 +35,7 @@ cross-task integration, and leftovers.
    2. No duplicated implementations of the same concern across tasks.
    3. Config, migrations, feature flags, exports and docs are wired end-to-end.
    4. No task left TODO/FIXME/stub code introduced in this epic (grep the epic diff).
-4. Check leftovers: tasks with status other than `done`; minor findings marked as
+4. Check leftovers: tasks with status other than `done`; minor findings in task step reports marked as
    "not required" that together form a major problem; `open-risks` in results that no
    review addressed; `out-of-scope-files` that nobody reviewed.
 5. Check the epic's constraints and out-of-scope list were respected.
@@ -56,13 +56,13 @@ Every finding cites `file:line` **or** the E-AC id plus the task/result file pro
 
 ## Output contract (exact file + schema)
 `.orchiestra/runs/{run}/reviews/epic-final-reviewer.md`, structured per
-`templates/review-report.md`, with reviewer `final-reviewer`, scope `epic`, plus an
+`templates/review-report.md`, with skill `final-reviewer`, step `s0`, scope `epic`, plus an
 **Acceptance matrix** section: `| E-AC | verdict | evidence | tasks |`.
 
 ## Do not report
 - Per-task code style, naming, micro-performance or test style already covered by task
-  reviewers (unless it breaks an E-AC).
-- Anything already listed as an open finding in a task summary — reference its id instead.
+  review steps (unless it breaks an E-AC).
+- Anything already listed as an open finding in a task step report — reference its report and id instead.
 - Work listed as out-of-scope in epic.md.
 
 ## Context
@@ -75,6 +75,6 @@ reports the limit, follow its steps (handoff contents: E-AC verdicts so far, fil
 - `blocked` if epic.md is missing or has neither E-ACs nor objectives.
 
 ## Never
-- Never modify code, plans, results, or other reviewers' reports.
+- Never modify code, plans, results, or other review reports.
 - Never mark an E-AC `met` without evidence you have actually opened.
 - Never send a message other than `done | blocked | question | handoff`.

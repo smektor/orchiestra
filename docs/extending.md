@@ -43,24 +43,29 @@ herdr templates) are never edited by hand.
 
 Per-project only: `project-override.sh agents/<id>.md --patch` (tweak) or without `--patch` (replace).
 
-## Add a reviewer
+## Add a review step
 
-1. `config/reviewers/review-<name>.md` — same format, `role: reviewer`, id **must** start with `review-`, output
-   `.orchiestra/runs/{run}/reviews/{task}-review-<name>.md` (re-review: `…-r<n>.md`) in the `templates/review-report.md`
-   format (findings need `file:line` evidence and a severity: blocker | major | minor | nit). Reviewers run with
-   `cwd` = the task worktree and review `git diff <base-ref>` + untracked there (epic scope:
-   `git diff <run-base>..orch/<run>`).
-2. Select it: add the id to `orchiestra.json` → `review.task-reviewers` or `review.final-reviewers`, **and/or** add
-   a rule to `policies/review.yaml`:
-   ```yaml
-   - id: accessibility
-     when: "paths any-match [\"**/*.tsx\", \"**/components/**\"]"
-     then: { add: [review-accessibility] }
-     why: "UI changes need an accessibility pass"
-   ```
-   and place it in `priority:` (rules are dropped from the end of that list when over `max-reviewers`).
-3. Set its default `tier` in the frontmatter (the review-orchestrator may pick another per diff). Per task: frontmatter
-   `reviewers: review-security, review-accessibility`.
+Reviews are **skills**, not agents. Install the review skill (any skill that reviews a diff, e.g. `code-review`,
+`ponytail-review`) so Claude can invoke it, then add a step for it to `review.task` (after each task) and/or
+`review.final` (after the built-in `final-reviewer`, on the whole epic). A step is
+`{skill (required), args?, rechecks? (default 0), tier?}`: `rechecks: n` re-checks the previous blocker/major
+findings up to `n` extra rounds, each after a fix; `tier` overrides routing for that step's `skill-reviewer`.
+
+A list in a higher layer **replaces** the lower one (JSON arrays are not merged), so each layer lists its full set.
+Put your own defaults for every project in the **user layer**, `~/.config/orchiestra-user/orchiestra.json`
+(`ORCH_USER_HOME` moves it); override per project in `.orchiestra/orchiestra.json` (or `.orchiestra/local/`):
+
+```jsonc
+// ~/.config/orchiestra-user/orchiestra.json  (global: every project reviews with skill A)
+{ "review": { "task": [ { "skill": "code-review", "args": "high" } ] } }
+
+// <project>/.orchiestra/orchiestra.json  (this project instead: B, then C with re-checks)
+{ "review": { "task": [ { "skill": "security-review" },
+                        { "skill": "ponytail-review", "rechecks": 1, "tier": "deep" } ] } }
+```
+
+Steps run in order; each failing step (open blocker/major) gets one fix before the next step starts. The report for
+step `i` is `reviews/<task>-s<i>-<skill>.md` in the `templates/review-report.md` format. `orch-config get orchiestra.json` shows the effective list; set a layer's list to `[]` to turn skill review off.
 
 ## Add a runtime (gemini / pi example)
 
@@ -115,15 +120,15 @@ session end maps to Claude `SessionEnd`); `--uninstall` removes exactly those gr
 ## Add or change a policy rule
 
 1. Pick the file from the table in [decision-algorithm.md](decision-algorithm.md); copy it for the project:
-   `scripts/project-override.sh policies/review.yaml` (the whole file is replaced, not merged).
+   `scripts/project-override.sh policies/retries.yaml` (the whole file is replaced, not merged).
    (`routing.yaml` has no rules — to steer tiers, edit its `tiers` / `examples` guidance, e.g. add
    `"anything under payments/ -> deep"`.)
 2. Insert a rule at the right position — **first match wins**, so specific rules go above general ones:
    ```yaml
-   - id: payments-security
-     when: "paths any-match [\"**/payments/**\"]"
-     then: { add: [review-security] }
-     why: "payment code is expensive to get wrong"
+   - id: crash-escalate
+     when: "failure-kind == agent-crash and failures <= limits.agent-retries"
+     then: { action: retry, tier: escalate }
+     why: "a crashed agent is respawned one tier up"
    ```
 3. Use only the inputs declared in the file's `inputs:` list; a missing input takes the file's `defaults:` (with
    neither, the comparison is false). Reference thresholds as `limits.<key>` (same file) or `config.<path>`

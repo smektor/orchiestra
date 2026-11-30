@@ -19,10 +19,10 @@ for f in "$C"/runtimes/*.json; do
 # routing switch
 [[ "$(jq -r '.routing.judgement // "off"' <<<"$EFF_CFG")" =~ ^(on|off)$ ]] && ok "routing.judgement" || bad "orchiestra.json: routing.judgement must be on|off"
 # agents
-roles="planning-orchestrator requirements-analyst code-researcher planning-architect task-designer task-validator implementation-orchestrator task-implementer review-orchestrator fix-agent log-analyzer final-reviewer memory-manager flow-improver reviewer"
-caps="read write shell web memory delegate"
+roles="planning-orchestrator requirements-analyst code-researcher planning-architect task-designer task-validator implementation-orchestrator task-implementer skill-reviewer fix-agent log-analyzer final-reviewer memory-manager flow-improver"
+caps="read write shell web memory delegate skill"
 declare -A ids wfof
-for sub in agents reviewers; do for f in "$C/$sub"/*.md "$PL/$sub"/*.md; do
+for sub in agents; do for f in "$C/$sub"/*.md "$PL/$sub"/*.md; do
   [[ -e "$f" ]] || continue; b="$(basename "$f" .md)"
   if [[ "$f" == *.patch.md ]]; then [[ "$(head -1 "$f")" == "---" ]] || bad "${f#$ORCH_REPO/}: patch has no frontmatter"; [[ -f "$C/$sub/${b%.patch}.md" || -f "$PL/$sub/${b%.patch}.md" ]] || bad "${f#$ORCH_REPO/}: patch without base agent"; continue; fi
   n="$sub/$b"; [[ "$f" == "$PL"/* ]] && n="project:$n"; e=0
@@ -33,10 +33,9 @@ for sub in agents reviewers; do for f in "$C/$sub"/*.md "$PL/$sub"/*.md; do
   [[ "$(fm_get "$f" workflow)" =~ ^(planning|implementation|shared)$ ]] || { bad "$n: bad workflow"; e=1; }
   [[ "$(fm_get "$f" tier)" =~ ^(fast|standard|deep)$ ]] || { bad "$n: bad tier"; e=1; }
   for c in $(fm_get "$f" capabilities | tr ',' ' '); do [[ " $caps " == *" $c "* ]] || { bad "$n: unknown capability '$c'"; e=1; }; done
-  [[ "$sub" == reviewers && "$b" != review-* ]] && { bad "$n: reviewer id must start with review-"; e=1; }
   ids[$b]=1; wfof[$b]="$(fm_get "$f" workflow)"; (( e )) || ok "$n"
 done; done
-for sub in agents reviewers; do for f in "$C/$sub"/*.md; do [[ -e "$f" && "$f" != *.patch.md ]] || continue
+for sub in agents; do for f in "$C/$sub"/*.md; do [[ -e "$f" && "$f" != *.patch.md ]] || continue
   for d in $(fm_get "$f" delegates-to | tr ',' ' '); do [[ -n "${ids[$d]:-}" ]] || bad "$sub/$(basename "$f"): delegates-to unknown '$d'"; done; done; done
 # workflows
 for f in "$C"/workflows/*.yaml; do [[ -e "$f" ]] || continue
@@ -46,8 +45,16 @@ for f in "$C"/workflows/*.yaml; do [[ -e "$f" ]] || continue
     [[ "${wfof[$a]}" == shared || "${wfof[$a]}" == "$wn_" ]] || bad "workflow ${f#$C/}: agent '$a' has workflow: ${wfof[$a]} (expected $wn_ or shared)"
   done < <(grep -E '^\s*(-\s*)?agent:' "$f" | sed -E 's/.*agent:\s*//;s/\s*#.*//;s/["'"'"']//g' | sort -u)
   ok "workflow ${f#$C/} refs checked"; done
-# reviewers referenced by config
-for r in $(jq -r '.review|.["task-reviewers"][]?,.["final-reviewers"][]?' <<<"$EFF_CFG" 2>/dev/null); do [[ -n "${ids[$r]:-}" ]] || bad "orchiestra.json: unknown reviewer '$r'"; done
+# review steps (orchiestra.json .review.task|final)
+nsteps=0
+for ph in task final; do n="$(jq -r --arg p "$ph" '(.review[$p] // []) | length' <<<"$EFF_CFG" 2>/dev/null || echo 0)"; i=0
+  while (( i < n )); do st="$(jq -c --arg p "$ph" --argjson i "$i" '.review[$p][$i]' <<<"$EFF_CFG")"; i=$((i+1)); nsteps=$((nsteps+1))
+    jq -e '(.skill|type)=="string" and (.skill|length)>0 and ((.rechecks // 0)|type=="number" and .>=0 and .==floor) and ((.tier // "standard")|IN("fast","standard","deep"))' <<<"$st" >/dev/null 2>&1 || { bad "orchiestra.json: review.$ph[$((i-1))] needs string skill, rechecks int>=0, tier fast|standard|deep: $st"; continue; }
+    sk="$(jq -r .skill <<<"$st")"; [[ "$sk" == *:* ]] && continue
+    [[ -d "$HOME/.claude/skills/$sk" || ( -n "$PRJ" && -d "$PRJ/.claude/skills/$sk" ) ]] || wn "review.$ph: skill '$sk' not found in ~/.claude/skills or <project>/.claude/skills"
+  done; done
+(( nsteps )) && { rt="$(jq -r '.runtime["per-agent"]["skill-reviewer"] // .runtime.default' <<<"$EFF_CFG")"; rj="$C/runtimes/$rt.json"; [[ -f "$PL/runtimes/$rt.json" ]] && rj="$PL/runtimes/$rt.json"
+  [[ -f "$rj" ]] && [[ "$(jq '.capabilities.skill // [] | length' "$rj")" == 0 ]] && wn "runtime '$rt' (used by skill-reviewer) has no skill capability; review steps cannot run"; }
 # workflow next-targets
 for f in "$C"/workflows/*.yaml "$PL"/workflows/*.yaml; do [[ -e "$f" ]] || continue
   stages="$(awk '/^ *- id:/{print $3}' "$f" | sed 's/["'"'"']//g')"

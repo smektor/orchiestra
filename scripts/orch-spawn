@@ -25,7 +25,7 @@ while (( $# )); do case "$1" in
 [[ -n "$RUN" && -n "$STAGE" && -n "$TEXT" ]] || die "need --run, --stage and task text"
 proj="$(find_project)"; [[ -n "$proj" ]] || die "no .orchiestra/ above $PWD"
 export ORCH_PROJECT="$proj"; OC="$ORCH_REPO/scripts/orch-config"; ST="$ORCH_REPO/scripts/orch-state"
-sub=agents; "$ORCH_REPO/scripts/orch-config" path "agents/$agent.md" >/dev/null 2>&1 || sub=reviewers   # by existence: review-orchestrator is an agent
+sub=agents
 src="$("$OC" path "$sub/$agent.md")" || exit 1
 eff="$(mktemp)"; trap 'rm -f "$eff"' EXIT; "$OC" get "$sub/$agent.md" > "$eff"
 cfg="$("$OC" get orchiestra.json)"

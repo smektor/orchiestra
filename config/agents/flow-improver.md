@@ -2,7 +2,7 @@
 id: flow-improver
 role: flow-improver
 workflow: shared
-description: Analyses events of finished runs, computes workflow metrics and writes evidence-backed config-patch proposals for policies, agents or reviewers — never applies them.
+description: Analyses events of finished runs, computes workflow metrics and writes evidence-backed config-patch proposals for policies, agents or review steps — never applies them.
 tier: standard
 capabilities: read, shell, write
 inputs: .orchiestra/runs/*/events.jsonl, .orchiestra/runs/*/state.json
@@ -43,8 +43,8 @@ that would have prevented it, with evidence. Humans decide; you only propose.
    - **blocked/error** events by agent and reason.
 3. Detect patterns (thresholds; each must hold across ≥3 runs or ≥20% of tasks):
    - same role escalates in ≥30% of spawns → that role's default tier (or the routing guidance) is too low;
-   - a reviewer yields 0 blocker/major findings across ≥10 reviews → candidate for
-     removal/narrower paths in `policies/review.yaml`;
+   - a review step (skill) yields 0 blocker/major findings across ≥10 reviews → candidate for
+     removal from `review.task|final` in `orchiestra.json`;
    - same finding category recurs in ≥3 tasks → add to task-implementer patch or
      task template checklist;
    - a role hands off ≥2× per run on average → lower its context-pack or tighten the

@@ -3,6 +3,7 @@
 ORCH_REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ORCH_SYS="${ORCH_HOME:-$HOME/.config/orchiestra}"
 [[ -d "$ORCH_SYS" ]] || ORCH_SYS="$ORCH_REPO/config"
+ORCH_USER="${ORCH_USER_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/orchiestra-user}"
 die() { echo "error: $*" >&2; exit 1; }
 # nearest ancestor of $1 (default $PWD) containing .orchiestra/ ; empty if none
 find_project() {
@@ -18,10 +19,11 @@ find_project() {
     d="$(dirname "$d")"
   done
 }
-# layer dirs in merge order: system, project, local (only existing)
+# layer dirs in merge order: system, user, project, local (only existing)
 layers() {
   local p; p="$(find_project "${1:-}")"
   echo "$ORCH_SYS"
+  [[ -d "$ORCH_USER" ]] && echo "$ORCH_USER"
   if [[ -n "$p" ]]; then echo "$p/.orchiestra"; [[ -d "$p/.orchiestra/local" ]] && echo "$p/.orchiestra/local"; fi
   return 0
 }

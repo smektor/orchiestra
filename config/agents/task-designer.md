@@ -39,7 +39,7 @@ codebase — and so that "done" is objectively checkable.
 4. Per task fill the task template exactly (frontmatter keys as in the template, no others):
    - `id: T-NNN` (zero-padded, sequential; reuse: continue after current max), `status: draft`,
      `type`/`risk` (template enums), `depends-on` (ids or `none`), `estimate-files` = count(files),
-     `tier` (fast | standard | deep from step 3, always concrete, never `default`), `reviewers: default`.
+     `tier` (fast | standard | deep from step 3, always concrete, never `default`).
    - **Tests** (healthy TDD): pick each AC's level with the decomposition.yaml `tests` table —
      integration through the public entry point by default, e2e only for high-risk user flows
      with an existing harness, unit only for dense pure logic, `none` only for docs/config or the

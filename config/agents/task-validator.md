@@ -27,7 +27,7 @@ Run every check on every task (and E-checks once on the epic). A check yields
 
 | id | check | fail when |
 |---|---|---|
-| T1 completeness | every template frontmatter key and section present; **required** ones non-empty | a key/section missing, or a required one empty/placeholder (`<…>`). Optional (may be `none`/empty): `depends-on`, `read-files`, `## Checks`, `reviewers: default` |
+| T1 completeness | every template frontmatter key and section present; **required** ones non-empty | a key/section missing, or a required one empty/placeholder (`<…>`). Optional (may be `none`/empty): `depends-on`, `read-files`, `## Checks` |
 | T2 acceptance criteria | each criterion is objectively verifiable (command, test, observable output, measurable number) | any criterion uses vague terms (`correctly, properly, clean, robust, as needed, etc., appropriate, fast`) without a measurable target, or there are 0 criteria |
 | T3 verification | every AC has `verify: <level>: <test name or exact command>`; `## Checks` is exact commands or `none` | an AC without `verify: <level>:`, or a `verify:`/Checks entry that is placeholder or prose ("run tests") |
 | T4 file scope | `files` lists concrete paths/globs; modified paths exist or their parent dir exists/is created by a dependency | empty, `**/*`, or a path whose parent is neither present nor created upstream |

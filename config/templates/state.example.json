@@ -20,6 +20,7 @@
     },
     "T-002": {
       "status": "review",
+      "review": {"step": 0, "round": 1},
       "cycles": 1,
       "failures": 0,
       "fix-limit": 1,
@@ -48,6 +49,7 @@
   "final": {
     "worktree": null,
     "base-ref": null,
+    "review": {"step": 0, "round": 1},
     "merge-commit": null
   },
   "failures": {},
@@ -74,7 +76,8 @@
     "task-status": "pending | running | review | checks | fixing | merging | done | escalated | skipped | failed",
     "run-status": "running | waiting-user | blocked | done | aborted | replan | failed",
     "blocked": "reason the run stopped (e.g. `context-exhausted <agent> [<task>]`, set by orch-state handoff); null while running.",
-    "final": "Epic-level pseudo-task, written by orch-worktree (create at the first final-checks / merge at integrate). orch-spawn --task final|epic uses .final.worktree as cwd. Its only counter is cycles.final-fix (bound cycles.final-limit); there is no cycles.final.",
+    "final": "Epic-level pseudo-task, written by orch-worktree (create at the first final-review / merge at integrate). orch-spawn --task final|epic uses .final.worktree as cwd. Its only counter is cycles.final-fix (bound cycles.final-limit); there is no cycles.final.",
+    "review": "tasks.<T>.review and .final.review = {step, round}: resume pointer of the inline review-step loop (step = 1-based index into review.task / review.final, 0 = final-reviewer in the final phase; round starts at 1). Set by the orchestrator before each spawn.",
     "worktree": "Worktree paths are <orchiestra.json worktree.dir>/<project-name>/<run>/<task>, outside the project tree; task branches are orch-task/<run>/<T>, the integration branch is orch/<run>."
   }
 }

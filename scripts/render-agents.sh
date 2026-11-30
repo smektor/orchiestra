@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # render-agents.sh [--emit-json AGENT-ID] [--runtime R] [--project DIR] [--out DIR] [--tpl-out DIR] [--no-templates] [--dry-run] [--yes] [--check]
-# Renders effective agents+reviewers as orch-<id>.md into the runtime agent-dir, and herdr templates.
+# Renders effective agents as orch-<id>.md into the runtime agent-dir, and herdr templates.
 set -euo pipefail
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
 usage() { sed -n '2,3p' "$0" | sed 's/^# //'; echo "  --check   exit 1 if rendered files are missing or differ (used by doctor)"; }
@@ -24,7 +24,7 @@ fi
 # collect ids
 declare -A seen; ids=()
 mapfile -t L < <(layers)
-for d in "${L[@]}"; do for sub in agents reviewers; do for f in "$d/$sub"/*.md; do
+for d in "${L[@]}"; do for sub in agents; do for f in "$d/$sub"/*.md; do
   [[ -e "$f" ]] || continue; b="$(basename "$f" .md)"; b="${b%.patch}"
   [[ -n "${seen[$sub/$b]:-}" ]] || { seen[$sub/$b]=1; ids+=("$sub/$b"); }
 done; done; done

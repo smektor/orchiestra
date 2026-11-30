@@ -2,7 +2,7 @@
 
 A configurable multi-agent development environment: **planning** (request → validated epic + tasks, with human
 approval) and **implementation** (tasks → code, reviewed, checked, fixed, finally reviewed). It is *configuration,
-not a program*: agent definitions, reviewers, workflow stage graphs, decision policies, hooks, runtime maps,
+not a program*: agent definitions, review skill steps, workflow stage graphs, decision policies, hooks, runtime maps,
 templates and a few bash scripts (deps: `bash`, `jq`, `hc`) that apply them. Every agent runs as a labelled
 [herdr](docs/herdr.md) session; workflow state is persisted so runs can be resumed. Product intent:
 [overview.md](overview.md); contract: [docs/architecture.md](docs/architecture.md).
@@ -19,7 +19,7 @@ scripts/doctor.sh                          # validate config, tools, rendered ag
 # 2. set up a project
 cd ~/code/my-project
 <orchiestra>/scripts/project-init.sh .     # creates .orchiestra/, detects lint/typecheck/test/build checks
-$EDITOR .orchiestra/orchiestra.json        # review "checks" (incl. setup), worktree.link, reviewers, limits
+$EDITOR .orchiestra/orchiestra.json        # review "checks" (incl. setup), worktree.link, review steps, limits
 <orchiestra>/scripts/project-override.sh agents/task-implementer.md --patch   # optional per-project tweak
 <orchiestra>/scripts/apply-system.sh --project .                              # render project agents
 
@@ -45,20 +45,20 @@ Undo the install with `scripts/apply-system.sh --uninstall --yes`.
    See [docs/flows/planning.md](docs/flows/planning.md).
 2. **Implementation** — every task gets its own **git worktree** (`.orchiestra/worktrees/<run>/<T>`, branch
    `orch-task/<run>/<T>`, created under `~/.cache/orchiestra/worktrees/<project>/<run>/`, outside your project; `checks.setup`
-   installs dependencies in each new worktree and `worktree.link` symlinks e.g. `node_modules`). Per task: implement → review (reviewers chosen by policy) → checks (lint/typecheck/test) →
-   validate → fix (default 1 cycle) → re-review → `orch-worktree merge` into the integration branch `orch/<run>` → done;
-   then epic checks, final review and fixes in one `final` worktree, *your approval*, integrate, memory update,
+   installs dependencies in each new worktree and `worktree.link` symlinks e.g. `node_modules`). Per task: implement → skill review (the `review.task` steps; each failing step gets one fix) → checks (lint/typecheck/test) →
+   validate → fix (default 1 cycle) → `orch-worktree merge` into the integration branch `orch/<run>` → done;
+   then epic checks, final review (built-in final-reviewer, then the `review.final` steps) and fixes in one `final` worktree, *your approval*, integrate, memory update,
    retrospective. Agents never commit — the
    script does — and **you merge `orch/<run>`** into your branch at the end.
    See [docs/flows/implementation.md](docs/flows/implementation.md).
-3. **Decisions are policies, not improvisation** — splitting, handoff, retries and reviewer
+3. **Decisions are policies, not improvisation** — splitting, handoff, retries and review-step
    selection come from `config/policies/*.yaml`; model tiers are judged from `routing.yaml` guidance:
    [docs/decision-algorithm.md](docs/decision-algorithm.md).
 4. **Delegation over herdr** — `orch-spawn` starts every agent as a labelled `hc` session (`--output`, `--cwd`,
    `--attempt`, `--outlive-parent`; the effective agent incl. project patches is passed inline with `--agents`), children
    report with `done | blocked | question | handoff` (parent replies `answer`), and `orch-reap <run> --terminal <addr>`
    frees exactly the terminals the orchestrator collected. The orchestrator is the single logger of hook events. Counters move only via `orch-state incr`. See [docs/herdr.md](docs/herdr.md).
-5. **Layered config** — system `config/` ← project `.orchiestra/` ← local `.orchiestra/local/`:
+5. **Layered config** — system `config/` ← user `~/.config/orchiestra-user/` ← project `.orchiestra/` ← local `.orchiestra/local/`:
    [docs/config-reference.md](docs/config-reference.md).
 
 ## Repo map
@@ -70,13 +70,13 @@ docs/flows/                   planning.md, planning.html, implementation.md, imp
 docs/decision-algorithm.md    policies as one algorithm, worked examples
 docs/config-reference.md      file kinds, keys, layer resolution, overriding
 docs/herdr.md                 labels, naming, spawn flags, reaping, tracking sessions, messages, counters
-docs/extending.md             add agent / reviewer / runtime / hook / policy rule; flow-improver proposals
+docs/extending.md             add agent / review skill / runtime / hook / policy rule; flow-improver proposals
 docs/briefs/                  bootstrap slice briefs and reports (build history)
 config/
   orchiestra.json             global settings
-  agents/  reviewers/         runtime-neutral agent definitions (14 agents, 5 reviewers)
+  agents/                     runtime-neutral agent definitions
   workflows/                  planning.yaml, implementation.yaml
-  policies/                   routing, decomposition, context, retries, review
+  policies/                   routing, decomposition, context, retries
   runtimes/                   claude-code, gemini, pi
   hooks/                      hooks.json + scripts/
   templates/                  epic, task, review-report, handoff, state.example.json

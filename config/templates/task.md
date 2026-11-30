@@ -11,7 +11,6 @@ read-files: src/module/other.ts
 estimate-files: 2
 acceptance: AC-1, AC-2
 tier: fast
-reviewers: default
 ---
 <!-- Frontmatter is flat `key: value` (comma lists) so bash/awk can parse it.
   status:          draft | approved | (runtime status lives in state.json, not here)
@@ -24,9 +23,8 @@ reviewers: default
   acceptance:      ids of the criteria below
   tier:            fast | standard | deep — judged from decomposition.yaml `tiers`, never `default`;
                    deep only when the task cannot be split (reason in Implementation notes)
-  reviewers:       `default` (policies/review.yaml) or a comma list of reviewer ids
   Required keys: id, epic, title, status, type, risk, files, estimate-files, acceptance, tier.
-  Optional (may be `none`/`default`/empty): depends-on, read-files, reviewers;
+  Optional (may be `none`/`default`/empty): depends-on, read-files;
   the `## Checks` section may be `none`. Each AC needs `verify: <level>: <test name | command>`. -->
 # T-NNN: <title>
 
