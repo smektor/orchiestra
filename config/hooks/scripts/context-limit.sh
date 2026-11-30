@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # context-limit.sh   — Claude Code PostToolUse hook (stdin JSON). Measures the session's real context size from the
-# transcript and, at/over the agent's token limit, tells the agent to hand off. Silent otherwise; never fails the tool call.
+# transcript and, at/over the agent's token limit, gives the agent the full handoff procedure (exact path + commands), so agent
+# prompts only say "follow the hook". Silent otherwise; never fails the tool call.
 # Limit: $ORCH_CONTEXT_LIMIT, else orchiestra.json context.per-agent.$ORCH_ROLE -> context.handoff-at-tokens -> 120000.
 # Warns once per crossing (marker file), then again every +10k tokens.
 set -uo pipefail
@@ -25,6 +26,13 @@ if (( tokens < limit )); then rm -f "$mark" 2>/dev/null; exit 0; fi   # below li
 last="$(cat "$mark" 2>/dev/null)"; [[ "$last" =~ ^[0-9]+$ ]] || last=-1
 (( last >= 0 && tokens < last + 10000 )) && exit 0
 mkdir -p "$dir" 2>/dev/null && echo "$tokens" > "$mark" 2>/dev/null
-jq -nc --arg m "Context limit reached: $tokens/$limit tokens. Follow your Context section now: write the handoff and send \`handoff <path>\` to your parent, then stop." \
-  '{hookSpecificOutput:{hookEventName:"PostToolUse",additionalContext:$m}}' 2>/dev/null
+base="$ORCH_ROLE${ORCH_TASK:+-$ORCH_TASK}"; n=1
+while [[ -e "$dir/$base-$n.md" ]]; do n=$((n+1)); done
+hp="$dir/$base-$n.md"; run="${ORCH_RUN:-<run>}"
+msg="Context limit reached: $tokens/$limit tokens. Hand off now:
+1. Finish only the step in progress so files stay consistent (no half-applied edit); start no new one. If that step is large, stop now and mark it partial.
+2. Write $hp from \`orch-config get templates/handoff.md\` (max 80 lines; include the handoff contents your prompt lists).
+3. orch-state event $run handoff --stage ${ORCH_STAGE:-<stage>} --agent $ORCH_ROLE${ORCH_TASK:+ --task $ORCH_TASK} --data '{\"handoff\":\"$hp\"}'
+4. orch-report \"handoff $hp\" and stop. Never compact or continue in place; never report this as \`blocked\`."
+jq -nc --arg m "$msg" '{hookSpecificOutput:{hookEventName:"PostToolUse",additionalContext:$m}}' 2>/dev/null
 exit 0

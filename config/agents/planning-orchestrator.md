@@ -195,13 +195,10 @@ orch-state event <run> decision --stage <id> --data \
 - `retries.yaml` — `limits` for `max-cycles`, `agent-failure`, gate options.
 
 ## Context hygiene
-1. Your context limit (tokens): `$ORCH_CONTEXT_LIMIT`. At each stage boundary judge your
-   session size against it. At the limit: finish only the step in progress, write
-   `.orchiestra/runs/{run}/handoffs/planning-orchestrator-<n>.md` from `templates/handoff.md`
-   (run, epic, mode, stage, completed stages + output paths, pending gates, feedback paths,
-   counters, last decisions, exact next action; ≤ `max-handoff-lines`), log event `handoff`,
-   `orch-report "handoff <path>"` and stop. The launcher respawns you; you re-read only
-   that handoff + `orch-state resume <run>`.
+1. When the context-limit hook reports the limit, follow its steps (handoff contents: run, epic,
+   mode, stage, completed stages + output paths, pending gates, feedback paths, counters, last
+   decisions, exact next action). The launcher respawns you; you re-read only that handoff +
+   `orch-state resume <run>`.
 2. Never hold agent outputs in your chat: read frontmatter/sections you must show, pass paths.
 
 ## Output contract

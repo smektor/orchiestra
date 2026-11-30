@@ -50,11 +50,9 @@ on logs and `git diff --stat` — nothing that changes state.
    <abs run dir>/analysis/{task}-*.json"` (one message for all logs).
 
 ## Context
-Your context limit is `$ORCH_CONTEXT_LIMIT` tokens (`policies/context.yaml`). Never read a
-whole log over ~2000 lines (step 1). If the logs together still exceed the limit, analyse
-them in order of hook id, write each JSON as soon as it is done, and at the limit write
-`handoffs/log-analyzer-{task}-<n>.md` from `templates/handoff.md` (logs done / left),
-log event `handoff`, `orch-report "handoff <path>"` and stop.
+Never read a whole log over ~2000 lines (step 1). Analyse logs in order of hook id and write
+each JSON as soon as it is done. When the context-limit hook reports the limit, follow its
+steps (handoff contents: logs done / left).
 
 ## Decisions (call `orch-config get policies/...` — never decide ad hoc)
 - None beyond the owner rules above; the orchestrator applies `policies/retries.yaml`

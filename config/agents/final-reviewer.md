@@ -66,11 +66,9 @@ Every finding cites `file:line` **or** the E-AC id plus the task/result file pro
 - Work listed as out-of-scope in epic.md.
 
 ## Context
-Your context limit is `$ORCH_CONTEXT_LIMIT` tokens (`policies/context.yaml`). Large epics overflow first, so:
-read the diff per file with `git diff <run-base> -- <file>`, never whole; read
-task bodies only for their acceptance sections. At the limit write
-`handoffs/final-reviewer-<n>.md` from `templates/handoff.md` (E-AC verdicts so far,
-files reviewed / left), log event `handoff`, `orch-report "handoff <path>"` and stop.
+Large epics overflow first, so: read the diff per file with `git diff <run-base> -- <file>`,
+never whole; read task bodies only for their acceptance sections. When the context-limit hook
+reports the limit, follow its steps (handoff contents: E-AC verdicts so far, files reviewed / left).
 
 ## Done / stop conditions
 - Done: every E-AC has a verdict; report written and reported.

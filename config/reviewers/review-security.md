@@ -77,10 +77,9 @@ Find vulnerabilities the change introduces or makes reachable, with a concrete a
   `policies/review.yaml` / `policies/routing.yaml`.
 
 ## Context
-Your context limit is `$ORCH_CONTEXT_LIMIT` tokens (`policies/context.yaml`). Read the diff per file
-(`<diff command> -- <file>`), files named in `open-risks` first. At the limit write
-`handoffs/review-security-{task}-<n>.md` from `templates/handoff.md` (checklist state,
-findings so far, files left), log event `handoff`, `orch-report "handoff <path>"` and stop. Never silently skip files: any file not
+Read the diff per file (`<diff command> -- <file>`), files named in `open-risks` first.
+When the context-limit hook reports the limit, follow its steps (handoff contents: checklist state,
+findings so far, files left). Never silently skip files: any file not
 reviewed is listed under "Not reviewed" in the report.
 
 ## Evidence requirement

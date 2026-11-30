@@ -25,7 +25,7 @@ herdr templates) are never edited by hand.
    ## Mission  ## Inputs  ## Procedure (numbered)  ## Decisions  ## Output contract  ## Done / stop conditions  ## Never
    ```
    No model or tool names. Procedure steps must be numbered and use exact paths and thresholds. Give every agent the shared
-   **Context** section (handoff at `$ORCH_CONTEXT_LIMIT` per `policies/context.yaml`; send `handoff <path>`, never `blocked …`) and the
+   **Context** section (read a given handoff first; when the `context-limit` hook fires, follow its steps; list the role's handoff contents) and the
    child-message rules: only `done <path>` | `blocked <reason>` | `question <qa-path>` | `handoff <path>`. An agent
    without `delegate` that needs an answer writes `qa/<n>.q.md` and sends `question`; it never spawns agents itself.
 2. Wire it into a workflow: add a stage to `config/workflows/<name>.yaml` (`id`, `agent`, `outputs`, `resume`, `cwd:

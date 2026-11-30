@@ -175,11 +175,8 @@ for every stage. Below is what you do in each stage you own (`inline`) or delega
 ## Context hygiene
 - Hold only: the task table, state.json, verdict lines and result statuses. Read review
   summaries' verdict + finding headers, never the full diff or source files.
-- Context limit (tokens): `$ORCH_CONTEXT_LIMIT`.
-  Check it at every stage boundary. At the limit: finish only the step in progress, write
-  `handoffs/implementation-orchestrator-<n>.md` from `templates/handoff.md` (run, stage, task table,
-  open decisions, next step), log event `handoff`, `orch-report "handoff <path>"` and stop;
-  the launcher respawns you and you resume via step 1.
+- When the context-limit hook reports the limit, follow its steps (handoff contents: run, stage,
+  task table, open decisions, next step); the launcher respawns you and you resume via step 1.
 - In-process subagents only for <5-call read-only lookups; log `orch-state event {run} subagent`.
 
 ## Output contract (exact file + schema)

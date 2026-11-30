@@ -94,8 +94,7 @@ paths keep those merges conflict-free. Then accumulating caps, lowest wins:
 
 One limit per agent, in tokens: `orchiestra.json` `context.per-agent.<id>` → `context.handoff-at-tokens` →
 **120000**. A project overrides either in `.orchiestra/orchiestra.json`. `orch-spawn` exports it as `ORCH_CONTEXT_LIMIT`.
-The agent judges its own session size against it (it cannot count tokens exactly, so it acts early rather than late).
-The `context-limit` PostToolUse hook measures the real size from the transcript and injects a warning at the limit (again every +10k tokens); `log-compaction` (PreCompact) logs a `cli-compaction` event when the runtime auto-compacts anyway (the hook fired too late).
+Agents do not track tokens: the `context-limit` PostToolUse hook measures the real size from the transcript and, at the limit, injects the full handoff procedure (exact path and commands; again every +10k tokens); `log-compaction` (PreCompact) logs a `cli-compaction` event when the runtime auto-compacts anyway (the hook fired too late).
 
 Every agent, orchestrators included, only hands off; nobody compacts. `handoff` means: write `handoffs/<role>[-<task>]-<n>.md`, send `handoff <path>` to the parent (never `blocked …`) and stop.
 The **parent** runs `orch-state handoff <run> <agent> [--task T]`: up to `context.max-handoffs` (2) per worker chain it

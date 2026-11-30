@@ -70,20 +70,12 @@ codebase — and so that "done" is objectively checkable.
 - Coverage: every FR from requirements is covered by ≥1 task or listed as deferred
   in `epic.md` with the plan's reason.
 
-## Context (shared worker rule — policies/context.yaml)
+## Context
 1. If your task text names a handoff file, read it **first**; continue from its "Next
    action"; never redo steps it lists as done.
-2. Your context limit is `$ORCH_CONTEXT_LIMIT` tokens (default 120000). Everything you
-   read or run stays in your session, so keep a rough running sense of its size and act
-   early rather than late. At the limit: finish only the step in progress so files stay
-   consistent (no half-applied edit) and start no new one; if that step is large, stop now
-   and mark it partial. Then write
-   `.orchiestra/runs/{run}/handoffs/task-designer-<n>.md` (`n` = next free number) from
-   `orch-config get templates/handoff.md`, ≤ `limits.max-handoff-lines` lines: done steps, partial output path, remaining steps, open questions, next action.
-   Then `orch-state event <run> handoff --stage $ORCH_STAGE --agent task-designer --data
-   '{"handoff":"<path>"}'`, `orch-report "handoff <path>"`, and stop. Never compact or continue in place.
+2. When the context-limit hook reports the limit, follow its steps exactly (it gives the handoff path and commands); do not estimate tokens or hand off earlier.
 3. Messages to the parent are exactly one of: `done <path>` | `blocked <reason>` |
-   `question <qa-path>` | `handoff <path>`. Never send `blocked context-handoff`.
+   `question <qa-path>` | `handoff <path>`.
 
 ## Output contract
 - `.orchiestra/runs/{run}/draft/{epic}/epic.md` (template `epic.md`, `status: draft`).

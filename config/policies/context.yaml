@@ -1,32 +1,23 @@
 # ---------------------------------------------------------------------------
 # Context policy — when an agent hands off, and what goes into context packs
-# (architecture §8). Used by: every agent for its own context hygiene; orchestrators to
-# build context packs.
+# (architecture §8). Used by: the context-limit hook and orch-state (handoffs); orchestrators
+# to build context packs.
 #
 # The limit: one token count per agent, from orchiestra.json `context`:
 #   context.per-agent.<id>  ->  context.handoff-at-tokens  ->  120000
-# orch-spawn exports it as $ORCH_CONTEXT_LIMIT. An orchestrator started by a skill (no
-# orch-spawn) resolves it itself:
-#   orch-config get orchiestra.json | jq -r --arg a <id> '.context."per-agent"[$a] // .context."handoff-at-tokens" // 120000'
+# orch-spawn exports it as $ORCH_CONTEXT_LIMIT (every agent, orchestrators included, is started by orch-spawn).
 #
-# The runtime hook context-limit.sh (PostToolUse) reports the real token count when it reaches the limit.
+# Agents do not track tokens. The runtime hook context-limit.sh (PostToolUse) measures the real
+# count from the transcript and, at the limit, injects the full handoff procedure (exact handoff
+# path, `orch-state event … handoff`, `orch-report "handoff <path>"`, stop). Agent prompts only
+# say "follow the hook" and list their role-specific handoff contents.
 #
-# The rule: when your session reaches the limit (judge it from what you have read and
-# done; you cannot count tokens exactly, so act early rather than late):
-#   worker        finish only the step in progress so files stay consistent (no half-applied
-#                 edit) and start no new one; if that step is large, stop now and mark it
-#                 partial. Then write a handoff (templates/handoff.md) to
-#                 .orchiestra/runs/{run}/handoffs/<role>[-<task>]-<n>.md, log event `handoff`,
-#                 send `handoff <path>` to the parent (never `blocked …`) and stop. Nobody
-#                 compacts in place. The parent runs `orch-state handoff <run> <agent>
-#                 [--task T]`: "respawn" -> `orch-spawn --from-handoff <path>` (same agent, fresh
-#                 session, handoff in its context pack); "exhausted" (more than orchiestra.json
-#                 context.max-handoffs, default 2, handoffs of ONE worker chain; a fresh spawn
-#                 resets it) -> the run stops (state status blocked, `context-exhausted <agent>`; the
-#                 orchestrator kills its children and sends `blocked context-exhausted …` to its parent).
-#   orchestrator  the same: write the handoff, send `handoff <path>` to the parent (the launcher
-#                 skill session) and stop. The launcher respawns it (`--from-handoff`); orchestrator
-#                 handoffs are not counted.
+# After a handoff the parent runs `orch-state handoff <run> <agent> [--task T]`:
+#   "respawn"   -> `orch-spawn --from-handoff <path>` (same agent, fresh session, handoff in its pack)
+#   "exhausted" (more than context.max-handoffs, default 2, handoffs of ONE worker chain; a fresh
+#               spawn resets it) -> the run stops (state status blocked, `context-exhausted <agent>`;
+#               the orchestrator kills its children and sends `blocked context-exhausted …` to its parent).
+# Orchestrators hand off to the launcher skill session, which respawns them; not counted.
 # ---------------------------------------------------------------------------
 id: context
 
