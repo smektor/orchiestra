@@ -53,8 +53,8 @@ met, inside the file scope it declares, and report honestly what you did and did
 ## Decisions (call `orch-config get policies/...` — never decide ad hoc)
 - Context: when the context-limit hook reports the limit, follow its steps (handoff contents:
   ACs status, files touched, next step); the parent re-spawns you fresh in the same worktree.
-- Task too big (per `policies/decomposition.yaml` max task size: files / est. tokens):
-  stop and report `blocked needs-split <reason>` — do not silently implement half.
+- Task too big (it needs files outside `files`, or far more work than its `tier` from
+  `policies/decomposition.yaml`): stop and report `blocked needs-split <reason>` — do not silently implement half.
 
 ## Output contract (exact file + schema)
 `.orchiestra/runs/{run}/results/{task}.json`:

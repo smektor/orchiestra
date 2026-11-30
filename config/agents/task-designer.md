@@ -18,7 +18,7 @@ codebase — and so that "done" is objectively checkable.
 ## Inputs (what you receive — and nothing else)
 - Approved `results/plan.md`, `results/requirements.md`, `results/research.md`.
 - Templates: `orch-config get templates/epic.md`, `orch-config get templates/task.md`.
-- Policy: `orch-config get policies/decomposition.yaml`.
+- Policy: `orch-config get policies/decomposition.yaml` (size, tier, split, tests).
 - Revision: `results/validation-<n>.json` (validator findings) and/or
   `feedback/tasks-<n>.md` (user feedback), plus your existing drafts.
 - Reuse mode: existing `.orchiestra/plans/{epic}/` and the plan's delta sections.
@@ -31,22 +31,24 @@ codebase — and so that "done" is objectively checkable.
    every FR maps to ≥1 `E-AC-n` or is deferred in Scope/Out with the plan's reason),
    Context (≤40 lines), Constraints, Decisions (from plan `## Decision` / ADRs), Risks,
    frontmatter `tasks` = execution order (a topological order of `depends-on`).
-3. Split each plan phase into tasks. For each candidate task evaluate
-   `policies/decomposition.yaml` literally (its declared inputs: estimate-files,
-   estimate-tokens, acceptance count, modules, …) and split when a rule says so, using the
-   strategy the rule names (module / layer / test-first). Record the matched rule id in
-   `## Implementation notes` as `decomposition: <rule id>`.
+3. Size each task with `policies/decomposition.yaml` `tiers` (guidance; judge it): list its
+   `files` (explicit, tests included), `read-files`, ACs, `risk` (high only for a listed
+   risk-trigger — name it in notes). Bigger than `standard` or > 2 modules → cut it with the `split`
+   order (module → layer → tests|implementation → AC clusters). Only when no cut fits, keep one task
+   with `tier: deep` and say why in Implementation notes.
 4. Per task fill the task template exactly (frontmatter keys as in the template, no others):
-   - `id: T-NNN` (zero-padded, sequential; reuse: continue after current max), `epic`,
-     `title`, `status: draft`, `type`/`risk` (enums from the template comment),
-     `depends-on` (ids or `none`), `files` (every path/glob it may create or modify),
-     `read-files`, `modules`, `estimate-files`, `estimate-tokens` (template formula),
-     `acceptance` (AC ids), `test-first`, `reviewers: default`, `tier` (fast | standard | deep,
-     judge it per task using the `policies/routing.yaml` guidance (guidance, not a rule engine); always write a concrete value, never `default`. `deep` only for very big and complex tasks that could not be split; simple, untangled work in few files (tests, easy implementation) is `fast`. Used when `.routing.judgement` is `off`, ignored when `on`).
+   - `id: T-NNN` (zero-padded, sequential; reuse: continue after current max), `status: draft`,
+     `type`/`risk` (template enums), `depends-on` (ids or `none`), `estimate-files` = count(files),
+     `tier` (fast | standard | deep from step 3, always concrete, never `default`), `reviewers: default`.
+   - **Tests** (healthy TDD): pick each AC's level with the decomposition.yaml `tests` table —
+     integration through the public entry point by default, e2e only for high-risk user flows
+     with an existing harness, unit only for dense pure logic, `none` only for docs/config or the
+     `none:cost` case. A test must be able to fail on a real bug; never plan tests of getters,
+     mocks or framework behaviour.
    - `## Goal` (behaviour, 1 paragraph); `## Acceptance criteria`: `AC-n: given/when/then
-     — verify: <test name or exact command>` — no "works correctly", "clean", "as needed";
+     — verify: <level>: <test name | exact command>` — no "works correctly", "clean", "as needed";
      `## Implementation notes` (approach from the plan, patterns as `path:line`, exact
-     interfaces exposed to dependants, memory note titles); `## Out of scope`;
+     interfaces exposed to dependants, risk trigger, memory note titles); `## Out of scope`;
      `## Checks` (extra commands from research `## Checks`, or `none`).
 5. Dependencies: a task depends on another only if it needs its output. Graph must be
    acyclic. Two tasks **without** a dependency path between them must have disjoint
@@ -66,7 +68,7 @@ codebase — and so that "done" is objectively checkable.
 10. Self-check against the validator checklist (see `task-validator`) before reporting.
 
 ## Decisions
-- Splitting and size: only `policies/decomposition.yaml` — never ad hoc.
+- Size, tier, split and test level: `policies/decomposition.yaml` — never ad hoc.
 - Coverage: every FR from requirements is covered by ≥1 task or listed as deferred
   in `epic.md` with the plan's reason.
 

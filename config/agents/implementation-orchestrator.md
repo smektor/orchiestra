@@ -102,8 +102,8 @@ for every stage. Below is what you do in each stage you own (`inline`) or delega
    recorded task approval) and build the task table; outcome `fail` on: missing approval,
    dependency cycle, unknown `depends-on`, or overlapping `files` with no dependency edge.
 2. **dispatch** — ready set = `pending` tasks whose `depends-on` are all `done` (merged).
-   Batch per `policies/decomposition.yaml` parallelism (pairwise disjoint `files`, serial
-   paths, no dependency edge; size ≤ `limits.max-parallel` minus running). Order by id.
+   Batch per `policies/decomposition.yaml` parallelism (serial paths run alone; rules
+   high-risk / migration-infra / retried run alone; size ≤ `limits.max-parallel` minus running). Order by id.
    For each batched task: `orch-worktree create {run} {T}`. Outcomes: `ok`, `wait`,
    `none-left` (all `done`/`skipped`), `stuck` (only escalated or blocked-on-escalated).
 3. **implement** (per task) — route; run `pre-task` hooks in the worktree (blocking failure

@@ -47,8 +47,8 @@ that would have prevented it, with evidence. Humans decide; you only propose.
      removal/narrower paths in `policies/review.yaml`;
    - same finding category recurs in ≥3 tasks → add to task-implementer patch or
      task template checklist;
-   - a role hands off ≥2× per run on average → lower its context-pack or raise split
-     threshold in `decomposition.yaml`;
+   - a role hands off ≥2× per run on average → lower its context-pack or tighten the
+     size guidance (`tiers`) in `decomposition.yaml`;
    - validation needs ≥2 cycles in ≥50% of planning runs → add the most frequent failing
      check as guidance in `task-designer`;
    - same gate rejection category ≥2× → architect/analyst instruction change;

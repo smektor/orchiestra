@@ -15,7 +15,7 @@ Five policies make up one pipeline. The `when` expression language (comparisons,
 `paths any-match|all-match [globs]`) is shared by the rule policies. Two reference forms:
 `limits.<key>` = the `limits` block of the same policy file (thresholds live **only** there, so overriding `limits` moves
 every rule), and `config.<path>` = the effective `orchiestra.json` (e.g. `config.limits.max-parallel`). Every policy has a
-`defaults:` map: an input the orchestrator cannot supply takes its default (e.g. `risk: medium`, `prior-failures: 0`);
+`defaults:` map: an input the orchestrator cannot supply takes its default (e.g. `risk: medium`, `failures: 0`);
 an input with neither value nor default makes its comparison false. Never guess a value.
 
 | Policy | Question it answers | Evaluated by | When |
@@ -30,8 +30,8 @@ an input with neither value nor default makes its comparison false. Never guess 
 
 ```mermaid
 flowchart TD
-    T["task from plan<br/>files-estimate, read-files, acceptance-count,<br/>modules, layers, type, risk"] --> D1{"decomposition.limits /<br/>rules: split?"}
-    D1 -->|"yes: by module / layer /<br/>criteria / test-first"| T2["new smaller tasks<br/>(strategies, merge tiny-chain)"]
+    T["task from plan<br/>files, read-files, ACs, risk"] --> D1{"bigger than standard<br/>or > 2 modules?"}
+    D1 -->|"yes: module / layer /<br/>tests|impl / AC clusters"| T2["new smaller tasks<br/>(or, if no cut works, deep)"]
     T2 --> D1
     D1 -->|no| P{"parallelism: ready tasks,<br/>no dep path, disjoint files,<br/>no serial path, batch cap"}
     P --> R{"choose tier<br/>(routing guidance)"}
@@ -70,28 +70,26 @@ pick now and then is acceptable — re-run with an explicit `--tier`. The tier m
 
 ## 2. Split / merge / parallelism (`decomposition.yaml`)
 
-`estimate`: `est-tokens = 20000 + 8000 × files-estimate + 3000 × read-files` (window assumed 200 000).
+Guidance, judged by the task-designer and checked by the task-validator. One task = one agent session.
+**Tier**: `fast` — simple work in 1 module and a few files (≈ ≤ 50k implementer tokens) · `standard` — one coherent
+change in ≤ 2 modules (≈ ≤ 100k) · `deep` — only when no cut below works, with the reason in Implementation notes.
+`risk: high` iff a risk-trigger applies (auth/permissions, money, data delete/migration, public API/CLI contract, concurrency).
 
-Hard **limits** (violation = validator FAIL finding `size`): max-files 8, max-acceptance 7, max-modules 2,
-max-layers 2, max-context-fraction 0.40 (= 80 000 tokens), min-acceptance 1.
+**Split order** (bigger than standard or > 2 modules; first cut that fits): module (shared contract first) → layer
+(data→service→api→ui) → tests|implementation (failing-test task, then the task that makes them pass) → AC clusters (≤ 4).
+**Merge**: a one-file task with its single same-module dependency folds into it when the result stays standard.
 
-Split rules (first match; `default: split: no`; each compares against `limits.*`): `over-context` (est-tokens >
-`limits.max-context-fraction` × window → by module) · `independent-modules` (≥ 2 → module) · `many-layers` (layers >
-max-layers → layer) · `too-many-files` (files > max-files → module) · `too-many-modules` (modules > max-modules → module) ·
-`too-many-criteria` (criteria > max-acceptance → criteria) · `risky-and-big` (high risk and > 4 files → test-first) ·
-`bugfix-without-repro` (bugfix, no test-first, medium/high risk → test-first).
-`strategies` define the cuts (module: one task per module, shared contract first; layer: data→service→api→ui→infra
-chain; criteria: clusters of ≤ 4 criteria; test-first: failing-test task then implementation task).
-`merge: tiny-chain`: ≤ 1 file and ≤ 2 criteria folds into the task it depends on (same module, limits still hold).
+**Tests** (per AC, first match; `verify: <level>: <test|command>`): docs/config → `none` · refactor → `existing`
+· bugfix → regression test first (integration) · user-visible cross-layer flow + risk high + e2e harness exists →
+`e2e` (≤ 1 per flow per epic) · pure logic with ≥ 4 input classes → `unit` · new test infra needed, 1 file, risk low →
+`none:cost` · otherwise `integration` through the public entry point. Tests assert behaviour, never mocks or getters.
 
-**Parallelism** (at `dispatch`): ready tasks, sorted by id, fill a batch greedily; a task joins only if **all**
-`require` hold — no dependency path in either direction, disjoint file sets (globs count as everything they can
-match), no serial path (lockfiles, `package.json`, `pyproject.toml`, migrations, `schema.*`, `.github/**`,
-`Dockerfile`, …), and batch size ≤ `config.limits.max-parallel` (3). Each task has its own git worktree, so edits and checks no longer
-collide; the requirements remain because every task is merged into `orch/<run>` at `merge`, and disjoint files / no serial
-paths keep those merges conflict-free. Then accumulating caps, lowest wins:
-`high-risk-alone` 1 (merged alone so a conflict or revert never involves other tasks) · `migrations-alone` 1 ·
-`retry-alone` (prior-failures ≥ 1) 1; default `config.limits.max-parallel`.
+**Parallelism** (at `dispatch`): ready tasks, sorted by id, fill a batch greedily (each task has its own worktree and is
+merged into `orch/<run>` at `merge`). Ready tasks never depend on each other, and overlapping `files` without a
+dependency edge are refused at `start`, so dispatch only checks: a task touching a serial path (lockfiles,
+`package.json`, `pyproject.toml`, migrations, `schema.*`, `.github/**`, `Dockerfile`, …) runs alone; then accumulating
+caps, lowest wins: `high-risk-alone` 1 (merged alone so a conflict or revert never involves other tasks) ·
+`migrations-alone` 1 · `retry-alone` (`failures` ≥ 1) 1; default `config.limits.max-parallel` (3).
 
 ## 3. Handoff (`context.yaml`)
 
@@ -162,19 +160,17 @@ severity wins on conflict (the other is marked `disputed`). Verdict: **fail** if
 
 ## Worked example 1 — split, route, select reviewers
 
-Task "OAuth login": `type: feature`, `risk: high`, files-estimate 7 (`src/auth/*` ×4, `src/api/routes/*` ×3),
-read-files 5, 5 acceptance criteria, 2 modules, 2 layers, 0 independent modules.
+Task "OAuth login": `type: feature`, `risk: high` (trigger: auth), 9 files (`src/auth/*` ×4 + 1 test,
+`src/api/routes/*` ×3 + 1 test), 5 read-files, 5 ACs, 2 modules.
 
-1. **Split?** `est-tokens = 20000 + 8000×7 + 3000×5 = 91 000` > `limits.max-context-fraction` 0.40 × 200 000 = 80 000 → rule `over-context` matches
-   first → `split: yes, by: module`. Strategy `module`: shared contract first. Result: **T-001** `src/auth`
-   (4 files, 3 read: 20000 + 32000 + 9000 = 61 000 ✓ ≤ 80 000) and **T-002** `src/api` (3 files, 2 read: 50 000 ✓),
-   T-002 `depends-on: T-001`. Both are under every limit (files ≤ 8, modules 1).
-2. **Parallel?** T-002 depends on T-001 → `require` fails → batch of one. T-001 runs in worktree
+1. **Split?** 9 files, 5 ACs and high risk across 2 modules is more than one standard session → split, first cut
+   `module` (shared contract first). Result: **T-001** `src/auth` (5 files, 3 ACs, risk high) and **T-002** `src/api`
+   (4 files, 2 ACs, risk medium), T-002 `depends-on: T-001`. Tests: both `integration` (no e2e harness in research).
+2. **Parallel?** T-002 depends on T-001, so it is not ready until T-001 is merged → batch of one. T-001 runs in worktree
    `<worktree.dir>/<project>/<run>/T-001` (default `~/.cache/orchiestra/worktrees`, outside the project; `checks.setup` runs
    there first) and is merged into `orch/<run>` before T-002's worktree is created from the new tip.
-3. **Tier for T-001**: task-designer set `tier: deep` — "auth session handling, high risk, subtle to get wrong" (opus).
-   `high-risk-alone`: batch-cap 1.
-4. **Tier for T-002**: `tier: standard` — "3 route files in one module, ordinary feature work" (sonnet).
+3. **Tier for T-001**: `standard`, not `deep` — subtle auth work, but one module that fits one agent. `high-risk-alone`: batch-cap 1.
+4. **Tier for T-002**: `standard` — ordinary route work in one module.
 5. **Reviewers for T-001** (180 lines changed, 1 module): base `[code-quality, tests]`; `security-paths` ✓
    (`**/auth/**`) +security; `high-risk` ✓ +security (already), +architecture → 4 reviewers = `max-reviewers.task`
    (4) → none dropped. The review-orchestrator judges `review-security` deep ("auth diff"), the rest standard.

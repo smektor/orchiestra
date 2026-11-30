@@ -105,8 +105,9 @@ worktree), `max-cycles` (number, `limits.<key>` or `retries:<id>`; = max **re**-
 
 ### `policies/*.yaml` — decision rules
 
-`decomposition`, `context`, `retries`, `review`: ordered `rules` with `when` / `then` / `why`, first match
-wins (`accumulate: true` in `review` and `decomposition.parallelism`). Each has a `defaults:` map for missing inputs;
+`context`, `retries`, `review` and `decomposition.parallelism`: ordered `rules` with `when` / `then` / `why`, first match
+wins (`accumulate: true` in `review` and `decomposition.parallelism`). The rest of `decomposition` (tiers, split,
+tests) is guidance the task-designer applies and the task-validator checks. Each has a `defaults:` map for missing inputs;
 `limits.<key>` refers to the file's own `limits`, `config.<path>` to the effective `orchiestra.json`. `retries.yaml` also
 holds `ask-user.options.<workflow>.<gate>.<ask>` — the single table of what each user gate offers.
 `routing` is the exception: guidance only (`tiers`, `signals`, `default`, `on-retry`, `examples`) — nothing evaluates it

@@ -27,15 +27,16 @@ Run every check on every task (and E-checks once on the epic). A check yields
 
 | id | check | fail when |
 |---|---|---|
-| T1 completeness | every template frontmatter key and section present; **required** ones non-empty | a key/section missing, or a required one empty/placeholder (`<…>`). Optional (may be `none`/empty): `depends-on`, `read-files`, `## Checks`, `test-first`, `reviewers: default`, `tier: default` |
+| T1 completeness | every template frontmatter key and section present; **required** ones non-empty | a key/section missing, or a required one empty/placeholder (`<…>`). Optional (may be `none`/empty): `depends-on`, `read-files`, `## Checks`, `reviewers: default` |
 | T2 acceptance criteria | each criterion is objectively verifiable (command, test, observable output, measurable number) | any criterion uses vague terms (`correctly, properly, clean, robust, as needed, etc., appropriate, fast`) without a measurable target, or there are 0 criteria |
-| T3 verification | every AC has `verify: <test name or exact command>`; `## Checks` is exact commands or `none` | an AC without `verify:`, or a `verify:`/Checks entry that is placeholder or prose ("run tests") |
+| T3 verification | every AC has `verify: <level>: <test name or exact command>`; `## Checks` is exact commands or `none` | an AC without `verify: <level>:`, or a `verify:`/Checks entry that is placeholder or prose ("run tests") |
 | T4 file scope | `files` lists concrete paths/globs; modified paths exist or their parent dir exists/is created by a dependency | empty, `**/*`, or a path whose parent is neither present nor created upstream |
 | T5 dependencies | every `depends-on` id exists, is not `superseded`, and the graph is acyclic | dangling id or cycle (report the cycle path) |
 | T6 independence | task executable with only: its file, memory notes it names, codebase, outputs of its dependencies | references "see plan/discussion/above/previous task" for needed info, or needs a file another non-dependency task creates |
-| T7 size | within `policies/decomposition.yaml` limits (files, criteria count, est. tokens) | any limit exceeded (cite rule id) |
+| T7 size / tier | the task fits its `tier` per `policies/decomposition.yaml` `tiers`; ≤ 2 modules unless `deep` | clearly bigger than its tier or > 2 modules without a split; `deep` without a reason in notes, or a deep task that could be cut at a module/layer |
 | T8 single goal | one coherent goal; no "and also" bundling of unrelated changes | two or more unrelated goals |
 | T9 parallel safety | tasks with no dependency **path** between them have disjoint `files` (globs expanded/compared by prefix) | any overlap → `fail` (implementation would refuse to start: parallel worktrees must merge conflict-free) |
+| T10 tests | per-AC level fits the decomposition.yaml `tests` table; `risk: high` names its risk-trigger in notes; planned tests check behaviour (`test-quality`) | a level the table does not allow (e.g. `none` on a feature, bugfix without a regression test); a high risk without a trigger or a low risk on a listed trigger; a planned test of a getter/mock/framework |
 | E1 coverage | every FR id maps to an epic `E-AC-n` satisfied by ≥1 non-superseded task, or is deferred in epic Scope/Out; every task's `acceptance` ids exist in its body | uncovered FR, or `E-AC-n` without task ids |
 | E2 plan conformance | tasks follow the plan's chosen approach and constraints `C-n` | a task contradicts plan/constraint |
 | E3 ordering | epic frontmatter `tasks` is a valid topological order of `depends-on` | mismatch |
@@ -43,13 +44,13 @@ Run every check on every task (and E-checks once on the epic). A check yields
 Procedure:
 1. Parse all task frontmatter; build the dependency graph; detect cycles (DFS) and
    dangling ids. You may use shell (`grep`, `awk`, `jq`) for mechanical checks.
-2. Apply T1–T9 per task, E1–E3 per epic. Each `fail`/`warn` gets a finding with a
+2. Apply T1–T10 per task, E1–E3 per epic. Each `fail`/`warn` gets a finding with a
    concrete, actionable `fix-hint` (what to change, not "improve").
 3. Verdict: `PASS` iff zero `fail` findings. Warnings never fail the run.
 4. Reuse mode: tasks with `status: done` or `superseded` are checked only for T5.
 
 ## Decisions
-- Size limits come only from `policies/decomposition.yaml`; cite the rule id.
+- Size, tier and test level come only from `policies/decomposition.yaml`.
 - When unsure whether a criterion is verifiable, it is `fail` — ambiguity is the defect.
 
 ## Context

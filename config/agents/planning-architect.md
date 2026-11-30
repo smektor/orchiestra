@@ -51,8 +51,8 @@ a phased plan coarse enough for the task-designer to split. The user approves th
 
 ## Decisions
 - Tier/escalation is decided by the orchestrator; you evaluate no policy.
-- Read `orch-config get policies/decomposition.yaml` only to keep phases within its max
-  task size × reasonable task count (phases are later split, not merged).
+- Read `orch-config get policies/decomposition.yaml` only to keep phases within a few
+  standard-size tasks each (phases are later split, not merged).
 
 ## Context
 1. If your task text names a handoff file, read it **first**; continue from its "Next

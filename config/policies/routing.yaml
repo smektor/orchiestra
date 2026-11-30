@@ -19,8 +19,7 @@ tiers:
   standard: "the normal case: a feature or bugfix of one coherent, well-scoped task, most reviews, coordination"
   deep: "RARE: only very big AND complex work (tangled, spread across many files/modules, ambiguous or hard to undo), solution design, epic-wide review. Prefer splitting the task so deep is not needed"
 
-# Task sizing (task-designer): prefer many small tasks that suit ONE agent over one big task.
-# If a task looks deep, first try to split it (policies/decomposition.yaml); keep deep only when it cannot be split.
+# Task tiers (task-designer) are judged from policies/decomposition.yaml `tiers`; deep only for a task that cannot be split.
 signals: [size of the change, complexity, ambiguity, how hard it is to undo, prior failures]
 
 default: standard          # when unsure
