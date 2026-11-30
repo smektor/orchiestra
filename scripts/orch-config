@@ -4,14 +4,32 @@ set -euo pipefail
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
 usage() { cat <<U
 usage: orch-config path|get|explain <relpath> [--project DIR]
+       orch-config list [--workflow planning|implementation|shared] [--project DIR]
   path     print the winning file (for merged json: the highest layer containing it)
   get      print effective content (json deep-merged; agents/reviewers with .patch.md applied)
   explain  list contributing layers
+  list     effective agents+reviewers grouped by workflow (frontmatter `workflow`, patches applied)
 env: ORCH_HOME (system dir, default ~/.config/orchiestra, else repo config/), ORCH_PROJECT
 U
 }
 [[ $# -ge 1 ]] || { usage; exit 2; }
 case "$1" in -h|--help) usage; exit 0;; esac
+if [[ "$1" == list ]]; then
+  shift; only=""
+  while (( $# )); do case "$1" in --workflow) only="$2"; shift;; --project) export ORCH_PROJECT="$2"; shift;; *) die "unknown arg $1";; esac; shift; done
+  mapfile -t L < <(layers); declare -A seen; rows=()
+  for d in "${L[@]}"; do for sub in agents reviewers; do for f in "$d/$sub"/*.md; do
+    [[ -e "$f" ]] || continue; b="$(basename "$f" .md)"; b="${b%.patch}"
+    [[ -z "${seen[$sub/$b]:-}" ]] || continue; seen[$sub/$b]=1
+    tmp="$(mktemp)"; "$0" get "$sub/$b.md" >"$tmp" 2>/dev/null || { rm -f "$tmp"; continue; }
+    wf="$(fm_get "$tmp" workflow)"; d1="$(fm_get "$tmp" description)"; d1="${d1%%. *}"; d1="${d1%.}"
+    [[ -z "$only" || "$wf" == "$only" ]] && rows+=("$(printf '%-15s %-35s %-9s %s' "${wf:-?}" "$sub/$b" "$(fm_get "$tmp" tier)" "$d1")")
+    rm -f "$tmp"
+  done; done; done
+  for w in planning implementation shared; do printf '%s\n' "${rows[@]}" | grep "^$w " || true; done
+  printf '%s\n' "${rows[@]}" | grep -vE '^(planning|implementation|shared) ' | grep . || true
+  exit 0
+fi
 cmd="$1"; rel="${2:-}"; shift $(( $# >= 2 ? 2 : $# ))
 [[ "${1:-}" == "--project" ]] && export ORCH_PROJECT="$2"
 [[ -n "$rel" ]] || { usage; exit 2; }

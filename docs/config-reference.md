@@ -23,6 +23,7 @@ Resolution is implemented once, in `scripts/orch-config`. For a relative path `P
 orch-config path    policies/routing.yaml   # winning file
 orch-config get     orchiestra.json         # effective content (merged JSON / resolved file)
 orch-config explain agents/task-implementer.md   # which layers contribute, and how
+orch-config list [--workflow planning]          # effective agents+reviewers grouped by flow
 ```
 
 Agents read config **only** through `orch-config get`. The project is the nearest ancestor containing `.orchiestra/`
@@ -62,6 +63,21 @@ read, write, shell, web, memory, delegate), `delegates-to`, `inputs`, `outputs`,
 comments; when it has placeholders other than `{run}/{task}/{epic}` or several paths, `orch-spawn --output` is required.
 No model or tool names — adapters derive them from `tier` and `capabilities`. Rendered as `orch-<id>`
 (reviewers `review-*`, role `reviewer`); Claude Code runs them with `claude --agent orch-<id>`.
+
+`workflow` is the single source of flow membership. Files stay flat (`agents/<id>.md`): the path is the override
+contract for project layers, so moving an agent between flows changes one key, never a path. `orch-config list`
+shows the grouping. `doctor.sh` fails if a stage in `workflows/<name>.yaml` uses an agent whose `workflow` is
+neither `<name>` nor `shared`. Reviewers are chosen by `policies/review.yaml` rather than by a stage, so the
+stages do not check them.
+
+Flow map for the rest of `config/`. Most of it serves both flows, which is why `config/` is not split by flow:
+
+| Dir | planning | implementation | shared |
+|---|---|---|---|
+| `workflows/`, `skills/` | `planning.yaml`, `orch-plan` | `implementation.yaml`, `orch-implement` | — |
+| `templates/` | writes `epic.md`, `task.md` | reads `epic.md`, `task.md`; `review-report.md` | `handoff.md`, `state.example.json` |
+| `policies/` | — | `review.yaml` | `decomposition`, `retries`, `routing`, `context` |
+| `hooks/`, `runtimes/`, `orchiestra.json` | — | — | all |
 
 ### `runtimes/<runtime>.json` — runtime adapters
 

@@ -19,7 +19,7 @@ for f in "$C"/runtimes/*.json; do
 # agents
 roles="planning-orchestrator requirements-analyst code-researcher planning-architect task-designer task-validator implementation-orchestrator task-implementer review-orchestrator fix-agent log-analyzer final-reviewer memory-manager flow-improver reviewer"
 caps="read write shell web memory delegate"
-declare -A ids
+declare -A ids wfof
 for sub in agents reviewers; do for f in "$C/$sub"/*.md "$PL/$sub"/*.md; do
   [[ -e "$f" ]] || continue; b="$(basename "$f" .md)"
   if [[ "$f" == *.patch.md ]]; then [[ "$(head -1 "$f")" == "---" ]] || bad "${f#$ORCH_REPO/}: patch has no frontmatter"; [[ -f "$C/$sub/${b%.patch}.md" || -f "$PL/$sub/${b%.patch}.md" ]] || bad "${f#$ORCH_REPO/}: patch without base agent"; continue; fi
@@ -32,14 +32,17 @@ for sub in agents reviewers; do for f in "$C/$sub"/*.md "$PL/$sub"/*.md; do
   [[ "$(fm_get "$f" tier)" =~ ^(fast|standard|deep)$ ]] || { bad "$n: bad tier"; e=1; }
   for c in $(fm_get "$f" capabilities | tr ',' ' '); do [[ " $caps " == *" $c "* ]] || { bad "$n: unknown capability '$c'"; e=1; }; done
   [[ "$sub" == reviewers && "$b" != review-* ]] && { bad "$n: reviewer id must start with review-"; e=1; }
-  ids[$b]=1; (( e )) || ok "$n"
+  ids[$b]=1; wfof[$b]="$(fm_get "$f" workflow)"; (( e )) || ok "$n"
 done; done
 for sub in agents reviewers; do for f in "$C/$sub"/*.md; do [[ -e "$f" && "$f" != *.patch.md ]] || continue
   for d in $(fm_get "$f" delegates-to | tr ',' ' '); do [[ -n "${ids[$d]:-}" ]] || bad "$sub/$(basename "$f"): delegates-to unknown '$d'"; done; done; done
 # workflows
 for f in "$C"/workflows/*.yaml; do [[ -e "$f" ]] || continue
   [[ -n "$(awk '/^entry:/{print $2}' "$f")" ]] || bad "workflow ${f#$C/}: no entry"
-  while read -r a; do [[ -n "${ids[$a]:-}" ]] || bad "workflow ${f#$C/}: unknown agent '$a'"; done < <(grep -E '^\s*(-\s*)?agent:' "$f" | sed -E 's/.*agent:\s*//;s/\s*#.*//;s/["'"'"']//g')
+  wn_="$(basename "$f" .yaml)"
+  while read -r a; do [[ -n "${ids[$a]:-}" ]] || { bad "workflow ${f#$C/}: unknown agent '$a'"; continue; }
+    [[ "${wfof[$a]}" == shared || "${wfof[$a]}" == "$wn_" ]] || bad "workflow ${f#$C/}: agent '$a' has workflow: ${wfof[$a]} (expected $wn_ or shared)"
+  done < <(grep -E '^\s*(-\s*)?agent:' "$f" | sed -E 's/.*agent:\s*//;s/\s*#.*//;s/["'"'"']//g' | sort -u)
   ok "workflow ${f#$C/} refs checked"; done
 # reviewers referenced by config
 for r in $(jq -r '.review|.["task-reviewers"][]?,.["final-reviewers"][]?' <<<"$EFF_CFG" 2>/dev/null); do [[ -n "${ids[$r]:-}" ]] || bad "orchiestra.json: unknown reviewer '$r'"; done
