@@ -118,13 +118,13 @@ One vocabulary. A child writes its result file, then sends exactly one message t
 | `done <path>` | child → parent | result written to `<path>` | log `report`, continue the stage |
 | `blocked <reason>` | child → parent | cannot continue | `retries.yaml` rule-set `agent-failure`: `retry` (same tier or escalated) or ask-user |
 | `question <qa-path>` | child → parent | needs an answer (`qa/<n>.q.md`) | route the tier, spawn `code-researcher` with `--output qa/<n>.a.md`, then reply `answer` |
-| `handoff <path>` | child → parent | context exhausted, handoff written | `orch-state handoff <run> <agent> [--task T]` counts it per worker chain; up to `context.max-handoffs` (2) re-spawn the same agent (`--from-handoff <path>`) with the handoff in its pack; one more is `exhausted`: the run is set `blocked`, the orchestrator kills its children and sends `blocked context-exhausted <agent> [<task>]` to the launcher |
+| `handoff <path>` | child → parent | context exhausted, handoff written | `orch-state handoff <run> <agent> [--task T]` counts it per worker chain; up to `context.max-handoffs` (2) reap the old terminal (`orch-reap <run> --terminal <addr>`), then re-spawn the same agent (`--from-handoff <path>`) with the handoff in its pack; one more is `exhausted`: the run is set `blocked`, the orchestrator kills its children and sends `blocked context-exhausted <agent> [<task>]` to the launcher |
 | `answer <a-path>` | parent → child | reply to a `question` | the asker reads the answer and continues |
 | `gate <path>` | orchestrator → launcher | approval request (what to approve + options) written to `<path>` | the launcher (the skill session) shows it to the user, writes the decision to `<path minus .md>.decision.md`, replies `approval <decision-path>`; the orchestrator logs the `approval` event when it reads the decision |
 | `approval <path>` | launcher → orchestrator | the user's decision is in `<path>` | the orchestrator reads it and continues |
 
 An orchestrator sends its user-facing `question <qa-path>` to the launcher the same way; the launcher answers with `answer <a-path>`.
-An orchestrator's `handoff <path>` makes the launcher respawn it with `--from-handoff <path>` (not counted); its `done <path>` ends the run for the launcher.
+An orchestrator's `handoff <path>` makes its parent reap the old terminal (`orch-reap <run> --terminal <addr> --all`: orchestrators are skipped without `--all`) and respawn it with `--from-handoff <path>` (not counted); its `done <path>` ends the run for the launcher.
 
 Nothing ever sends `blocked context-handoff`: the parent decides `exhausted` from the chain's handoff count.
 Agents that lost `delegate` (implementer, architect, designer) ask via `question` instead of spawning the researcher.

@@ -62,7 +62,7 @@ summary. You do not review code yourself.
    `orch-reap {run}`). A reviewer that reports `blocked` or times out (per
    `retries.yaml`) is re-spawned once; a second failure is recorded as `reviewer-missing`.
    A reviewer (or final-reviewer) that sends `handoff <path>`: run `orch-state handoff {run} <reviewer> --task {task}`.
-   `respawn …` → `orch-spawn <reviewer> … --from-handoff <path>` (same output path) with the handoff added to its task
+   `respawn …` → reap the old reviewer terminal (`orch-reap {run} --terminal <addr>`), then `orch-spawn <reviewer> … --from-handoff <path>` (same output path) with the handoff added to its task
    text. `exhausted …` → `hc kill` the live reviewers, `hc send <parent> "blocked context-exhausted <reviewer> {task}"`, stop.
 4. **Aggregate.** Parse each report written in this round (template fields: finding id,
    severity, location `file:line`, title, evidence, recommendation).

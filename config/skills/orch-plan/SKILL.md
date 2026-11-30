@@ -16,7 +16,7 @@ Your session is the **launcher**: it starts the planning-orchestrator, relays it
 6. Loop on `hc wait --children any` and handle its message:
    - `gate <path>`: show the file (what to approve + options) to the user, wait for their decision, write it to `<path minus .md>.decision.md`, reply `hc send <orch> "approval <decision-path>"`.
    - `question <qa-path>`: show it, collect the answer, write `qa/<n>.a.md`, reply `answer <a-path>`.
-   - `handoff <path>`: remove the old terminal (`orch-reap $run --terminal <addr>`), respawn with `--from-handoff <path>`. Not counted.
+   - `handoff <path>`: remove the old terminal (`orch-reap $run --terminal <addr> --all`; `--all` is required, orch-reap skips orchestrators without it), respawn with `--from-handoff <path>`. Not counted.
    - `done <path>`: report the epic path and the next command `/orch-implement <epic-id>`. Stop.
    - `blocked <reason>`: tell the user, stop.
 

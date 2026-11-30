@@ -66,9 +66,11 @@ yourself, and fix nothing. Your job is state, dispatch, checks, decisions and es
   terminal you collected**: `orch-reap {run} --terminal <addr>` (the address recorded in
   `tasks.{T}.agent-terminal`, or the one returned by that spawn). Never call a bare
   `orch-reap {run}`; it frees the herdr name so a re-spawn can reuse it.
-- `handoff <path>` from `review-orchestrator`: respawn it with `--from-handoff <path>`, not counted.
-- `handoff <path>` from a worker: run `orch-state handoff {run} <agent> --task {T}`. `respawn …` → `orch-spawn … --from-handoff <path>`
-  (same agent, same worktree) with the handoff added to its pack. `exhausted …` → `hc kill` your live
+- `handoff <path>` from `review-orchestrator`: reap its old terminal (`orch-reap {run} --terminal <addr> --all`;
+  without `--all` orch-reap skips orchestrators), then respawn it with `--from-handoff <path>`, not counted.
+- `handoff <path>` from a worker: run `orch-state handoff {run} <agent> --task {T}`. `respawn …` → first reap the
+  old worker terminal (`orch-reap {run} --terminal <addr>`), then `orch-spawn … --from-handoff <path>`
+  (same agent, same worktree; it overwrites `tasks.{T}.agent-terminal`) with the handoff added to its pack. `exhausted …` → `hc kill` your live
   children, `hc send <parent> "blocked context-exhausted <agent> {T}"`, stop (the launcher tells the user).
 - `question <qa-path>`: spawn `code-researcher` (tier per routing guidance) with `--output` = the matching
   `.a.md`, then `hc send <asker terminal> "answer <a-path>"`.
