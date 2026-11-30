@@ -1,7 +1,7 @@
 # ---------------------------------------------------------------------------
-# Decomposition policy — task size, splitting, test level (guidance) and parallelism (rules).
-# Used by: task-designer (sizing, tier, tests), task-validator (checks the result),
-#          implementation-orchestrator (parallelism at dispatch).
+# Decomposition policy — task size, splitting and test level (guidance).
+# Used by: task-designer (sizing, tier, tests), task-validator (checks the result).
+# Tasks are implemented one at a time, in id order, respecting depends-on.
 # Size and tier are JUDGED from the guidance below, not computed. Override in a project layer (project-override.sh).
 # ---------------------------------------------------------------------------
 id: decomposition
@@ -19,7 +19,7 @@ split:                       # bigger than standard or > 2 modules: try in order
   - "module: a shared contract (types/schema/interface) goes in its own first task; the others depend on it"
   - "layer: data -> service -> api -> ui; each task depends on the previous one and states the interface it exposes"
   - "tests|implementation (only when >= 2 test files): task A `type: test` writes the failing tests for all ACs; task B makes them pass, depends on A, its files exclude the tests"
-  - "acceptance clusters: <= 4 ACs per task; tasks touching the same file are chained with depends-on"
+  - "acceptance clusters: <= 4 ACs per task"
 merge: "a one-file task with its single dependency in the same module folds into it when the result stays standard"
 
 # Test level per AC. Each AC ends `— verify: <level>: <test name | command>`. First match wins.
@@ -36,47 +36,3 @@ test-quality:                # checked on the task by the validator, on the code
   - "each test names its AC id"
   - "asserts on output or state, not on calls to a mock"
   - "no tests of getters, framework behaviour or private helpers"
-
-# ---------------------------------------------------------------------------
-# Parallelism (implementation-orchestrator, dispatch time). Expression language shared by rule policies
-# (retries.yaml, review.yaml): literals 42/true/ids/"str"/[a,b]; compare == != < <= > >=; and/or/not;
-# `x in [a, b]`; `paths any-match [globs]` (also all-match); `limits.<key>` = the file's own limits,
-# `config.<path>` = effective orchiestra.json. Missing inputs take `defaults`; else the comparison is false.
-# Every task runs in its own git worktree and is merged into orch/<run> at task-done. Ready tasks never depend
-# on each other, and overlapping `files` without a dependency edge are refused at `start`, so only serial
-# paths and batch caps remain to check here.
-# Log every decision: orch-state event <run> decision --data '{"policy":"decomposition","section":"parallelism","rule":"<id>","why":"..."}'
-# ---------------------------------------------------------------------------
-defaults: { risk: medium, type: feature, failures: 0 }
-parallelism:
-  serial-paths:          # touching any of these => task runs alone in its batch
-    - "**/package.json"
-    - "**/pnpm-lock.yaml"
-    - "**/package-lock.json"
-    - "**/yarn.lock"
-    - "**/pyproject.toml"
-    - "**/uv.lock"
-    - "**/poetry.lock"
-    - "**/Cargo.toml"
-    - "**/Cargo.lock"
-    - "**/go.mod"
-    - "**/migrations/**"
-    - "**/schema.*"
-    - ".github/**"
-    - "**/Dockerfile"
-  accumulate: true       # lowest batch-cap wins
-  rules:
-    - id: high-risk-alone
-      when: "risk == high"
-      then: { batch-cap: 1 }
-      why: "a high-risk task is merged alone so a conflict or revert never involves other tasks"
-    - id: migrations-alone
-      when: "type in [migration, infra]"
-      then: { batch-cap: 1 }
-      why: "schema/infra changes invalidate parallel tasks' assumptions"
-    - id: retry-alone
-      when: "failures >= 1"   # state.json tasks.<T>.failures
-      then: { batch-cap: 1 }
-      why: "a retried task runs alone so its cost and logs are attributable"
-  default: { batch-cap: config.limits.max-parallel }
-  order: "ready tasks sorted by task id; fill the batch greedily, skipping a task that touches a serial path or exceeds a cap"

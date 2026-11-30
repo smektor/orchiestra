@@ -17,7 +17,6 @@
     "judgement": "off"
   },
   "limits": {
-    "max-parallel": 3,
     "fix-cycles-per-task": 1,
     "final-review-cycles": 1
   },

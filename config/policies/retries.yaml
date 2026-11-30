@@ -21,7 +21,9 @@
 #   run-escalations   tasks currently `escalated` in this run
 #   consecutive-task-failures  tasks escalated in a row (reset by any task reaching done)
 #
-# Expression language: policies/decomposition.yaml header (`limits.<key>` = this file's `limits`).
+# Expression language (shared with review.yaml): literals 42/true/ids/"str"/[a,b]; compare == != < <= > >=;
+# and/or/not; `x in [a, b]`; `paths any-match [globs]` (also all-match); `limits.<key>` = the file's own
+# `limits`, `config.<path>` = effective orchiestra.json. Missing inputs take `defaults`; else the comparison is false.
 # Each rule-set: `rules`, first match wins, else `default`. `then.action` is an outcome in the current
 # stage's `next`, or `retry` (re-run the SAME stage: not a re-entry, no cycle counter changes) or
 # `ask-user` (set state `escalation: {stage, task, ask}`, task status `escalated`, run status

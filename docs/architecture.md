@@ -187,7 +187,7 @@ Placeholders: `{id} {model} {permission_mode} {prompt_file} {tier}`. `prompt-mod
   "project": { "name": null, "memory-project": null },
   "runtime": { "default": "claude-code", "per-agent": {} },
   "context": { "handoff-at-tokens": 120000, "max-handoffs": 2, "per-agent": {} },
-  "limits": { "max-parallel": 3, "fix-cycles-per-task": 1, "final-review-cycles": 1 },
+  "limits": { "fix-cycles-per-task": 1, "final-review-cycles": 1 },
   "approval": { "plan": true, "tasks": true, "final": true },
   "review": { "task-reviewers": ["review-code-quality", "review-tests"],
               "final-reviewers": ["review-architecture", "review-security", "review-performance"] },
@@ -211,7 +211,7 @@ stages:
     next: { ok: implement, none-left: final-review }
   - id: implement
     agent: task-implementer
-    per: task                 # runs once per task (parallel by policies/decomposition.yaml)
+    per: task                 # runs once per task, one task at a time
     next: { ok: review, fail: fix }
   - id: approve-plan
     gate: user                # human approval gate
@@ -247,12 +247,12 @@ Exception — `routing.yaml` is **guidance**, not rules: it describes what `fast
 the signals to weigh, a default (`standard`) and examples. The task-designer sets each task's `tier`; the
 orchestrator reads it only when `routing.judgement` is `on` (then judges every spawn, ignores task/agent tier, passes `--tier` and logs the why); when `off` the chain is `--tier` > task tier > agent tier.
 Variants: `retries.yaml` groups rules as `rule-sets.<name>.{rules,default}`;
-`decomposition.yaml` adds sections `limits, strategies, merge, parallelism`;
+`decomposition.yaml` is guidance (`tiers, split, merge, tests`), not rules;
 `review.yaml` uses `accumulate: true`. The `when` expression language is defined once in the
-`decomposition.yaml` header (comparisons, and/or/not, `in [..]`, `paths any-match|all-match [globs]`;
+`retries.yaml` header (comparisons, and/or/not, `in [..]`, `paths any-match|all-match [globs]`;
 an unknown input makes a comparison false).
 Files: `routing.yaml` (tier guidance), `decomposition.yaml` (when to split a task,
-parallelism, max task size), `context.yaml` (handoff rule at the
+max task size, test level), `context.yaml` (handoff rule at the
 `orchiestra.json` `context` token limit, context packs), `retries.yaml` (cycle limits, escalation, when to stop and ask the user),
 `review.yaml` (which reviewers per task type/risk/paths).
 

@@ -39,7 +39,6 @@ Agents read config **only** through `orch-config get`. The project is the neares
 | `runtime.default`, `runtime.per-agent` | `claude-code`, `{}` | runtime id; per-agent map `{"code-researcher": "gemini"}` |
 | `context.handoff-at-tokens`, `context.per-agent` | `120000`, `{}` | session size (tokens) at which an agent hands off; per-agent map `{"task-implementer": 150000}`. Resolved per-agent → `handoff-at-tokens` → 120000; `orch-spawn` exports it as `ORCH_CONTEXT_LIMIT` |
 | `context.max-handoffs` | 2 | how many times one worker may hand off and be respawned (per worker chain; a fresh spawn resets it); the next handoff is `exhausted`: the run is set `blocked` and stops (decided by `orch-state handoff`) |
-| `limits.max-parallel` | 3 | batch cap for parallel tasks |
 | `limits.fix-cycles-per-task` | 1 | initial `tasks.<T>.fix-limit` (`extra-fix` adds 1 per task) |
 | `limits.final-review-cycles` | 1 | initial `cycles.final-limit` (epic-level fix rounds) |
 | `approval.plan` / `tasks` / `final` | true | human gates (`false` skips that gate) |
@@ -105,9 +104,9 @@ worktree), `max-cycles` (number, `limits.<key>` or `retries:<id>`; = max **re**-
 
 ### `policies/*.yaml` — decision rules
 
-`context`, `retries`, `review` and `decomposition.parallelism`: ordered `rules` with `when` / `then` / `why`, first match
-wins (`accumulate: true` in `review` and `decomposition.parallelism`). The rest of `decomposition` (tiers, split,
-tests) is guidance the task-designer applies and the task-validator checks. Each has a `defaults:` map for missing inputs;
+`context`, `retries` and `review`: ordered `rules` with `when` / `then` / `why`, first match
+wins (`accumulate: true` in `review`); the expression language is in the `retries.yaml` header. `decomposition`
+(tiers, split, tests) is guidance the task-designer applies and the task-validator checks. Each has a `defaults:` map for missing inputs;
 `limits.<key>` refers to the file's own `limits`, `config.<path>` to the effective `orchiestra.json`. `retries.yaml` also
 holds `ask-user.options.<workflow>.<gate>.<ask>` — the single table of what each user gate offers.
 `routing` is the exception: guidance only (`tiers`, `signals`, `default`, `on-retry`, `examples`) — nothing evaluates it
@@ -170,7 +169,7 @@ Examples:
 // .orchiestra/orchiestra.json
 { "project": {"name": "shop", "memory-project": "shop"},
   "checks": { "lint": "pnpm lint", "typecheck": "pnpm tsc --noEmit", "test": "pnpm test", "build": "pnpm build" },
-  "limits": { "max-parallel": 2 },
+  "limits": { "fix-cycles-per-task": 2 },
   "checks": { "setup": "pnpm install --frozen-lockfile --prefer-offline" },
   "worktree": { "link": [".env"] },
   "review": { "task-reviewers": ["review-code-quality", "review-tests", "review-security"] },

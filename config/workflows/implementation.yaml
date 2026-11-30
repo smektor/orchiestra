@@ -50,19 +50,18 @@ stages:
   - id: start
     agent: implementation-orchestrator     # inline: resume-first, load epic, verify approval, build task table
     inputs: .orchiestra/plans/{epic}/epic.md, .orchiestra/plans/{epic}/tasks/*.md
-    # fail = epic not approved, dependency cycle, unknown depends-on, overlapping `files` with no dependency
-    # edge, or orch/<run> / run-base missing in state
+    # fail = epic not approved, dependency cycle, unknown depends-on, or orch/<run> / run-base missing in state
     resume: rerun
     next: { ok: dispatch, resumed: dispatch, fail: ask-user }   # ask = start-failed
 
   - id: dispatch
-    agent: implementation-orchestrator     # inline: ready set + batch per policies/decomposition.yaml `parallelism`;
-                                           # `orch-worktree create <run> <T>` for each task in the batch
+    agent: implementation-orchestrator     # inline: one task at a time — the lowest-id pending task whose
+                                           # depends-on are all done; `orch-worktree create <run> <T>`
     resume: rerun
-    # ok = batch launched; wait = tasks in flight, none ready; none-left = all done/skipped;
-    # stuck = nothing in flight, nothing ready, some escalated (ask = run-paused);
+    # ok = task launched; none-left = all done/skipped;
+    # stuck = nothing ready, some escalated (ask = run-paused);
     # setup-failed = orch-worktree create exit 4 (ask = setup-failed); fail = other create error (ask = worktree)
-    next: { ok: implement, wait: dispatch, none-left: final-checks, stuck: ask-user, setup-failed: ask-user, fail: ask-user }
+    next: { ok: implement, none-left: final-checks, stuck: ask-user, setup-failed: ask-user, fail: ask-user }
 
   - id: implement
     per: task

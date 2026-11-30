@@ -51,9 +51,7 @@ codebase — and so that "done" is objectively checkable.
      interfaces exposed to dependants, risk trigger, memory note titles); `## Out of scope`;
      `## Checks` (extra commands from research `## Checks`, or `none`).
 5. Dependencies: a task depends on another only if it needs its output. Graph must be
-   acyclic. Two tasks **without** a dependency path between them must have disjoint
-   `files` (implementation runs them in parallel worktrees and merges them) — otherwise
-   add a `depends-on` edge or move the shared file into one task.
+   acyclic. Tasks run one at a time in id order, so number them in the order they should land.
 6. Every risk marked "task needed" in the plan gets a task (spike/test/migration).
 7. Missing facts (e.g. exact file for a change): ask the code-researcher via the Q&A
    protocol (write `qa/<n>.q.md`, `orch-report "question <q-path>"`, wait for

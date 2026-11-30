@@ -5,8 +5,8 @@ Source of truth: [`config/workflows/implementation.yaml`](../../config/workflows
 child-message vocabulary and `end-status` are defined once in the header of
 [`planning.yaml`](../../config/workflows/planning.yaml) and summarised in [planning.md](planning.md); they apply here
 unchanged (`blocked` / crash / no report / `handoff` / `question` are handled by `retries.yaml` `agent-failure`, never by
-a graph edge). Stages marked **per task** run once per task; instances follow `next` independently and run
-concurrently only as allowed by `decomposition.yaml` → `parallelism` ([decision-algorithm.md](../decision-algorithm.md)).
+a graph edge). Stages marked **per task** run once per task. Tasks run **one at a time**: `dispatch` picks the
+lowest-id pending task whose `depends-on` are all done, and the next task starts only after the previous one is done.
 
 ## Isolation: one git worktree per task
 
@@ -47,7 +47,6 @@ path: they use `tasks.<T>.worktree` / `orch-worktree path <run> <T>`.
   `integrate` = `orch-worktree merge <run> final` (commits the fixes, merges into `orch/<run>`) after `approve-final`.
 - **The user merges `orch/<run>` into their branch** when the run ends — the system never touches the user's branch.
   (Git cannot hold refs `orch/<run>` and `orch/<run>/<T>` together, hence the `orch-task/` prefix for task branches.)
-- Disjoint files and serial paths still gate parallelism, because merges into `orch/<run>` must stay conflict-free.
 - Worktrees contain only committed files, but this no longer matters for agents: `orch-spawn` passes the **effective**
   agent (system + project patches) inline with `--agents`, so project overrides apply in any worktree and without a
   project render.
@@ -59,7 +58,7 @@ path: they use `tasks.<T>.worktree` / `orch-worktree path <run> <T>`.
 ```mermaid
 flowchart TD
     start["start<br/>implementation-orchestrator (inline)"]
-    dispatch["dispatch<br/>inline: ready set + batch<br/>orch-worktree create"]
+    dispatch["dispatch<br/>inline: next ready task<br/>orch-worktree create"]
     implement["implement (per task, cwd worktree)<br/>task-implementer<br/>hooks: pre-task"]
     review["review (per task)<br/>review-orchestrator, scope task"]
     checks{{"checks (per task)<br/>gate: script, hooks: post-task"}}
@@ -88,7 +87,6 @@ flowchart TD
     start -->|fail| ask_user
 
     dispatch -->|ok| implement
-    dispatch -->|wait| dispatch
     dispatch -->|none-left| final_checks
     dispatch -->|stuck| ask_user
     dispatch -->|fail| ask_user
@@ -200,8 +198,8 @@ Paths relative to `.orchiestra/runs/<run>/` unless starting with `.orchiestra/`.
 
 | Stage | Agent / gate | Inputs | Outputs | Outcomes → next |
 |---|---|---|---|---|
-| `start` | orchestrator (inline) | `plans/<epic>/epic.md`, `tasks/*.md` | task table in state | ok/resumed→dispatch · fail→ask-user `start-failed` (unapproved epic, dependency cycle, unknown depends-on, overlapping files without dependency, missing `orch/<run>` or `run-base`) |
-| `dispatch` | orchestrator (inline) | state, `decomposition.yaml` parallelism | worktrees created (+ `checks.setup`, `worktree.link`), batch launched | setup-failed→ask-user `setup-failed` · ok→implement · wait→dispatch · none-left→final-checks · stuck→ask-user `run-paused` · fail→ask-user `worktree` |
+| `start` | orchestrator (inline) | `plans/<epic>/epic.md`, `tasks/*.md` | task table in state | ok/resumed→dispatch · fail→ask-user `start-failed` (unapproved epic, dependency cycle, unknown depends-on, missing `orch/<run>` or `run-base`) |
+| `dispatch` | orchestrator (inline) | state (next ready task, lowest id) | worktree created (+ `checks.setup`, `worktree.link`), task launched | setup-failed→ask-user `setup-failed` · ok→implement · none-left→final-checks · stuck→ask-user `run-paused` · fail→ask-user `worktree` |
 | `implement` (per task) | task-implementer; hook `pre-task` | `packs/task-implementer-{task}.md` | `results/{task}.json` | ok→review · fail→validate · setup-failed→ask-user |
 | `review` (per task) | review-orchestrator, scope `task` | task file, results, task diff in worktree | `reviews/{task}-summary.md`, `reviews/{task}-<reviewer>.md` | pass/fail→checks |
 | `checks` (per task) | script gate, hooks `post-task` (default lint, typecheck, test) run in the worktree | `.checks` commands | `logs/{task}-<hook-id>.log` | ok→validate · fail→diagnose |
@@ -249,15 +247,12 @@ sequenceDiagram
     IO->>ST: orch-state new implementation e-001 --epic E-001 --tasks T-001,T-002
     Note over ST,G: creates branch orch/run and records run-base
     IO->>H: hc label t1 orch.workflow=implementation orch.role=implementation-orchestrator
-    IO->>ST: stage start, then dispatch, decision decomposition parallelism batch of 2
-    IO->>G: orch-worktree create run T-001 and T-002
-    G-->>IO: worktrees under worktree.dir on orch-task/run/T-00x, checks.setup run (hook event setup), links made, base-ref recorded
-    par T-001 and T-002 (batch cap from limits.max-parallel)
-        IO->>H: orch-spawn task-implementer --task T-001 --output results/T-001.json
-        IO->>H: orch-spawn task-implementer --task T-002 --output results/T-002.json
-    end
+    IO->>ST: stage start, then dispatch: next task T-001 (one at a time)
+    IO->>G: orch-worktree create run T-001
+    G-->>IO: worktree under worktree.dir on orch-task/run/T-001, checks.setup run (hook event setup), links made, base-ref recorded
+    IO->>H: orch-spawn task-implementer --task T-001 --output results/T-001.json
     Note over H: hc run --bg --outlive-parent --cwd worktree, claude --agent orch-task-implementer --permission-mode auto
-    IO->>ST: event spawn x2 and tasks.T-00x.agent-terminal, status running
+    IO->>ST: event spawn and tasks.T-001.agent-terminal, status running
     IO->>H: hc wait --children any
     TI-->>IO: hc send t1 "done .../results/T-001.json"
     IO->>H: orch-reap run --terminal addr recorded in tasks.T-001.agent-terminal
@@ -271,6 +266,8 @@ sequenceDiagram
     IO->>G: orch-worktree merge run T-001 (commit T-001 title, merge into orch/run)
     G-->>IO: exit 0
     IO->>G: orch-worktree remove run T-001, status done
+    IO->>G: dispatch: orch-worktree create run T-002 (from the new orch/run tip)
+    IO->>H: orch-spawn task-implementer --task T-002 --output results/T-002.json
     TI-->>IO: done results/T-002.json
     IO->>H: review-orchestrator for T-002, summary verdict fail with 1 major
     IO->>HK: checks in the T-002 worktree, all exit 0

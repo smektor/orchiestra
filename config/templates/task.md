@@ -19,7 +19,7 @@ reviewers: default
   risk:            low | medium | high  (high iff a decomposition.yaml risk-trigger applies; name it in notes)
   depends-on:      task ids or `none`; must be acyclic
   files:           every file the task may create/modify, tests included; explicit paths (glob only for a
-                   new test dir); the implementer touches nothing else; parallel tasks need disjoint sets
+                   new test dir); the implementer touches nothing else
   estimate-files:  = count(files)
   acceptance:      ids of the criteria below
   tier:            fast | standard | deep — judged from decomposition.yaml `tiers`, never `default`;

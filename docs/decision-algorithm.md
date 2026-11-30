@@ -14,13 +14,13 @@ The one exception is `routing.yaml`: it is **guidance**, not rules — the orche
 Five policies make up one pipeline. The `when` expression language (comparisons, `and/or/not`, `in [..]`,
 `paths any-match|all-match [globs]`) is shared by the rule policies. Two reference forms:
 `limits.<key>` = the `limits` block of the same policy file (thresholds live **only** there, so overriding `limits` moves
-every rule), and `config.<path>` = the effective `orchiestra.json` (e.g. `config.limits.max-parallel`). Every policy has a
+every rule), and `config.<path>` = the effective `orchiestra.json` (e.g. `config.limits.fix-cycles-per-task`). Every policy has a
 `defaults:` map: an input the orchestrator cannot supply takes its default (e.g. `risk: medium`, `failures: 0`);
 an input with neither value nor default makes its comparison false. Never guess a value.
 
 | Policy | Question it answers | Evaluated by | When |
 |---|---|---|---|
-| `decomposition.yaml` | Is this task too big? How to split? May these run in parallel? | task-designer / task-validator (size), orchestrator (parallelism) | planning; every `dispatch` |
+| `decomposition.yaml` | Is this task too big? How to split? Which test level? | task-designer / task-validator | planning |
 | `routing.yaml` | Which model tier for this spawn? (guidance, judged only when `routing.judgement` is `on`) | task-designer (per task), orchestrators | before every `orch-spawn` (`on`) |
 | `review.yaml` | Which reviewers run, and what verdict? | review-orchestrator | `review`, `re-review`, `final-review` |
 | `context.yaml` | When to hand off (one token limit) | every agent for itself | stage boundaries / while working |
@@ -33,7 +33,7 @@ flowchart TD
     T["task from plan<br/>files, read-files, ACs, risk"] --> D1{"bigger than standard<br/>or > 2 modules?"}
     D1 -->|"yes: module / layer /<br/>tests|impl / AC clusters"| T2["new smaller tasks<br/>(or, if no cut works, deep)"]
     T2 --> D1
-    D1 -->|no| P{"parallelism: ready tasks,<br/>no dep path, disjoint files,<br/>no serial path, batch cap"}
+    D1 -->|no| P{"dispatch: next ready task<br/>(lowest id, deps done),<br/>one at a time"}
     P --> R{"choose tier<br/>(routing guidance)"}
     R -->|"tier"| S["orch-spawn task-implementer<br/>with context pack (context.packs)"]
     S --> C{"context limit<br/>(default 120k tokens):<br/>worker hands off"}
@@ -68,7 +68,7 @@ An explicit `--tier` from the user wins in both modes. A wrong
 pick now and then is acceptable — re-run with an explicit `--tier`. The tier maps to a model through
 `runtimes/<runtime>.json` (`claude-code`: haiku / sonnet / opus).
 
-## 2. Split / merge / parallelism (`decomposition.yaml`)
+## 2. Split / merge / order (`decomposition.yaml`)
 
 Guidance, judged by the task-designer and checked by the task-validator. One task = one agent session.
 **Tier**: `fast` — simple work in 1 module and a few files (≈ ≤ 50k implementer tokens) · `standard` — one coherent
@@ -84,12 +84,9 @@ change in ≤ 2 modules (≈ ≤ 100k) · `deep` — only when no cut below work
 `e2e` (≤ 1 per flow per epic) · pure logic with ≥ 4 input classes → `unit` · new test infra needed, 1 file, risk low →
 `none:cost` · otherwise `integration` through the public entry point. Tests assert behaviour, never mocks or getters.
 
-**Parallelism** (at `dispatch`): ready tasks, sorted by id, fill a batch greedily (each task has its own worktree and is
-merged into `orch/<run>` at `merge`). Ready tasks never depend on each other, and overlapping `files` without a
-dependency edge are refused at `start`, so dispatch only checks: a task touching a serial path (lockfiles,
-`package.json`, `pyproject.toml`, migrations, `schema.*`, `.github/**`, `Dockerfile`, …) runs alone; then accumulating
-caps, lowest wins: `high-risk-alone` 1 (merged alone so a conflict or revert never involves other tasks) ·
-`migrations-alone` 1 · `retry-alone` (`failures` ≥ 1) 1; default `config.limits.max-parallel` (3).
+**Order** (at `dispatch`): tasks run one at a time. The next task is the lowest-id `pending` task whose `depends-on`
+are all done. Each task has its own worktree, created from the current `orch/<run>` tip, and is merged into
+`orch/<run>` at `merge` before the next one starts.
 
 ## 3. Handoff (`context.yaml`)
 
@@ -166,10 +163,10 @@ Task "OAuth login": `type: feature`, `risk: high` (trigger: auth), 9 files (`src
 1. **Split?** 9 files, 5 ACs and high risk across 2 modules is more than one standard session → split, first cut
    `module` (shared contract first). Result: **T-001** `src/auth` (5 files, 3 ACs, risk high) and **T-002** `src/api`
    (4 files, 2 ACs, risk medium), T-002 `depends-on: T-001`. Tests: both `integration` (no e2e harness in research).
-2. **Parallel?** T-002 depends on T-001, so it is not ready until T-001 is merged → batch of one. T-001 runs in worktree
+2. **Order:** T-001 runs first (lowest id; T-002 also depends on it). It runs in worktree
    `<worktree.dir>/<project>/<run>/T-001` (default `~/.cache/orchiestra/worktrees`, outside the project; `checks.setup` runs
    there first) and is merged into `orch/<run>` before T-002's worktree is created from the new tip.
-3. **Tier for T-001**: `standard`, not `deep` — subtle auth work, but one module that fits one agent. `high-risk-alone`: batch-cap 1.
+3. **Tier for T-001**: `standard`, not `deep` — subtle auth work, but one module that fits one agent.
 4. **Tier for T-002**: `standard` — ordinary route work in one module.
 5. **Reviewers for T-001** (180 lines changed, 1 module): base `[code-quality, tests]`; `security-paths` ✓
    (`**/auth/**`) +security; `high-risk` ✓ +security (already), +architecture → 4 reviewers = `max-reviewers.task`

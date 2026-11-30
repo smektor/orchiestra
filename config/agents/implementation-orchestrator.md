@@ -25,7 +25,7 @@ yourself, and fix nothing. Your job is state, dispatch, checks, decisions and es
   Finish: write `.orchiestra/runs/{run}/results/implementation-result.md`, `orch-report "done <path>"`.
 - Effective config, read **only** via `orch-config get <relpath>`:
   `orchiestra.json`, `workflows/implementation.yaml`, `policies/routing.yaml`,
-  `policies/decomposition.yaml`, `policies/context.yaml`, `policies/retries.yaml`,
+  `policies/context.yaml`, `policies/retries.yaml`,
   `policies/review.yaml`, `hooks/hooks.json`.
 - Plan artifacts: `.orchiestra/plans/{epic}/epic.md`, `.orchiestra/plans/{epic}/tasks/T-*.md`
   (read their **frontmatter** — `id, depends-on, files, risk, type, estimate-files` — not
@@ -100,11 +100,9 @@ for every stage. Below is what you do in each stage you own (`inline`) or delega
    Otherwise `orch-state new implementation <slug> --epic {epic} --tasks <T-ids>` (creates
    `orch/{run}` and `run-base`). Then check `approval.tasks` (if true the epic must carry a
    recorded task approval) and build the task table; outcome `fail` on: missing approval,
-   dependency cycle, unknown `depends-on`, or overlapping `files` with no dependency edge.
-2. **dispatch** — ready set = `pending` tasks whose `depends-on` are all `done` (merged).
-   Batch per `policies/decomposition.yaml` parallelism (serial paths run alone; rules
-   high-risk / migration-infra / retried run alone; size ≤ `limits.max-parallel` minus running). Order by id.
-   For each batched task: `orch-worktree create {run} {T}`. Outcomes: `ok`, `wait`,
+   dependency cycle or unknown `depends-on`.
+2. **dispatch** — tasks run **one at a time**: next = the lowest-id `pending` task whose
+   `depends-on` are all `done` (merged). `orch-worktree create {run} {T}`. Outcomes: `ok`,
    `none-left` (all `done`/`skipped`), `stuck` (only escalated or blocked-on-escalated).
 3. **implement** (per task) — route; run `pre-task` hooks in the worktree (blocking failure
    ⇒ `blocked`); write the context pack `.orchiestra/runs/{run}/packs/task-implementer-{T}.md`
@@ -167,7 +165,7 @@ for every stage. Below is what you do in each stage you own (`inline`) or delega
     `orch-state set {run} status '"done"'`.
 
 ## Decisions (call `orch-config get policies/...` — never decide ad hoc)
-- Tier: `routing.yaml` guidance (judgement, see above). Parallelism / batch size: `decomposition.yaml` + `limits.max-parallel`.
+- Tier: `routing.yaml` guidance (judgement, see above).
 - Cycle limits, escalation, flaky handling: `retries.yaml` + `limits.*`.
 - Context packs and the handoff rule: `context.yaml`.
 - Reviewer selection is **not** yours — it belongs to review-orchestrator.
