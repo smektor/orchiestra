@@ -58,6 +58,24 @@ git merge orch/<run>
 New to Orchiestra? [docs/global-setup.md](docs/global-setup.md) explains every `/orch-setup` step with examples;
 [docs/project-setup.md](docs/project-setup.md) does the same for `/orch-project-setup` (per repository).
 
+### Updating
+
+Pull or change the repo, then run the installer again:
+
+```bash
+scripts/install.sh
+```
+
+Config, hook scripts and `orch-*` commands are symlinks into the repo, so they are live at once. The installer only
+rewrites the copies that are out of date: rendered agents, hook registration in `~/.claude/settings.json`, skill copies
+and links for new `orch-*` scripts. If nothing is stale it says `system layer up to date` and asks nothing.
+`scripts/apply-system.sh --check` lists what is stale without writing anything.
+
+Your settings only store what you changed, so new settings use their defaults. You reconfigure only when doctor
+prints `user settings vN < vM: <section> - … -> run /orch-setup <section>`. A breaking settings change raises
+`version` in `config/orchiestra.json` and adds an entry to `config/changes.json`. In each repo, refresh the
+project agent copies with `scripts/apply-system.sh --project . --yes`. Doctor warns you when they are stale.
+
 ### Manual setup
 
 What `install.sh` runs per runtime; preview first (add `--runtime R` to limit it to one runtime):

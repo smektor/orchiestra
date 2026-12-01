@@ -94,10 +94,10 @@ fi
 # hooks
 if [[ -f "$C/hooks/hooks.json" ]]; then
   while read -r s; do [[ -x "$C/${s%% *}" ]] || bad "hook script missing/not executable: ${s%% *}"; done < <(jq -r '.hooks[].run' "$C/hooks/hooks.json"); fi
-# skills: every config/skills/*/SKILL.md (same discovery as apply-system.sh) must be registered in mcptoon
-reg=""; command -v mcptoon >/dev/null && reg="$(mcptoon skills list --all 2>/dev/null | awk 'NF{print $1}')"
-for f in "$C"/skills/*/SKILL.md; do [[ -f "$f" ]] || continue; s="$(basename "$(dirname "$f")")"; ok "skill $s"
-  [[ -z "$reg" ]] || grep -qxF "$s" <<<"$reg" || wn "skill $s not registered in mcptoon (run scripts/install.sh)"; done
+# skills: every config/skills/*/SKILL.md (same discovery as apply-system.sh) must be synced by mcptoon into ~/.claude/skills
+# (checked on disk: 'mcptoon skills list' reads an index that lags behind sync)
+for f in "$C"/skills/*/SKILL.md; do [[ -f "$f" ]] || continue; s="$(basename "$(dirname "$f")")"
+  cmp -s "$f" "$HOME/.claude/skills/$s/SKILL.md" && ok "skill $s" || wn "skill $s missing or stale in ~/.claude/skills (run scripts/install.sh)"; done
 for s in orch-plan orch-implement; do [[ -f "$C/skills/$s/SKILL.md" ]] || bad "skill $s missing"; done
 # user layer orchiestra.json: valid JSON, keys known to the system file (open maps like runtime.per-agent are {} there)
 UF="$ORCH_USER/orchiestra.json"
@@ -112,6 +112,15 @@ if [[ -f "$UF" ]]; then
   else while read -r k; do wn "user:orchiestra.json: unknown key $k (not in system orchiestra.json)"; done <<<"$unk"
   fi
 fi
+# settings version: entries in config/changes.json above a layer file's own .version need a reconfigure
+SYSV="$(jq -r '.version // 1' "$C/orchiestra.json")"
+pending() { # $1 layer  $2 file  $3 setup skill
+  local v n=0 sec note; v="$(jq -r '.version // 0' "$2" 2>/dev/null)" || v=0
+  while IFS=$'\t' read -r sec note; do n=1; wn "$1 settings v$v < v$SYSV: $sec - $note -> run /$3 $sec"
+  done < <(jq -r --arg l "$1" --argjson v "$v" '.changes[]? | select(.layer == $l and .version > $v) | [.section, .note] | @tsv' "$C/changes.json" 2>/dev/null)
+  (( n )) || ok "$1 settings: nothing to reconfigure"; }
+[[ -f "$UF" ]] && pending user "$UF" orch-setup
+[[ -f "$PL/orchiestra.json" ]] && pending project "$PL/orchiestra.json" orch-project-setup
 # rendered sync
 if [[ -L "$HOME/.config/orchiestra" ]]; then
   ORCH_HOME="$C" "$ORCH_REPO/scripts/render-agents.sh" --check 2>&1 | sed 's/^/      /'; [[ ${PIPESTATUS[0]} -eq 0 ]] && ok "rendered agents in sync" || wn "rendered agents out of sync: run apply-system.sh"

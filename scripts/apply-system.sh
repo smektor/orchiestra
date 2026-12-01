@@ -1,19 +1,21 @@
 #!/usr/bin/env bash
-# apply-system.sh [--dry-run] [--yes] [--uninstall] [--project DIR] [--runtime R] [--no-global]
+# apply-system.sh [--dry-run] [--yes] [--check] [--uninstall] [--project DIR] [--runtime R] [--no-global]
 # Installs the system layer: symlink ~/.config/orchiestra -> repo/config, render agents + herdr templates,
 # merge runtime hooks into ~/.claude/settings.json (managed block), register skills via mcptoon.
 # --project DIR [--uninstall]: only (un)render that project's agents into DIR/<agent-dir.project>.
 # --no-global: skip runtime-independent steps (symlink, bin links, skills); install.sh uses it after the first runtime.
+# --check: read-only; print what is stale ("stale: ...") and exit 1 if anything is. install.sh uses it to skip no-op updates.
 set -euo pipefail
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
-DRY=0; YES=0; UN=0; PROJ=""; RT=""; NOG=0
+DRY=0; YES=0; UN=0; PROJ=""; RT=""; NOG=0; CHECK=0
 while (( $# )); do case "$1" in
-  --dry-run) DRY=1;; --yes) YES=1;; --uninstall) UN=1;; --project) PROJ="$2"; shift;; --runtime) RT="$2"; shift;; --no-global) NOG=1;;
-  -h|--help) sed -n '2,6p' "$0" | sed 's/^# //'; exit 0;; *) die "unknown arg $1";; esac; shift; done
+  --dry-run) DRY=1;; --yes) YES=1;; --uninstall) UN=1;; --project) PROJ="$2"; shift;; --runtime) RT="$2"; shift;; --no-global) NOG=1;; --check) CHECK=1;;
+  -h|--help) sed -n '2,7p' "$0" | sed 's/^# //'; exit 0;; *) die "unknown arg $1";; esac; shift; done
 LINK="$HOME/.config/orchiestra"; CFG="$ORCH_REPO/config"; SETTINGS="${ORCH_CLAUDE_SETTINGS:-$HOME/.claude/settings.json}"
 SKILLS_SRC="$HOME/mcptoon-skills"; SKILLS=()   # every config/skills/*/SKILL.md (install and uninstall share this list)
 for f in "$CFG"/skills/*/SKILL.md; do [[ -f "$f" ]] && SKILLS+=("$(basename "$(dirname "$f")")"); done
 RA="$ORCH_REPO/scripts/render-agents.sh"; ra_args=(); [[ -z "$RT" ]] || ra_args+=(--runtime "$RT")
+BIN="${ORCH_BIN_DIR:-$HOME/.local/bin}"
 run() { if (( DRY )); then echo "[dry-run] $*"; else "$@"; fi; }
 say() { echo "== $*"; }
 
@@ -28,13 +30,6 @@ if [[ -n "$PROJ" ]]; then
   exec "$RA" --project "$PROJ" "${ra_args[@]}"
 fi
 
-if (( ! DRY && ! YES )); then
-  if [[ -t 0 ]]; then
-    echo "This will write to: $LINK, ~/.claude/agents, ~/.config/herdr-core/templates, $SETTINGS, $SKILLS_SRC"
-    read -r -p "continue? [y/N] " a; [[ "$a" == y* ]] || exit 1
-  else die "refusing to modify files outside the repo without --yes (or use --dry-run)"; fi
-fi
-
 managed_hooks() { # prints jq-ready JSON {Event:[group,...]} for claude-code
   jq --arg base "$LINK" '[.hooks[] | select(.["runtime-hook"]["claude-code"]) ] | group_by(.["runtime-hook"]["claude-code"])
     | map({key: .[0]["runtime-hook"]["claude-code"],
@@ -42,10 +37,38 @@ managed_hooks() { # prints jq-ready JSON {Event:[group,...]} for claude-code
 }
 # managed groups are identified by their command prefix "$LINK/hooks/" (Claude's settings schema has no room for markers)
 settings_strip='.hooks |= ((. // {}) | with_entries(.value |= map(select(([.hooks[]?.command // ""] | any(startswith($pfx))) | not))) | with_entries(select(.value|length>0)))'
+merged_settings() { # current settings with managed hook groups replaced by the ones from hooks.json
+  local cur='{}'; [[ -f "$SETTINGS" ]] && cur="$(cat "$SETTINGS")"
+  jq --arg pfx "$LINK/hooks/" --argjson new "$(managed_hooks)" "$settings_strip | .hooks = ((.hooks // {}) as \$h | reduce (\$new|to_entries[]) as \$e (\$h; .[\$e.key] = ((.[\$e.key] // []) + \$e.value)))" <<<"$cur"; }
+# a skill is live when the agent view mcptoon syncs into (~/.claude/skills) matches the repo ('skills list' reads a lagging index)
+skill_synced() { cmp -s "$CFG/skills/$1/SKILL.md" "$HOME/.claude/skills/$1/SKILL.md"; }
+
+if (( CHECK )); then
+  stale=0; st() { echo "stale: $*"; stale=1; }
+  if (( ! NOG )); then
+    [[ -L "$LINK" && "$(readlink -f "$LINK")" == "$CFG" ]] || st "symlink $LINK -> $CFG"
+    for f in "$ORCH_REPO"/scripts/orch-*; do [[ -x "$f" ]] || continue
+      [[ "$(readlink -f "$BIN/$(basename "$f")")" == "$f" ]] || st "bin link $BIN/$(basename "$f")"; done
+    for s in "${SKILLS[@]}"; do
+      cmp -s "$CFG/skills/$s/SKILL.md" "$SKILLS_SRC/$s/SKILL.md" || st "skill copy $SKILLS_SRC/$s/SKILL.md"
+      skill_synced "$s" || st "skill $s not synced to ~/.claude/skills"
+    done
+  fi
+  r="$( unset ORCH_PROJECT; ORCH_HOME="$CFG" "$RA" "${ra_args[@]}" --check 2>&1 )" || { stale=1; grep '^OUT-OF-SYNC' <<<"$r" | sed 's/^OUT-OF-SYNC: /stale: rendered /' || echo "stale: rendered agents ($r)"; }
+  [[ -f "$SETTINGS" ]] && cmp -s <(merged_settings) <(jq . "$SETTINGS") || st "managed hooks in $SETTINGS"
+  exit "$stale"
+fi
+
+if (( ! DRY && ! YES )); then
+  if [[ -t 0 ]]; then
+    echo "This will write to: $LINK, ~/.claude/agents, ~/.config/herdr-core/templates, $SETTINGS, $SKILLS_SRC"
+    read -r -p "continue? [y/N] " a; [[ "$a" == y* ]] || exit 1
+  else die "refusing to modify files outside the repo without --yes (or use --dry-run)"; fi
+fi
 
 if (( UN )); then
   say "uninstall"
-  for f in "${ORCH_BIN_DIR:-$HOME/.local/bin}"/orch-*; do [[ -L "$f" && "$(readlink -f "$f")" == "$ORCH_REPO/scripts/"* ]] && run rm "$f"; done
+  for f in "$BIN"/orch-*; do [[ -L "$f" && "$(readlink -f "$f")" == "$ORCH_REPO/scripts/"* ]] && run rm "$f"; done
   if [[ -L "$LINK" && "$(readlink -f "$LINK")" == "$CFG" ]]; then run rm "$LINK"; else echo "skip symlink (not ours or absent)"; fi
   for f in "$HOME"/.claude/agents/orch-*.md "$HOME"/.config/herdr-core/templates/orch-*.md; do
     [[ -f "$f" ]] && grep -q 'generated by orchiestra' "$f" && run rm "$f"
@@ -70,7 +93,7 @@ elif [[ -e "$LINK" ]]; then
 else run mkdir -p "$(dirname "$LINK")"; run ln -s "$CFG" "$LINK"; fi
 
 say "1b/4 link scripts/orch-* into ~/.local/bin (so agents can call orch-config, orch-state, ...)"
-BIN="${ORCH_BIN_DIR:-$HOME/.local/bin}"; run mkdir -p "$BIN"
+run mkdir -p "$BIN"
 for f in "$ORCH_REPO"/scripts/orch-*; do [[ -x "$f" ]] || continue; run ln -sfn "$f" "$BIN/$(basename "$f")"; done
 case ":$PATH:" in *":$BIN:"*) ;; *) echo "warn: $BIN is not on PATH";; esac
 fi
@@ -83,8 +106,7 @@ say "3/4 merge runtime hooks into $SETTINGS (managed groups: command prefix $LIN
 new="$(managed_hooks)"; echo "$new" | jq -c 'to_entries[] | {event:.key, n:(.value|length)}'
 if (( ! DRY )); then
   mkdir -p "$(dirname "$SETTINGS")"; [[ -f "$SETTINGS" ]] || echo '{}' > "$SETTINGS"
-  t="$(mktemp)"
-  jq --arg pfx "$LINK/hooks/" --argjson new "$new" "$settings_strip | .hooks = ((.hooks // {}) as \$h | reduce (\$new|to_entries[]) as \$e (\$h; .[\$e.key] = ((.[\$e.key] // []) + \$e.value)))" "$SETTINGS" > "$t"
+  t="$(mktemp)"; merged_settings > "$t"
   if cmp -s "$t" <(jq . "$SETTINGS"); then rm -f "$t"; echo "settings already up to date"
   else cp "$SETTINGS" "$SETTINGS.orchiestra-bak"; mv "$t" "$SETTINGS"; echo "settings updated (previous version: $SETTINGS.orchiestra-bak)"; fi
 else echo "[dry-run] would back up and rewrite $SETTINGS"; fi
@@ -92,11 +114,15 @@ else echo "[dry-run] would back up and rewrite $SETTINGS"; fi
 say "4/4 register skills via mcptoon"
 if (( NOG )); then echo "skipped: --no-global"
 elif command -v mcptoon >/dev/null || (( DRY )); then
+  changed=0
   for s in "${SKILLS[@]}"; do
     desc="$(fm_get "$CFG/skills/$s/SKILL.md" description)"
-    if (( ! DRY )) && mcptoon skills list 2>/dev/null | grep -qw "$s"; then echo "skill $s already registered"; else run mcptoon skills add "$s" --desc "$desc" || echo "warn: mcptoon skills add $s failed (continuing)"; fi
-    run mkdir -p "$SKILLS_SRC/$s"; run cp "$CFG/skills/$s/SKILL.md" "$SKILLS_SRC/$s/SKILL.md"
+    if [[ -d "$SKILLS_SRC/$s" ]]; then echo "skill $s already registered"
+    else changed=1; run mcptoon skills add "$s" --desc "$desc" || echo "warn: mcptoon skills add $s failed (continuing)"; fi
+    skill_synced "$s" || changed=1
+    if cmp -s "$CFG/skills/$s/SKILL.md" "$SKILLS_SRC/$s/SKILL.md"; then echo "skill $s copy up to date"
+    else changed=1; run mkdir -p "$SKILLS_SRC/$s"; run cp "$CFG/skills/$s/SKILL.md" "$SKILLS_SRC/$s/SKILL.md"; fi
   done
-  run mcptoon skills sync "$SKILLS_SRC"
+  if (( changed )); then run mcptoon skills sync "$SKILLS_SRC"; else echo "skills up to date: no sync needed"; fi
 else echo "mcptoon not found: skipping skills (re-run after installing it)"; fi
 echo "done."

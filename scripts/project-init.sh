@@ -26,7 +26,7 @@ fi
 if   [[ -f "$DIR/pnpm-lock.yaml" ]]; then add setup "pnpm install --frozen-lockfile --prefer-offline"
 elif [[ -f "$DIR/package-lock.json" ]]; then add setup "npm ci --prefer-offline"
 elif [[ -f "$DIR/uv.lock" ]]; then add setup "uv sync --frozen"; fi
-cfg="$(jq -n --arg n "$name" --argjson c "$checks" '{version:1, project:{name:$n, "memory-project":$n}, checks:$c}')"
+cfg="$(jq -n --arg n "$name" --argjson c "$checks" --argjson v "$(jq '.version // 1' "$ORCH_REPO/config/orchiestra.json")" '{version:$v, project:{name:$n, "memory-project":$n}, checks:$c}')"
 echo "project: $name  checks: $checks"
 if (( DRY )); then echo "would create $O/{orchiestra.json,local/,README.md} and add .orchiestra/{local,runs,worktrees}/ to $DIR/.gitignore"; exit 0; fi
 mkdir -p "$O/local" "$O/plans" "$O/agents"

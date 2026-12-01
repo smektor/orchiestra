@@ -54,7 +54,8 @@ if [[ "$1" == set || "$1" == unset || "$1" == diff ]]; then
     [[ -f "$f" ]] || { echo "nothing to unset: $f"; exit 0; }; v=null; prog='delpaths([$p])'
   fi
   new="$(mktemp)"; trap 'rm -f "$new"' EXIT
-  { cat "$f" 2>/dev/null || echo '{}'; } | jq --argjson p "$kp" --argjson v "$v" "$prog" >"$new"
+  # a new orchiestra.json layer file starts stamped with the system settings version (see config/changes.json)
+  { cat "$f" 2>/dev/null || { [[ "$rel" == orchiestra.json ]] && jq '{version: (.version // 1)}' "$ORCH_SYS/orchiestra.json" || echo '{}'; }; } | jq --argjson p "$kp" --argjson v "$v" "$prog" >"$new"
   d="$(diff -u --label "$rel effective (before)" --label "$rel effective (after)" <(eff "$f") <(eff "$new") || true)"
   if (( ! dry )); then
     mkdir -p "$(dirname "$f")"; tmp="$(mktemp "$(dirname "$f")/.orch-config.XXXXXX")"; trap 'rm -f "$new" "$tmp"' EXIT

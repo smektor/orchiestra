@@ -92,6 +92,11 @@ setup:   orch-worktree create ─▶ checks.setup (install) ─▶ worktree.link
 7. Next steps: for the project layer, review and commit `.orchiestra/` yourself (the skill never commits). Then
    `/orch-plan "<feature>"`. Undo: `orch-config unset orchiestra.json <key> --layer $L --project "$ROOT"`, or delete the patch file.
 
+- **Settings version stamp.** Not in `--show` mode. When doctor warned `project settings vN < vM: <section> …` (a
+  change in `config/changes.json` that needs a decision) and the user went through those sections, run
+  `orch-config set orchiestra.json version <M> --layer project --project "$ROOT"` at the end, even if nothing else changed. That
+  clears the warning.
+
 ## Never
 - Write anything before the final confirmation (only project-init, after its own Initialise answer), or in `--show` mode.
 - Run a check or setup command without an explicit yes for that command.

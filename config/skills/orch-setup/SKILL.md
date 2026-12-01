@@ -82,6 +82,11 @@ review:  task-implementer ─▶ post-task hooks ─▶ [review.task skills] ─
    `ORCH_PROJECT=/ orch-config diff orchiestra.json --layer user`, run doctor.sh again and report its last line, the
    file written and how to undo (`orch-config unset orchiestra.json <key> --layer user`).
 
+- **Settings version stamp.** Not in `--show` mode. When doctor warned `user settings vN < vM: <section> …` (a
+  change in `config/changes.json` that needs a decision) and the user went through those sections, run
+  `ORCH_PROJECT=/ orch-config set orchiestra.json version <M> --layer user` at the end, even if nothing else changed. That
+  clears the warning.
+
 ## Never
 - Write anything before the final confirmation, or in `--show` mode.
 - Use `--layer project|local`, edit repo `config/`, any `.orchiestra/`, or `~/.claude/settings.json`.
