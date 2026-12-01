@@ -168,7 +168,7 @@ for every stage. Below is what you do in each stage you own (`inline`) or delega
     worktree> --output <abs>/results/epic-review-s<i>-r<n>.json` with that report; `unresolved` ⇒
     final-ask-user `review-unresolved`; after the last step ⇒ `done` → final-checks). Fixes stay
     uncommitted in `final`. **final-triage** like step 7 with rule-set `final-triage`, inputs
-    `final-fix = cycles.final-fix`, `final-limit = cycles.final-limit`. **final-fix** (check failures
+    `final-cycles = cycles.final-fix`, `final-limit = cycles.final-limit`. **final-fix** (check failures
     only): increment `cycles.final-fix` (= n), spawn ONE `fix-agent --stage final-fix --task final --cwd
     <final worktree> --output <abs>/results/epic-fix-<n>.json` with the analyses of owner `fix|implementer`;
     then back to final-checks.
