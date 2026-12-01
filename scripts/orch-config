@@ -5,15 +5,64 @@ set -euo pipefail
 usage() { cat <<U
 usage: orch-config path|get|explain <relpath> [--project DIR]
        orch-config list [--workflow planning|implementation|shared] [--project DIR]
+       orch-config set   <rel.json> <dotted.key> <json> --layer user|project|local [--project DIR] [--dry-run]
+       orch-config unset <rel.json> <dotted.key>        --layer user|project|local [--project DIR] [--dry-run]
+       orch-config diff  <rel.json>                     --layer user|project|local [--project DIR]
   path     print the winning file (for merged json: the highest layer containing it)
   get      print effective content (json deep-merged; agents with .patch.md applied)
   explain  list contributing layers
-  list     effective agents grouped by workflow (frontmatter `workflow`, patches applied)
+  list     effective agents grouped by workflow (frontmatter \`workflow\`, patches applied)
+  set      write one key into that layer's file (value parsed by jq; null deletes the key in the merge)
+  unset    remove the key from that layer only (value falls back to lower layers)
+  diff     what this layer changes: effective config without the layer vs with it
+           set/unset print a unified diff of the effective config; --dry-run writes nothing
 env: ORCH_HOME (system dir, default ~/.config/orchiestra, else repo config/), ORCH_USER_HOME (user layer, default ${XDG_CONFIG_HOME:-~/.config}/orchiestra-user), ORCH_PROJECT
 U
 }
 [[ $# -ge 1 ]] || { usage; exit 2; }
 case "$1" in -h|--help) usage; exit 0;; esac
+MERGE='reduce .[] as $x ({}; . * $x) | walk(if type=="object" then with_entries(select(.value!=null)) else . end)'
+if [[ "$1" == set || "$1" == unset || "$1" == diff ]]; then
+  cmd="$1"; shift; pos=(); layer=""; dry=0
+  while (( $# )); do case "$1" in --layer) layer="${2:-}"; shift;; --project) export ORCH_PROJECT="$2"; shift;; --dry-run) dry=1;; *) pos+=("$1");; esac; shift; done
+  case "$cmd" in set) want=3;; unset) want=2;; diff) want=1;; esac
+  (( ${#pos[@]} == want )) || { usage; exit 2; }
+  rel="${pos[0]}"
+  case "$rel" in /*|*..*) die "relpath must be relative without ..";; *.json) ;; *) die "$cmd only works on .json files";; esac
+  p="$(find_project)"
+  case "$layer" in
+    user) dir="$ORCH_USER";;
+    project|local) [[ -n "$p" ]] || die "no project (.orchiestra/) found"; dir="$p/.orchiestra"; [[ "$layer" == local ]] && dir+="/local";;
+    system) die "refusing to write the system layer";;
+    *) die "--layer user|project|local required";;
+  esac
+  f="$dir/$rel"
+  # effective json with this layer's file replaced by $1 (empty = layer left out)
+  eff() { local d x fs=(); for d in "$ORCH_SYS" "$ORCH_USER" ${p:+"$p/.orchiestra" "$p/.orchiestra/local"}; do
+      if [[ "$d" == "$dir" ]]; then x="$1"; else x="$d/$rel"; fi; [[ -n "$x" && -f "$x" ]] && fs+=("$x"); done
+    if (( ${#fs[@]} )); then jq -s "$MERGE" "${fs[@]}"; else echo '{}'; fi; }
+  if [[ "$cmd" == diff ]]; then
+    [[ -f "$f" ]] || { echo "no $layer file: $f"; exit 0; }
+    diff -u --label "$rel without $layer" --label "$rel with $layer" <(eff "") <(eff "$f") || true; exit 0
+  fi
+  key="${pos[1]}"; kp="$(jq -cn --arg k "$key" '$k|split(".")')"
+  [[ ! -f "$ORCH_SYS/$rel" ]] || jq -e --argjson p "$kp" 'any(paths; . == $p)' "$ORCH_SYS/$rel" >/dev/null \
+    || echo "warning: unknown key $key (not in system $rel)" >&2
+  if [[ "$cmd" == set ]]; then
+    v="$(jq -cn --argjson v "${pos[2]}" '$v' 2>/dev/null)" || die "invalid json value: ${pos[2]}"; prog='setpath($p; $v)'
+  else
+    [[ -f "$f" ]] || { echo "nothing to unset: $f"; exit 0; }; v=null; prog='delpaths([$p])'
+  fi
+  new="$(mktemp)"; trap 'rm -f "$new"' EXIT
+  { cat "$f" 2>/dev/null || echo '{}'; } | jq --argjson p "$kp" --argjson v "$v" "$prog" >"$new"
+  d="$(diff -u --label "$rel effective (before)" --label "$rel effective (after)" <(eff "$f") <(eff "$new") || true)"
+  if (( ! dry )); then
+    mkdir -p "$(dirname "$f")"; tmp="$(mktemp "$(dirname "$f")/.orch-config.XXXXXX")"; trap 'rm -f "$new" "$tmp"' EXIT
+    cat "$new" >"$tmp"; if [[ -f "$f" ]]; then chmod --reference="$f" "$tmp"; else chmod 644 "$tmp"; fi; mv "$tmp" "$f"
+  fi
+  [[ -z "$d" ]] && echo "effective config unchanged" || echo "$d"
+  exit 0
+fi
 if [[ "$1" == list ]]; then
   shift; only=""
   while (( $# )); do case "$1" in --workflow) only="$2"; shift;; --project) export ORCH_PROJECT="$2"; shift;; *) die "unknown arg $1";; esac; shift; done
@@ -55,7 +104,7 @@ case "$cmd" in
   path) echo "${hits[-1]}";;
   get)
     if [[ "$rel" == *.json ]]; then
-      jq -s 'reduce .[] as $x ({}; . * $x) | walk(if type=="object" then with_entries(select(.value!=null)) else . end)' "${hits[@]}"
+      jq -s "$MERGE" "${hits[@]}"
     elif (( is_agent )); then render_agent
     else cat "${hits[-1]}"; fi;;
   explain)
