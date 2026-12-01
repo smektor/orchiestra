@@ -10,7 +10,7 @@ while (( $# )); do case "$1" in
   --dry-run) DRY=1;; --yes) YES=1;; --uninstall) UN=1;; --project) PROJ="$2"; shift;; --runtime) RT="$2"; shift;;
   -h|--help) sed -n '2,6p' "$0" | sed 's/^# //'; exit 0;; *) die "unknown arg $1";; esac; shift; done
 LINK="$HOME/.config/orchiestra"; CFG="$ORCH_REPO/config"; SETTINGS="${ORCH_CLAUDE_SETTINGS:-$HOME/.claude/settings.json}"
-SKILLS_SRC="$HOME/mcptoon-skills"; SKILLS=(orch-plan orch-implement)
+SKILLS_SRC="$HOME/mcptoon-skills"; SKILLS=(orch-plan orch-implement orch-findings)
 RA="$ORCH_REPO/scripts/render-agents.sh"; ra_args=(); [[ -z "$RT" ]] || ra_args+=(--runtime "$RT")
 run() { if (( DRY )); then echo "[dry-run] $*"; else "$@"; fi; }
 say() { echo "== $*"; }
