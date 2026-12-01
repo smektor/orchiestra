@@ -28,7 +28,7 @@ elif [[ -f "$DIR/package-lock.json" ]]; then add setup "npm ci --prefer-offline"
 elif [[ -f "$DIR/uv.lock" ]]; then add setup "uv sync --frozen"; fi
 cfg="$(jq -n --arg n "$name" --argjson c "$checks" '{version:1, project:{name:$n, "memory-project":$n}, checks:$c}')"
 echo "project: $name  checks: $checks"
-if (( DRY )); then echo "would create $O/{orchiestra.json,local/,README.md} and add .orchiestra/local/ to $DIR/.gitignore"; exit 0; fi
+if (( DRY )); then echo "would create $O/{orchiestra.json,local/,README.md} and add .orchiestra/{local,runs,worktrees}/ to $DIR/.gitignore"; exit 0; fi
 mkdir -p "$O/local" "$O/plans" "$O/agents"
 [[ -f "$O/orchiestra.json" ]] && echo "keep existing $O/orchiestra.json" || { echo "$cfg" > "$O/orchiestra.json"; echo "wrote $O/orchiestra.json"; }
 touch "$O/local/.gitkeep"

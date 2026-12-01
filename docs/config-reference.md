@@ -41,7 +41,7 @@ orch-config diff  orchiestra.json                              --layer user     
 Both print a unified diff of the effective config (`effective config unchanged` if none), write atomically, write nothing
 with `--dry-run`, and warn when the key is not in the system file (typo guard). The `/orch-setup` (user layer) and
 `/orch-project-setup` (project/local) skills write through `orch-config set`. Beginner walkthrough of the global
-settings: [global-setup.md](global-setup.md).
+settings: [global-setup.md](global-setup.md); per repository: [project-setup.md](project-setup.md).
 
 Agents read config **only** through `orch-config get`. The project is the nearest ancestor containing `.orchiestra/`
 (or `ORCH_PROJECT`); the system dir is `ORCH_HOME` → `~/.config/orchiestra` → `<repo>/config`; the user dir is `ORCH_USER_HOME` → `${XDG_CONFIG_HOME:-~/.config}/orchiestra-user`.
@@ -190,9 +190,9 @@ Examples:
 ```json
 // .orchiestra/orchiestra.json
 { "project": {"name": "shop", "memory-project": "shop"},
-  "checks": { "lint": "pnpm lint", "typecheck": "pnpm tsc --noEmit", "test": "pnpm test", "build": "pnpm build" },
+  "checks": { "setup": "pnpm install --frozen-lockfile --prefer-offline",
+              "lint": "pnpm lint", "typecheck": "pnpm tsc --noEmit", "test": "pnpm test", "build": "pnpm build" },
   "limits": { "fix-cycles-per-task": 2 },
-  "checks": { "setup": "pnpm install --frozen-lockfile --prefer-offline" },
   "worktree": { "link": [".env"] },
   "review": { "task": [{ "skill": "code-review", "args": "high" }] },
   "approval": { "final": false } }

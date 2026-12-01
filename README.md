@@ -55,7 +55,8 @@ merge it:
 git merge orch/<run>
 ```
 
-New to Orchiestra? [docs/global-setup.md](docs/global-setup.md) explains every `/orch-setup` step with examples.
+New to Orchiestra? [docs/global-setup.md](docs/global-setup.md) explains every `/orch-setup` step with examples;
+[docs/project-setup.md](docs/project-setup.md) does the same for `/orch-project-setup` (per repository).
 
 ### Manual setup
 

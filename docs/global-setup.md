@@ -4,7 +4,7 @@ A beginner's guide to configuring Orchiestra **once, for every repository you us
 step of the `/orch-setup` walkthrough does, when you would change it, and what a change looks like.
 
 Per-repository settings (lint/test commands, dependency install, linked files, agent tweaks) are a separate, later
-step: `/orch-project-setup`, see [config-reference §3](config-reference.md#3-overriding-per-project).
+step: `/orch-project-setup`, see [project-setup.md](project-setup.md).
 
 ---
 
@@ -453,7 +453,7 @@ the diff, writes atomically and warns about keys that don't exist in the system 
 (or `/orch-setup <step>`) whenever you want to change something.
 
 **Next:** in each repository, run `/orch-project-setup` (creates `.orchiestra/`, detects lint/test commands and the
-dependency install), then `/orch-plan "<feature>"`.
+dependency install; see [project-setup.md](project-setup.md)), then `/orch-plan "<feature>"`.
 
 ---
 

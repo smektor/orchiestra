@@ -1,0 +1,552 @@
+# Project setup guide
+
+A beginner's guide to configuring Orchiestra **for one repository**. It explains what each step of the
+`/orch-project-setup` walkthrough does, when you would change it, and what a change looks like. It also shows how to do the
+same by hand.
+
+Do the global setup first ([global-setup.md](global-setup.md)): it installs Orchiestra and sets your personal defaults
+for every repo. This guide covers what is **specific to one repo**.
+
+---
+
+## 1. What you are configuring
+
+Orchiestra runs a team of AI agents on your code. You plan a feature with `/orch-plan "<feature>"`, which gives an
+**epic** split into **tasks**. You implement it with `/orch-implement <epic>`: each task is coded in its own
+**worktree** (a separate checkout of your repo), then checked, reviewed and fixed. The result lands on a branch
+`orch/<run>`. More detail: [global-setup §1](global-setup.md#1-what-you-are-configuring).
+
+Some of this depends on the repository, so the global defaults cannot know it:
+
+| repo-specific fact | why Orchiestra needs it |
+|---|---|
+| how to lint, typecheck, test, build | after every task it runs these **checks** to see whether the agent's code works |
+| how to install dependencies | a fresh worktree has no `node_modules` / `.venv`; agents can't run tests without them |
+| which local files to share | `.env` files are not in git, so a worktree does not have them |
+| team conventions | e.g. "use pnpm", "never edit `generated/`": you teach the agents through **patches** |
+| how strict to be here | review skills, fix limits and approval gates can differ from your global defaults |
+
+All of this lives in a folder **inside the repo**: `.orchiestra/`.
+
+---
+
+## 2. Before you start
+
+1. **Global setup is done.** This should print a path ending in `orch-config`:
+
+   ```bash
+   command -v orch-config
+   ```
+
+   If it prints nothing, follow [global-setup §2](global-setup.md#2-before-you-start) first.
+
+2. **You are in a git repository.** Orchiestra relies on git worktrees. Run this from the repo; it prints the repo root:
+
+   ```bash
+   git rev-parse --show-toplevel
+   ```
+
+3. **Start Claude Code from the repo root** (or any folder inside it). The walkthrough configures the repo you are in.
+
+4. Optional but helpful: commit or stash your work first, so you can see exactly what setup adds with `git status`.
+
+---
+
+## 3. What lands in your repo
+
+The first run creates this (`project-init.sh` does it, after you confirm):
+
+```
+<repo>/
+├── .gitignore               + .orchiestra/local/  .orchiestra/runs/  .orchiestra/worktrees/
+└── .orchiestra/
+    ├── orchiestra.json      project settings           committed, shared with the team
+    ├── README.md            short explanation          committed
+    ├── agents/              agent patches (optional)   committed
+    ├── plans/               epics and tasks from /orch-plan   committed
+    ├── local/               your personal overrides    gitignored
+    ├── runs/                workflow state (created later)    gitignored
+    └── worktrees/           (created later)            gitignored
+```
+
+The first `orchiestra.json` contains only what was detected, for example:
+
+```json
+{
+  "version": 1,
+  "project": { "name": "shop", "memory-project": "shop" },
+  "checks": {
+    "lint": "pnpm run lint",
+    "test": "pnpm run test",
+    "build": "pnpm run build",
+    "setup": "pnpm install --frozen-lockfile --prefer-offline"
+  }
+}
+```
+
+Every key that is **not** in this file comes from your global settings, and from there from the system defaults.
+
+If you add agent patches, a second place gets files: `<repo>/.claude/agents/orch-*.md`. These are rendered copies
+of the agents for Claude Code. They are generated, so you don't edit them by hand.
+
+---
+
+## 4. Project layer or local layer?
+
+Settings come from four layers. Each one overrides the one to its left:
+
+```
+ system ─────────▶ user ─────────────▶ project ───────────────▶ local           (right wins)
+ ~/.config/       ~/.config/           <repo>/.orchiestra        <repo>/.orchiestra/local
+ orchiestra       orchiestra-user      committed, team           gitignored, only you
+                  (/orch-setup)        ▲ /orch-project-setup WRITES ONE OF THESE ▲
+```
+
+The walkthrough asks **once** which of the two it should write:
+
+| choose | for | examples |
+|---|---|---|
+| **Project** (`.orchiestra/`) | facts about the repo that everyone needs | check commands, dependency install, review skills the team agreed on, agent conventions |
+| **Local** (`.orchiestra/local/`) | your personal preferences for this repo | skip the final approval gate, run one agent on another runtime, a higher fix limit |
+
+If you are unsure, pick **Project** for a first setup: checks and install commands are team facts. Run the
+walkthrough again with **Local** later for personal tweaks.
+
+The same three merge rules as in the global guide apply:
+
+1. **Objects merge key by key.** A project that only sets `checks.lint` still gets everything else from the lower
+   layers.
+2. **Arrays are replaced whole.** This one surprises people the most:
+
+   | layer | `review.task` |
+   |---|---|
+   | user (global) | `[{"skill": "code-review"}]` |
+   | project | `[{"skill": "security-review"}]` |
+   | **effective in this repo** | **`[{"skill": "security-review"}]`**: `code-review` is gone |
+
+   To keep both, the project must list both. The same goes for `worktree.link` and `hooks.*`.
+3. **`null` deletes, `unset` falls back.** `orch-config set … null` removes the key from the result whatever lower layers
+   say. `orch-config unset …` removes it from this layer only, so the value from the layer below applies again.
+
+Worked example for one key:
+
+| layer | `limits.fix-cycles-per-task` |
+|---|---|
+| system | `1` |
+| user | `2` |
+| project | `3` |
+| local (you) | — |
+| **effective in this repo** | **`3`** |
+| in every other repo | `2` |
+
+---
+
+## 5. Running the walkthrough
+
+Inside Claude Code, in the repo, run all seven steps:
+
+```
+/orch-project-setup
+```
+
+Or only one step: `name`, `checks`, `setup`, `review`, `limits`, `runtime` or `agents`. For example:
+
+```
+/orch-project-setup checks
+```
+
+Or read-only mode. It explains every step and shows the values, but asks nothing, runs nothing and writes nothing:
+
+```
+/orch-project-setup --show
+```
+
+### Step 0: preflight and init
+
+The walkthrough first checks that Orchiestra is installed and that you are in a git repo.
+
+**If the repo has no `.orchiestra/` yet**, it shows what initialisation would do (a dry run), e.g.:
+
+```
+project: shop  checks: {"lint":"pnpm run lint","test":"pnpm run test","build":"pnpm run build","setup":"pnpm install --frozen-lockfile --prefer-offline"}
+```
+
+How to read it:
+
+- `project:` is the name, taken from `package.json` / `pyproject.toml`, else the folder name.
+- `checks:` lists each detected check and its command. `setup` is the dependency install, detected from the lockfile.
+  If a check you expect is missing, nothing was detected for it; you can add it in step 2.
+
+Then it asks **Initialise** / **Cancel**. This is the only thing written before the end of the walkthrough.
+
+**If `.orchiestra/` already exists**, it shows the current files instead and you review or update them.
+
+Then it asks the **layer** question (§4) and loads the system defaults, your global values and the effective values for
+this repo.
+
+### Every step looks the same
+
+```
+## Step 2/7 — checks
+<small diagram: where the setting acts in the workflow>
+What it does: <plain explanation>
+| key          | system default | global (user) | current effective | proposed       |
+| checks.lint  | —              | —             | pnpm run lint     | pnpm run lint  |
+Recommendation: pnpm run lint — detected from package.json.
+```
+
+You answer one of:
+
+- **Keep current**: nothing changes.
+- **Recommended (…)**: take the proposed value. For repo facts (name, checks, setup) this is what was detected. For
+  everything else it is your **global** value, i.e. no override, unless something in the repo argues for one (the
+  walkthrough then says what).
+- **Custom value**: type your own (JSON for maps and lists).
+- **Skip the rest**: jump to the end.
+
+Every change is only previewed (`orch-config set … --dry-run` prints a diff) and added to a change list. Choosing the
+global value for a key this layer had overridden is recorded as an `unset`.
+
+For check and setup commands you are also offered **Run once now**. A command never runs without that yes. The result
+shows PASS/FAIL and how long it took. A failing command can still be kept, e.g. if the tests are red today.
+
+### Finish
+
+1. A summary table: `layer | key / file | before | after | set / unset / patch`.
+2. One combined diff, plus the full text of any agent patch.
+3. **Apply all** or **Cancel**. Nothing is written before **Apply all**.
+4. After writing: if a patch changed, it renders the agents into `.claude/agents/`. It always runs `doctor.sh --project`
+   and reports problems.
+5. It reminds you to **review and commit `.orchiestra/` yourself**. The walkthrough never commits.
+
+`/orch-project-setup` only writes inside `<repo>/.orchiestra/` (plus the `.gitignore` lines at init and the
+`.claude/agents/orch-*.md` renders). It never touches your source code, your global settings or `~/.claude/settings.json`,
+and never starts a workflow.
+
+---
+
+## 6. The seven steps
+
+Each example is the exact command the walkthrough runs on **Apply all**; you can run it yourself from the repo root. Use
+`--layer local` instead of `--layer project` for a personal override.
+
+### Step 1 — name: what the project is called
+
+| key | default |
+|---|---|
+| `project.name` | detected: `package.json` `name`, `pyproject.toml` `name`, else the folder name |
+| `project.memory-project` | same as the name |
+
+**What it does.** `project.name` labels the run and names the worktree folder
+(`<worktree.dir>/<project-name>/<run>/…`). `memory-project` is the **Basic Memory** project the agents read before
+planning and write to after a run. Basic Memory is a notes store that keeps what agents learned about the repo.
+
+**When to change.** If the detected name is unhelpful (e.g. `app`), or the repo should share a memory project with
+another repo.
+
+**Example:**
+
+```bash
+orch-config set orchiestra.json project.memory-project '"shop"' --layer project
+```
+
+### Step 2 — checks: how to verify the agents' code
+
+| key | when it runs |
+|---|---|
+| `checks.lint` | after each task, in the task's worktree |
+| `checks.typecheck` | after each task |
+| `checks.test` | after each task |
+| `checks.build` | after all tasks are merged, in the `final` worktree |
+| `checks.test-epic` | after all tasks are merged; falls back to `checks.test` if unset |
+
+```
+task-implementer ─▶ post-task:  lint ▸ typecheck ▸ test ─▶ review ─▶ triage ─▶ fix / merge
+all merged ──────▶ post-epic:  build ▸ test-epic ────────▶ final review ─▶ your approval
+```
+
+**What it does.** Each value is a shell command. A failing check sends the task to a fix agent. **Which** checks run
+is your global `hooks.post-task` / `hooks.post-epic` ([global-setup step 7](global-setup.md#step-7--hooks-which-checks-run-and-when));
+this step sets **what command** each one runs in this repo. A check with no command is skipped
+(`check 'typecheck': not configured, skipping`), not failed.
+
+What `project-init` detects:
+
+| file in the repo | detected checks |
+|---|---|
+| `package.json` | scripts `lint`, `typecheck` (or `type-check`), `test`, `build`, run with pnpm / yarn / npm depending on the lockfile |
+| `pyproject.toml` | `ruff check .` if ruff is mentioned, `mypy .` / `pyright`, `pytest` if pytest or a `tests/` folder exists |
+| `Makefile` | targets `lint`, `typecheck`, `test`, `build` → `make <target>` |
+
+**When to change.** Add a check that wasn't detected; use a faster command per task (one that runs only unit tests) and keep
+the slow suite for `test-epic`. Commands must work from the repo root, without user input.
+
+**Example:**
+
+```bash
+orch-config set orchiestra.json checks '{"lint": "pnpm lint", "typecheck": "pnpm tsc --noEmit", "test": "pnpm test:unit", "test-epic": "pnpm test"}' --layer project
+```
+
+(`checks` is an object, so this merges with keys you don't mention, such as `checks.setup`.)
+
+### Step 3 — setup: make every worktree runnable
+
+| key | default |
+|---|---|
+| `checks.setup` | detected from the lockfile, else `null` (none) |
+| `worktree.link` | `[]` |
+
+```
+orch-worktree create ─▶ checks.setup (install) ─▶ worktree.link (symlinks) ─▶ agent works
+                          └─ fails ─▶ asks you (setup-failed)
+```
+
+**What it does.** A new worktree is a clean checkout: everything gitignored is missing (`node_modules`, `.venv`,
+`.env`). `checks.setup` runs once in every new worktree before an agent starts. `worktree.link` lists paths that are
+then symlinked from your main checkout into the worktree.
+
+| lockfile | detected `checks.setup` |
+|---|---|
+| `pnpm-lock.yaml` | `pnpm install --frozen-lockfile --prefer-offline` |
+| `package-lock.json` | `npm ci --prefer-offline` |
+| `uv.lock` | `uv sync --frozen` |
+| none of these | none: set it yourself (e.g. `yarn install --frozen-lockfile`, `poetry install`) |
+
+**When to change.**
+
+- Add your `.env` files to `worktree.link`, otherwise tests that need them fail in every worktree.
+- For dependencies use **either** `checks.setup` **or** link `node_modules`, not both. Install is slower but safe;
+  a shared `node_modules` is fast, but tasks that change dependencies will affect each other.
+- `worktree.link` is an array: write the full list.
+
+**Example:**
+
+```bash
+orch-config set orchiestra.json worktree.link '[".env", ".env.local"]' --layer project
+```
+
+### Step 4 — review: which review skills run in this repo
+
+| key | default |
+|---|---|
+| `review.task` | your global list (system: `[]`) |
+| `review.final` | your global list (system: `[]`) |
+
+**What it does.** Same as [global-setup step 6](global-setup.md#step-6--review-which-review-skills-run-on-the-code): skills
+that review each task's diff (`task`) and the whole epic (`final`). Each step is `{skill, args?, rechecks?, tier?}`.
+Installed skills: `mcptoon skills list`.
+
+**Warning.** A project list **replaces** your global one completely. To add to it, copy the global steps into the project
+list. The walkthrough offers a "global + additions" option, prefilled with your global steps.
+
+**When to change.** The repo needs a specific review (e.g. `security-review` for an auth service), or should have none.
+
+**Example:** your global `code-review` plus a security review per task:
+
+```bash
+orch-config set orchiestra.json review.task '[{"skill": "code-review", "args": "high"}, {"skill": "security-review"}]' --layer project
+```
+
+### Step 5 — limits and approvals
+
+| key | default |
+|---|---|
+| `limits.fix-cycles-per-task` | your global value (system: `1`) |
+| `limits.final-review-cycles` | your global value (system: `1`) |
+| `approval.plan` / `approval.tasks` / `approval.final` | your global value (system: `true`) |
+
+**What it does.** How many automatic fix rounds before Orchiestra asks you, and where it stops for your approval. Full
+explanation: [global-setup steps 4–5](global-setup.md#step-4--limits-how-many-automatic-fix-rounds).
+
+**When to change.** Usually **don't**: the recommendation is to keep the global value (no key in this repo). Override only
+where this repo really differs, e.g. a large repo with flaky tests gets 2 fix rounds. Personal habits (skipping a gate)
+belong in **local**.
+
+**Example:** you personally skip the final gate in this repo:
+
+```bash
+orch-config set orchiestra.json approval.final false --layer local
+```
+
+### Step 6 — runtime: a different agent program for some agents
+
+| key | default |
+|---|---|
+| `runtime.per-agent` | your global map (system: `{}`) |
+
+**What it does.** Sends specific agents to another runtime (`claude-code`, `gemini`, `pi`) in this repo only. Agent ids:
+`orch-config list`. Only runtimes installed on your machine are offered. This is a map, so it merges: list only the
+agents that differ.
+
+**When to change.** Rarely, and mostly as a **local** experiment.
+
+**Example:**
+
+```bash
+orch-config set orchiestra.json runtime.per-agent '{"code-researcher": "gemini"}' --layer local
+```
+
+### Step 7 — agents: teach the agents your repo's rules
+
+**What it does.** Each agent is a Markdown file (`agents/<id>.md`): frontmatter (tier, capabilities…) plus instructions.
+A **patch** (`.orchiestra/agents/<id>.patch.md`) changes one agent for this repo:
+
+- frontmatter keys in the patch **override** the agent's keys;
+- the patch body is **appended** to the agent's instructions under `## Project-specific instructions`.
+
+```
+system agents/task-implementer.md ─┐
+                                   ├─▶ effective agent ─▶ every spawn in this repo (also inside worktrees)
+.orchiestra/agents/task-implementer.patch.md ─┘
+```
+
+**When to change.** The agents keep making the same repo-specific mistake: wrong package manager, editing generated
+files, running the whole test suite. Most patches go on `task-implementer` and `fix-agent`.
+
+**Example** (`.orchiestra/agents/task-implementer.patch.md`):
+
+```markdown
+---
+tier: deep
+---
+Use pnpm, never npm. Never edit files under `generated/`; run `pnpm codegen` instead.
+Before reporting done, run `pnpm test -- <changed test file>`.
+```
+
+The walkthrough creates the patch with:
+
+```bash
+"<orchiestra-repo>/scripts/project-override.sh" agents/task-implementer.md --patch
+```
+
+(add `--local` for a personal patch), then fills it, then renders the agents for Claude Code:
+
+```bash
+"<orchiestra-repo>/scripts/apply-system.sh" --project .
+```
+
+See which layers contribute to an agent:
+
+```bash
+orch-config explain agents/task-implementer.md
+```
+
+Advanced: `project-override.sh agents/<id>.md` (without `--patch`) copies the whole agent so you can rewrite it, and the same
+works for `policies/*.yaml` and `workflows/*.yaml`. Those files are replaced whole, so you no longer get Orchiestra's updates
+to them. Prefer patches.
+
+---
+
+## 7. Doing it by hand
+
+Everything the walkthrough does is plain commands. `<orch>` is the Orchiestra repo (where you ran `install.sh`).
+
+Initialise (preview first):
+
+```bash
+"<orch>/scripts/project-init.sh" . --dry-run
+```
+
+```bash
+"<orch>/scripts/project-init.sh" .
+```
+
+Change settings. Preview first with `--dry-run`, then run without it:
+
+```bash
+orch-config set orchiestra.json checks.typecheck '"pnpm tsc --noEmit"' --layer project --dry-run
+```
+
+Or edit `.orchiestra/orchiestra.json` directly. A complete example:
+
+```json
+{
+  "version": 1,
+  "project": { "name": "shop", "memory-project": "shop" },
+  "checks": {
+    "setup": "pnpm install --frozen-lockfile --prefer-offline",
+    "lint": "pnpm lint",
+    "typecheck": "pnpm tsc --noEmit",
+    "test": "pnpm test",
+    "build": "pnpm build"
+  },
+  "worktree": { "link": [".env"] },
+  "limits": { "fix-cycles-per-task": 2 },
+  "review": { "task": [{ "skill": "code-review", "args": "high" }] }
+}
+```
+
+`orch-config set` is safer than hand-editing: it shows the diff, writes atomically and warns about keys that don't exist
+(typos). Validate either way:
+
+```bash
+"<orch>/scripts/doctor.sh" --project .
+```
+
+---
+
+## 8. After setup
+
+See the effective settings for this repo (system + global + project + local):
+
+```bash
+orch-config get orchiestra.json
+```
+
+See exactly what the project layer changes (use `--layer local` for yours):
+
+```bash
+orch-config diff orchiestra.json --layer project
+```
+
+Undo one setting (it falls back to the layer below); replace `<key>`:
+
+```bash
+orch-config unset orchiestra.json <key> --layer project
+```
+
+Undo a patch: delete `.orchiestra/agents/<id>.patch.md`, then render again with `apply-system.sh --project .`.
+
+Commit the project layer so your team gets it (`local/`, `runs/` and `worktrees/` are gitignored):
+
+```bash
+git add .gitignore .orchiestra
+```
+
+**Next:** plan your first feature:
+
+```
+/orch-plan "<feature>"
+```
+
+---
+
+## 9. Troubleshooting
+
+| symptom | cause and fix |
+|---|---|
+| Run stops with `setup-failed` | `checks.setup` failed in a new worktree. Run the same command in your repo to see why; fix it in step 3. |
+| Log says `check 'test': not configured, skipping` | That check has no command in this repo. Add it in step 2, or remove the id from global `hooks.*` if you don't want it. |
+| Tests fail in worktrees but pass in your checkout | A gitignored file is missing: add it to `worktree.link` (e.g. `.env`), or fix `checks.setup`. |
+| Your global review skills don't run in this repo | The project sets its own `review.task` / `review.final`, which replaces yours. Include them in the project list, or `unset` it. |
+| `orch-config set` warns the key is not in the system file | Probably a typo. Compare with `orch-config get orchiestra.json`. |
+| `doctor.sh` warns about stale renders | Run `apply-system.sh --project .`. Spawned agents use your patches anyway; the render is only for using the agents directly in Claude Code. |
+| `project-override.sh` says `exists:` | It never overwrites a file. Edit the existing one. |
+
+---
+
+## 10. Glossary
+
+| term | meaning |
+|---|---|
+| epic / task | one planned feature / one independently implementable piece of it |
+| run | one execution of a workflow, with resumable state under `.orchiestra/runs/<run>` |
+| worktree | a separate git checkout where one task is implemented |
+| layer | system / user / project / local; higher layers override lower ones |
+| project layer | `<repo>/.orchiestra/`: committed, shared with the team |
+| local layer | `<repo>/.orchiestra/local/`: gitignored, only you |
+| check | a repo command (lint, test…) run after a task or the epic to verify the code |
+| setup | the install command run in every new worktree |
+| patch | `agents/<id>.patch.md`: overrides an agent's frontmatter and adds repo-specific instructions |
+| render | generated copy of an agent for Claude Code in `.claude/agents/` |
+| gate | a point where the workflow waits for your decision |
