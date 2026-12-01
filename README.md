@@ -46,7 +46,7 @@ Undo the install with `scripts/apply-system.sh --uninstall --yes`.
 2. **Implementation** — every task gets its own **git worktree** (`.orchiestra/worktrees/<run>/<T>`, branch
    `orch-task/<run>/<T>`, created under `~/.cache/orchiestra/worktrees/<project>/<run>/`, outside your project; `checks.setup`
    installs dependencies in each new worktree and `worktree.link` symlinks e.g. `node_modules`). Per task: implement → skill review (the `review.task` steps; each failing step gets one fix) → checks (lint/typecheck/test) →
-   validate → fix (default 1 cycle) → `orch-worktree merge` into the integration branch `orch/<run>` → done;
+   triage → fix (default 1 cycle) → `orch-worktree merge` into the integration branch `orch/<run>` → done;
    then epic checks, final review (built-in final-reviewer, then the `review.final` steps) and fixes in one `final` worktree, *your approval*, integrate, memory update,
    retrospective. Agents never commit — the
    script does — and **you merge `orch/<run>`** into your branch at the end.

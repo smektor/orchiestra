@@ -1,6 +1,6 @@
 # ---------------------------------------------------------------------------
 # Retries policy — cycle limits, escalation, and when to STOP AND ASK THE USER (architecture §8).
-# Used by: both orchestrators on every agent failure and at every `validate` / `final-validate`,
+# Used by: both orchestrators on every agent failure and at every `triage` / `final-triage`,
 # and for the options of every `gate: user` stage (`ask-user.options`).
 # Workflow `max-cycles: retries:<key>` values come from `limits` (= max RE-entries; the first entry is free).
 #
@@ -72,8 +72,8 @@ rule-sets:
       why: "a blocked agent with its reason answered and a stronger model often succeeds"
     default: { action: ask-user, ask: agent-failed }
 
-  # ---- implementation: stage `validate` (per task) ----
-  task-validation:
+  # ---- implementation: stage `triage` (per task) ----
+  task-triage:
     rules:
     - id: pass
       when: "result-status == ok and failure-kind == none"
@@ -101,8 +101,8 @@ rule-sets:
       why: "default bounded loop: one check-fix cycle per task (review fixes do not count)"
     default: { action: ask-user, ask: cycles-exhausted }
 
-  # ---- implementation: stage `final-validate` ----
-  final-validation:
+  # ---- implementation: stage `final-triage` ----
+  final-triage:
     rules:
     - id: pass
       when: "failure-kind == none"

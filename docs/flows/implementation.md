@@ -65,7 +65,7 @@ flowchart TD
     review_fix["review-fix (per task)<br/>fix-agent for the failing step"]
     checks{{"checks (per task)<br/>gate: script, hooks: post-task"}}
     diagnose["diagnose (per task)<br/>log-analyzer"]
-    validate["validate (per task)<br/>inline, retries.yaml task-validation"]
+    triage["triage (per task)<br/>inline, retries.yaml task-triage"]
     fix["fix (per task)<br/>fix-agent<br/>counter tasks.T.cycles"]
     merge{{"merge (per task)<br/>gate: script<br/>orch-worktree merge"}}
     task_done["task-done (per task)<br/>inline: orch-worktree remove<br/>hooks: post-review"]
@@ -75,7 +75,7 @@ flowchart TD
     final_review_fix["final-review-fix<br/>fix-agent for the failing step"]
     final_checks{{"final-checks (cwd final)<br/>gate: script, hooks: post-epic"}}
     final_diagnose["final-diagnose<br/>log-analyzer"]
-    final_validate["final-validate<br/>inline, retries.yaml final-validation"]
+    final_triage["final-triage<br/>inline, retries.yaml final-triage"]
     final_fix["final-fix (cwd final)<br/>fix-agent per affected task, edits final directly<br/>counter cycles.final-fix"]
     final_ask{{"final-ask-user<br/>gate: user"}}
     approve_final{{"approve-final<br/>gate: user<br/>skip-if not approval.final"}}
@@ -95,7 +95,7 @@ flowchart TD
     dispatch -->|setup-failed| ask_user
 
     implement -->|ok| review
-    implement -->|fail| validate
+    implement -->|fail| triage
     implement -->|setup-failed| ask_user
     review -->|fail| review_fix
     review -->|"next (advance step/round)"| review
@@ -103,18 +103,18 @@ flowchart TD
     review_fix -->|ok| review
     review_fix -->|unresolved| ask_user
     review_fix -->|fail| ask_user
-    checks -->|ok| validate
+    checks -->|ok| triage
     checks -->|fail| diagnose
-    diagnose -->|ok| validate
+    diagnose -->|ok| triage
 
-    validate -->|pass| merge
-    validate -->|fix| fix
-    validate -->|rerun-checks| checks
-    validate -->|retry| implement
-    validate -->|ask-user| ask_user
+    triage -->|pass| merge
+    triage -->|fix| fix
+    triage -->|rerun-checks| checks
+    triage -->|retry| implement
+    triage -->|ask-user| ask_user
 
     fix -->|ok| checks
-    fix -->|fail| validate
+    fix -->|fail| triage
 
     merge -->|ok| task_done
     merge -->|conflict| ask_user
@@ -137,12 +137,12 @@ flowchart TD
     final_review_fix -->|ok| final_review
     final_review_fix -->|unresolved| final_ask
     final_review_fix -->|fail| final_ask
-    final_checks -->|ok| final_validate
+    final_checks -->|ok| final_triage
     final_checks -->|fail| final_diagnose
-    final_diagnose -->|ok| final_validate
-    final_validate -->|pass| approve_final
-    final_validate -->|fix| final_fix
-    final_validate -->|ask-user| final_ask
+    final_diagnose -->|ok| final_triage
+    final_triage -->|pass| approve_final
+    final_triage -->|fix| final_fix
+    final_triage -->|ask-user| final_ask
     final_fix -->|ok| final_checks
     final_fix -->|fail| final_ask
     final_ask -->|extra-fix| final_fix
@@ -164,7 +164,7 @@ flowchart TD
 
 Note there is no `exhausted` edge on `fix` / `final-fix`: the bound is checked by `retries.yaml` **before** the stage is
 entered (`fix-cycle` needs `tasks.<T>.cycles < tasks.<T>.fix-limit`; `final-fix` needs `cycles.final-fix <
-cycles.final-limit`), so a task that is out of cycles goes `validate → ask-user` instead.
+cycles.final-limit`), so a task that is out of cycles goes `triage → ask-user` instead.
 
 Task status: `pending → running → review → fixing (review-fix) → checks → fixing → merging → done`; side states `escalated`, `skipped`,
 `failed`. Per-task counters (all start at 0): `failures` (a signal for the tier choice), `cycles` (+1 on every `fix`
@@ -210,21 +210,21 @@ Paths relative to `.orchiestra/runs/<run>/` unless starting with `.orchiestra/`.
 |---|---|---|---|---|
 | `start` | orchestrator (inline) | `plans/<epic>/epic.md`, `tasks/*.md` | task table in state | ok/resumed→dispatch · fail→ask-user `start-failed` (unapproved epic, dependency cycle, unknown depends-on, missing `orch/<run>` or `run-base`) |
 | `dispatch` | orchestrator (inline) | state (next ready task, lowest id) | worktree created (+ `checks.setup`, `worktree.link`), task launched | setup-failed→ask-user `setup-failed` · ok→implement · none-left→final-review · stuck→ask-user `run-paused` · fail→ask-user `worktree` |
-| `implement` (per task) | task-implementer; hook `pre-task` | `packs/task-implementer-{task}.md` | `results/{task}.json` | ok→review · fail→validate · setup-failed→ask-user |
+| `implement` (per task) | task-implementer; hook `pre-task` | `packs/task-implementer-{task}.md` | `results/{task}.json` | ok→review · fail→triage · setup-failed→ask-user |
 | `review` (per task) | skill-reviewer, one spawn per `review.task` step and round (inline loop; empty list → straight to `checks`) | task file, results, task diff in worktree, `tasks.<T>.review` pointer | `reviews/{task}-s<i>-<skill>.md` (round n>1: `-r<n>`) | fail→review-fix · next→review · done→checks |
 | `review-fix` (per task) | fix-agent, one spawn for the failing step's blocker/major findings; does not consume `cycles` | the step report, task file | `results/{task}-review-s<i>-r<n>.json` (fixed / not-fixed / disputed) | ok→review (next round, or next step) · unresolved/fail→ask-user `review-unresolved` |
-| `checks` (per task) | script gate, hooks `post-task` (default lint, typecheck, test) run in the worktree | `.checks` commands | `logs/{task}-<hook-id>.log` | ok→validate · fail→diagnose |
-| `diagnose` (per task) | log-analyzer (one spawn for all failing logs) | `logs/{task}-*.log`, `results/{task}.json` | `analysis/{task}-<hook-id>.json` (`--output analysis/{task}-*.json`) | ok→validate |
-| `validate` (per task) | orchestrator (inline), `task-validation` | result ok AND blocking hooks 0 | decision event | pass→merge · fix→fix · rerun-checks→checks · retry→implement · ask-user→ask-user |
-| `fix` (per task) | fix-agent; counter `tasks.<T>.cycles` | `analysis/{task}-*.json` (owner fix/implementer), task file | `results/{task}-fix-{n}.json` (fixed / not-fixed / disputed) | ok→checks · fail→validate |
+| `checks` (per task) | script gate, hooks `post-task` (default lint, typecheck, test) run in the worktree | `.checks` commands | `logs/{task}-<hook-id>.log` | ok→triage · fail→diagnose |
+| `diagnose` (per task) | log-analyzer (one spawn for all failing logs) | `logs/{task}-*.log`, `results/{task}.json` | `analysis/{task}-<hook-id>.json` (`--output analysis/{task}-*.json`) | ok→triage |
+| `triage` (per task) | orchestrator (inline), `task-triage` | result ok AND blocking hooks 0 | decision event | pass→merge · fix→fix · rerun-checks→checks · retry→implement · ask-user→ask-user |
+| `fix` (per task) | fix-agent; counter `tasks.<T>.cycles` | `analysis/{task}-*.json` (owner fix/implementer), task file | `results/{task}-fix-{n}.json` (fixed / not-fixed / disputed) | ok→checks · fail→triage |
 | `merge` (per task) | script gate `orch-worktree merge {run} {task}` | task worktree | commit `<T>: <title>`, merge into `orch/<run>` | ok→task-done · conflict/fail→ask-user |
 | `task-done` (per task) | orchestrator (inline); hook `post-review` (non-blocking) | — | `orch-worktree remove`, status `done` | ok→dispatch |
 | `ask-user` | gate: user | `escalation`, task id, evidence | decision | see options table (`continue`→review) |
-| `final-checks` | script gate, hooks `post-epic` (default build, test-epic) in the `final` worktree | `.checks` | `logs/epic-<hook-id>.log` | ok→final-validate · fail→final-diagnose |
-| `final-diagnose` | log-analyzer | `logs/epic-*.log` | `analysis/epic-<hook-id>.json` | ok→final-validate |
+| `final-checks` | script gate, hooks `post-epic` (default build, test-epic) in the `final` worktree | `.checks` | `logs/epic-<hook-id>.log` | ok→final-triage · fail→final-diagnose |
+| `final-diagnose` | log-analyzer | `logs/epic-*.log` | `analysis/epic-<hook-id>.json` | ok→final-triage |
 | `final-review` | inline loop, cwd `final` (created on first entry): step 0 = built-in final-reviewer (epic acceptance criteria), then one skill-reviewer spawn per `review.final` step and round | plan, all results, `git diff <run-base>` in the final worktree, `.final.review` pointer | `reviews/epic-final-reviewer.md`, `reviews/epic-s<i>-<skill>[-r<n>].md` | fail→final-review-fix · next→final-review · done→final-checks · setup-failed→final-ask-user |
 | `final-review-fix` | fix-agent, one spawn per failing step, edits the `final` worktree directly | the failing report | `results/epic-review-s<i>-r<n>.json` | ok→final-review · unresolved/fail→final-ask-user `review-unresolved` |
-| `final-validate` | orchestrator (inline), `final-validation` | post-epic hooks | decision event | pass→approve-final · fix→final-fix · ask-user→final-ask-user |
+| `final-triage` | orchestrator (inline), `final-triage` | post-epic hooks | decision event | pass→approve-final · fix→final-fix · ask-user→final-ask-user |
 | `final-fix` | fix-agent, ONE spawn from the epic check analyses, **in the `final` worktree** (`--task final`); counter `cycles.final-fix` | `analysis/epic-*.json` | `results/epic-fix-{n}.json` | ok→final-checks · fail→final-ask-user |
 | `final-ask-user` | gate: user | — | decision | extra-fix→final-fix · edited→final-checks · continue→final-review · accept→approve-final · replan/abort→end |
 | `approve-final` | gate: user (skipped if `approval.final` false) | review verdicts, open minors, skipped tasks, branch `orch/<run>` | approval event | approved→integrate · rejected→final-ask-user |
@@ -270,7 +270,7 @@ sequenceDiagram
     RV-->>IO: done reviews/T-001-s1-code-review.md, verdict pass
     IO->>HK: post-task hooks lint, typecheck, test in the T-001 worktree
     HK-->>IO: exit 0 x3, IO logs hook events
-    IO->>ST: decision task-validation pass
+    IO->>ST: decision task-triage pass
     IO->>G: orch-worktree merge run T-001 (commit T-001 title, merge into orch/run)
     G-->>IO: exit 0
     IO->>G: orch-worktree remove run T-001, status done
@@ -282,7 +282,7 @@ sequenceDiagram
     FX-->>IO: done results/T-002-review-s1-r1.json (fixed)
     IO->>ST: step s1 has rechecks 0, so advance: no steps left, stage checks
     IO->>HK: checks in the T-002 worktree, all exit 0
-    IO->>ST: decision task-validation pass
+    IO->>ST: decision task-triage pass
     IO->>G: merge T-002, no conflict, then remove
     IO->>ST: dispatch reports none-left, stage final-review
     IO->>G: orch-worktree create run final (first final-review entry, setup and links like a task)

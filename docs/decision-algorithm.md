@@ -23,7 +23,7 @@ an input with neither value nor default makes its comparison false. Never guess 
 | `decomposition.yaml` | Is this task too big? How to split? Which test level? | task-designer / task-validator | planning |
 | `routing.yaml` | Which model tier for this spawn? (guidance, judged only when `routing.judgement` is `on`) | task-designer (per task), orchestrators | before every `orch-spawn` (`on`) |
 | `context.yaml` | When to hand off (one token limit) | every agent for itself | stage boundaries / while working |
-| `retries.yaml` | After a failure: retry, fix, escalate or ask the user? | orchestrators | `validate`, `final-validate`, any agent failure |
+| `retries.yaml` | After a failure: retry, fix, escalate or ask the user? | orchestrators | `triage`, `final-triage`, any agent failure |
 
 ## One decision diagram
 
@@ -40,7 +40,7 @@ flowchart TD
     C -->|"3rd handoff (> max-handoffs 2): context-exhausted"| STOP["run stops (blocked)"]
     C -->|done| RV{"review.task steps<br/>skill-reviewer per step"}
     RV --> CH["post-task hooks in the task worktree<br/>lint, typecheck, test"]
-    CH --> V{"retries.task-validation<br/>first match"}
+    CH --> V{"retries.task-triage<br/>first match"}
     V -->|pass| DONE(["merge into orch/run, task done"])
     V -->|"fix and cycles under fix-limit"| FX["fix-agent (cycles +1)<br/>tier judged again"]
     FX --> RV
@@ -115,11 +115,11 @@ max-escalated-tasks 2, report timeout 15/30/45 min (fast/standard/deep; silence 
   `crash-once` (crash/no-report, failures ≤ agent-retries →
   `retry` same tier) → `blocked-once` (`retry` with escalated tier and the blocked reason / researcher answer) → default
   ask-user `agent-failed`. `retry` is a same-stage re-run and not a counted re-entry.
-- `task-validation` (stage `validate`): `pass` → `implementer-failed` (runs `agent-failure`; its `retry` becomes outcome
+- `task-triage` (stage `triage`): `pass` → `implementer-failed` (runs `agent-failure`; its `retry` becomes outcome
   `retry`) → `needs-user` (owner user → `environment`) → `flaky` (rerun checks once, no fix cycle consumed) →
   `same-failure-again` (same failure and `fix-cycles ≥ 1` → `fix-ineffective`) → `fix-cycle` (`fix-cycles < fix-limit`) →
-  default ask-user `cycles-exhausted`. Review findings never reach `validate`: they are handled in the review loop (§5).
-- `final-validation`: pass → needs-user → `final-fix` (`final-cycles` = `cycles.final-fix` below `final-limit` = `cycles.final-limit`; fixes edit the `final` worktree directly) → ask-user.
+  default ask-user `cycles-exhausted`. Review findings never reach `triage`: they are handled in the review loop (§5).
+- `final-triage`: pass → needs-user → `final-fix` (`final-cycles` = `cycles.final-fix` below `final-limit` = `cycles.final-limit`; fixes edit the `final` worktree directly) → ask-user.
 
 Planning loops no longer have a rule-set: the workflow's `max-cycles: retries:<limit>` plus `next.exhausted` send the run to
 `ask-user` with ask `limit-reached`, `validation-exhausted` or `task-gate-exhausted`.
@@ -145,7 +145,7 @@ a higher layer's list **replaces** the lower one). A step is `{skill, args?, rec
    `rechecks: n` the skill-reviewer re-checks only the previous blocker/major ids, up to `n` extra rounds, each followed
    by a fix while it still fails. The fix-agent marks a finding it cannot fix `not-fixed` with `needs-user` → ask-user
    `review-unresolved` (`continue` accepts it and advances to the next step).
-3. After the last step the task goes on to `checks` / `validate`.
+3. After the last step the task goes on to `checks` / `triage`.
 4. **Final phase** (stage `final-review`, in the `final` worktree on `git diff <run-base>..orch/<run>`): step 0 is the
    built-in `final-reviewer` (epic acceptance criteria), then the `review.final` steps, with the same fail → fix →
    recheck rules. Final review fixes edit the `final` worktree directly.
@@ -172,10 +172,10 @@ T-002 (medium risk, standard tier, 2 files, lines-changed 120, `src/api/routes/l
 1. Review: `review.task` = `[{skill: code-review, args: high}]`. Step 1's skill-reviewer reports 1 **major** with `file:line`
    evidence → verdict **fail** → `review-fix` runs one fix-agent (tier `standard`: one major in a small diff), which
    returns `fixed`; this does not consume `cycles`.
-2. `checks` (lint, typecheck, test): `test` fails on the same route. `validate` → `task-validation`: `pass` ✗ →
+2. `checks` (lint, typecheck, test): `test` fails on the same route. `triage` → `task-triage`: `pass` ✗ →
    `implementer-failed` ✗ → `needs-user` ✗ → `flaky` ✗ → `same-failure-again` ✗ → **`fix-cycle` ✓** (cycles 0 < 1) → `fix`.
 3. `orch-state incr tasks.T-002.cycles` (now 1); the fix-agent runs and the checks fail again with a different failure.
-4. `validate` again with `fix-cycles` 1: `same-failure-again` ✗ (different failure) → `fix-cycle` ✗ (1 < 1 false) → default
+4. `triage` again with `fix-cycles` 1: `same-failure-again` ✗ (different failure) → `fix-cycle` ✗ (1 < 1 false) → default
    **ask-user `cycles-exhausted`**. Task `escalated`, run `waiting-user`, options `[extra-fix, edited, skip, replan, abort]`.
 5. User answers `extra-fix` → `tasks.T-002.fix-limit` becomes 2, logged as `approval`; `cycles` → 2. The orchestrator
    steps the fix-agent one tier up after the failed fix → **deep** ("the failure survived a standard fix"). The fix succeeds,

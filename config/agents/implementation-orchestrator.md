@@ -137,9 +137,9 @@ for every stage. Below is what you do in each stage you own (`inline`) or delega
    (only `setup` is logged by `orch-worktree`). Any blocking non-zero ⇒ `fail`.
 6. **diagnose / final-diagnose** — spawn `log-analyzer` (tier per `.routing.judgement`: judged when on, none when off; cwd =
    task worktree, resp. `final`) once with all failing logs → `analysis/{T}-<hook-id>.json` (`analysis/epic-<hook-id>.json`).
-7. **validate** (inline) — `pass` iff result `status: ok` and every blocking hook exit 0 (no
+7. **triage** (inline) — `pass` iff result `status: ok` and every blocking hook exit 0 (no
    review verdict: review findings were handled in step 4). Otherwise evaluate
-   `policies/retries.yaml` rule-set `task-validation` with inputs incl. `cycles`,
+   `policies/retries.yaml` rule-set `task-triage` with inputs incl. `cycles`,
    `fix-limit = tasks.{T}.fix-limit`, `failures`, analysis `owner` → `fix | rerun-checks | retry |
    ask-user`. Log the decision. `retry` increments `failures` (consider one tier up);
    `rerun-checks` (flaky) consumes no cycle.
@@ -167,7 +167,7 @@ for every stage. Below is what you do in each stage you own (`inline`) or delega
     (`fail` ⇒ **final-review-fix**: one `fix-agent --stage final-review-fix --task final --cwd <final
     worktree> --output <abs>/results/epic-review-s<i>-r<n>.json` with that report; `unresolved` ⇒
     final-ask-user `review-unresolved`; after the last step ⇒ `done` → final-checks). Fixes stay
-    uncommitted in `final`. **final-validate** like step 7 with rule-set `final-validation`, inputs
+    uncommitted in `final`. **final-triage** like step 7 with rule-set `final-triage`, inputs
     `final-fix = cycles.final-fix`, `final-limit = cycles.final-limit`. **final-fix** (check failures
     only): increment `cycles.final-fix` (= n), spawn ONE `fix-agent --stage final-fix --task final --cwd
     <final worktree> --output <abs>/results/epic-fix-<n>.json` with the analyses of owner `fix|implementer`;

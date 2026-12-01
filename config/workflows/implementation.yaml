@@ -76,7 +76,7 @@ stages:
     inputs: .orchiestra/runs/{run}/packs/task-implementer-{task}.md   # context pack, policies/context.yaml
     outputs: .orchiestra/runs/{run}/results/{task}.json
     resume: collect
-    next: { ok: review, fail: validate, setup-failed: ask-user }   # blocked/no report/handoff: planning.yaml header rules; ask = setup-failed
+    next: { ok: review, fail: triage, setup-failed: ask-user }   # blocked/no report/handoff: planning.yaml header rules; ask = setup-failed
 
   - id: review
     per: task
@@ -106,7 +106,7 @@ stages:
     hooks: post-task
     outputs: .orchiestra/runs/{run}/logs/{task}-<hook-id>.log
     resume: rerun
-    next: { ok: validate, fail: diagnose }
+    next: { ok: triage, fail: diagnose }
 
   - id: diagnose
     per: task
@@ -115,11 +115,11 @@ stages:
     inputs: .orchiestra/runs/{run}/logs/{task}-*.log, results/{task}.json
     outputs: .orchiestra/runs/{run}/analysis/{task}-<hook-id>.json   # {check, location, probable-cause, owner}
     resume: rerun
-    next: { ok: validate }
+    next: { ok: triage }
 
-  - id: validate
+  - id: triage
     per: task
-    agent: implementation-orchestrator     # inline; outcome = policies/retries.yaml rule-set `task-validation`
+    agent: implementation-orchestrator     # inline; outcome = policies/retries.yaml rule-set `task-triage`
     resume: rerun
     next:
       pass: merge
@@ -136,7 +136,7 @@ stages:
     inputs: analysis/{task}-*.json (owner fix|implementer), task file
     outputs: .orchiestra/runs/{run}/results/{task}-fix-{n}.json   # n = tasks.<T>.cycles; per-finding: fixed | not-fixed | disputed
     resume: rerun
-    next: { ok: checks, fail: validate }
+    next: { ok: checks, fail: triage }
 
   - id: merge
     per: task
@@ -192,7 +192,7 @@ stages:
     hooks: post-epic
     outputs: .orchiestra/runs/{run}/logs/epic-<hook-id>.log
     resume: rerun
-    next: { ok: final-validate, fail: final-diagnose }
+    next: { ok: final-triage, fail: final-diagnose }
 
   - id: final-diagnose
     cwd: final
@@ -200,10 +200,10 @@ stages:
     inputs: .orchiestra/runs/{run}/logs/epic-*.log
     outputs: .orchiestra/runs/{run}/analysis/epic-<hook-id>.json
     resume: rerun
-    next: { ok: final-validate }
+    next: { ok: final-triage }
 
-  - id: final-validate
-    agent: implementation-orchestrator     # inline; outcome = retries.yaml rule-set `final-validation`
+  - id: final-triage
+    agent: implementation-orchestrator     # inline; outcome = retries.yaml rule-set `final-triage`
     resume: rerun
     next: { pass: approve-final, fix: final-fix, ask-user: final-ask-user }
 

@@ -139,7 +139,7 @@ td.m { font-family: var(--f-mono); font-size: .78rem; white-space: nowrap; }
   <h2 id="g1">Stage graph</h2>
   <div class="split">
     <figure>
-      <svg id="graph" viewBox="0 0 960 1430" role="img" aria-label="Implementation workflow stage graph: a per-task loop of dispatch, implement, review, review-fix, checks, validate, fix, merge and task-done, then epic completion with final review, final review fix, final checks, final fix, approval, integrate, memory update and retrospective. ask-user gates sit on the left."></svg>
+      <svg id="graph" viewBox="0 0 960 1430" role="img" aria-label="Implementation workflow stage graph: a per-task loop of dispatch, implement, review, review-fix, checks, triage, fix, merge and task-done, then epic completion with final review, final review fix, final checks, final fix, approval, integrate, memory update and retrospective. ask-user gates sit on the left."></svg>
       <figcaption>Top band: the per-task loop, repeated until <code>dispatch</code> finds no task left. Bottom band: epic completion in the <code>final</code> worktree. Fix loops sit to the right; user gates sit to the left. Select a stage for its inputs, outputs, working directory and limits.</figcaption>
     </figure>
     <aside class="panel" id="detail" aria-live="polite"></aside>
@@ -150,8 +150,8 @@ td.m { font-family: var(--f-mono); font-size: .78rem; white-space: nowrap; }
   <h2 id="lim">Rules, limits and escalation</h2>
   <div class="grid2">
     <div>
-      <h3>How <code>validate</code> decides</h3>
-      <p class="say"><code>policies/retries.yaml</code> → rule-set <code>task-validation</code>. The first rule that matches wins. The decision is logged as a <code>decision</code> event.</p>
+      <h3>How <code>triage</code> decides</h3>
+      <p class="say"><code>policies/retries.yaml</code> → rule-set <code>task-triage</code>. The first rule that matches wins. The decision is logged as a <code>decision</code> event.</p>
       <div class="tablewrap"><table>
         <thead><tr><th>#</th><th>rule</th><th>when</th><th>outcome</th></tr></thead>
         <tbody>
@@ -164,11 +164,11 @@ td.m { font-family: var(--f-mono); font-size: .78rem; white-space: nowrap; }
           <tr><td>—</td><td class="m">default</td><td>anything else</td><td class="m">ask-user (cycles-exhausted)</td></tr>
         </tbody>
       </table></div>
-      <p class="say"><code>final-validate</code> uses rule-set <code>final-validation</code>: pass, needs-user, final-fix (<code>cycles.final-fix &lt; cycles.final-limit</code>), default ask-user. Review findings never reach either rule-set: they are handled earlier, in the review loop (<code>review-fix</code> / <code>final-review-fix</code>), which does not use the fix cycles.</p>
+      <p class="say"><code>final-triage</code> uses rule-set <code>final-triage</code>: pass, needs-user, final-fix (<code>cycles.final-fix &lt; cycles.final-limit</code>), default ask-user. Review findings never reach either rule-set: they are handled earlier, in the review loop (<code>review-fix</code> / <code>final-review-fix</code>), which does not use the fix cycles.</p>
     </div>
     <div>
       <h3>Limits</h3>
-      <p class="say">The fix bounds come from <code>orchiestra.json</code> → <code>limits</code>. The others come from <code>retries.yaml</code> → <code>limits</code>. <code>fix</code> and <code>final-fix</code> have no <code>exhausted</code> edge: the bound is checked in validate, before the stage is entered.</p>
+      <p class="say">The fix bounds come from <code>orchiestra.json</code> → <code>limits</code>. The others come from <code>retries.yaml</code> → <code>limits</code>. <code>fix</code> and <code>final-fix</code> have no <code>exhausted</code> edge: the bound is checked in triage, before the stage is entered.</p>
       <div class="tablewrap"><table>
         <thead><tr><th>limit</th><th>value</th><th>bounds</th></tr></thead>
         <tbody>
@@ -189,9 +189,9 @@ td.m { font-family: var(--f-mono); font-size: .78rem; white-space: nowrap; }
       <div class="tablewrap"><table>
         <thead><tr><th>ask</th><th>raised by</th><th>options</th></tr></thead>
         <tbody>
-          <tr><td class="m">environment</td><td>validate: owner user</td><td class="m">edited, retry, skip, abort</td></tr>
-          <tr><td class="m">fix-ineffective</td><td>validate: same failure again</td><td class="m">extra-fix, edited, retry, skip, replan</td></tr>
-          <tr><td class="m">cycles-exhausted</td><td>validate default</td><td class="m">extra-fix, edited, skip, replan, abort</td></tr>
+          <tr><td class="m">environment</td><td>triage: owner user</td><td class="m">edited, retry, skip, abort</td></tr>
+          <tr><td class="m">fix-ineffective</td><td>triage: same failure again</td><td class="m">extra-fix, edited, retry, skip, replan</td></tr>
+          <tr><td class="m">cycles-exhausted</td><td>triage default</td><td class="m">extra-fix, edited, skip, replan, abort</td></tr>
           <tr><td class="m">agent-failed</td><td>agent-failure default</td><td class="m">retry, edited, skip, replan, abort</td></tr>
           <tr><td class="m">run-paused</td><td>2 tasks escalated; dispatch stuck</td><td class="m">retry, replan, abort</td></tr>
           <tr><td class="m">merge-conflict</td><td>merge exit 3</td><td class="m">retry-merge, retry, skip, abort</td></tr>
@@ -209,8 +209,8 @@ td.m { font-family: var(--f-mono); font-size: .78rem; white-space: nowrap; }
       <div class="tablewrap"><table>
         <thead><tr><th>gate / ask</th><th>raised by</th><th>options</th></tr></thead>
         <tbody>
-          <tr><td class="m">environment</td><td>final-validate: owner user</td><td class="m">edited, accept, abort</td></tr>
-          <tr><td class="m">cycles-exhausted</td><td>final-validate default</td><td class="m">extra-fix, edited, accept, replan, abort</td></tr>
+          <tr><td class="m">environment</td><td>final-triage: owner user</td><td class="m">edited, accept, abort</td></tr>
+          <tr><td class="m">cycles-exhausted</td><td>final-triage default</td><td class="m">extra-fix, edited, accept, replan, abort</td></tr>
           <tr><td class="m">agent-failed</td><td>final-fix fail</td><td class="m">extra-fix, edited, accept, abort</td></tr>
           <tr><td class="m">rejected</td><td>approve-final rejected</td><td class="m">extra-fix, edited, replan, abort</td></tr>
           <tr><td class="m">merge-conflict</td><td>integrate conflict / fail</td><td class="m">edited, abort</td></tr>
@@ -265,7 +265,7 @@ const N = {
   "review-fix":     { x:750, y:280,  k:"agent",  sub:"fix-agent", pt:1 },
   "checks":         { x:450, y:360,  k:"script", sub:"hooks post-task", pt:1 },
   "diagnose":       { x:750, y:360,  k:"agent",  sub:"log-analyzer", pt:1 },
-  "validate":       { x:450, y:450,  k:"agent",  sub:"inline · task-validation", pt:1 },
+  "triage":       { x:450, y:450,  k:"agent",  sub:"inline · task-triage", pt:1 },
   "fix":            { x:750, y:450,  k:"agent",  sub:"fix-agent", pt:1 },
   "ask-user":       { x:130, y:450,  k:"gate",   sub:"user gate · escalation" },
   "merge":          { x:450, y:560,  k:"script", sub:"orch-worktree merge", pt:1 },
@@ -274,7 +274,7 @@ const N = {
   "final-review-fix": { x:750, y:780, k:"agent",  sub:"fix-agent" },
   "final-checks":   { x:450, y:870,  k:"script", sub:"hooks post-epic" },
   "final-diagnose": { x:750, y:870,  k:"agent",  sub:"log-analyzer" },
-  "final-validate": { x:450, y:960,  k:"agent",  sub:"inline · final-validation" },
+  "final-triage": { x:450, y:960,  k:"agent",  sub:"inline · final-triage" },
   "final-fix":      { x:750, y:960,  k:"agent",  sub:"fix-agent per task" },
   "final-ask-user": { x:130, y:1050, k:"gate",   sub:"user gate · escalation" },
   "approve-final":  { x:450, y:1050, k:"gate",   sub:"user gate" },
@@ -292,22 +292,22 @@ const E = [
   ["e5","dispatch","final-review","none-left",[[535,112],[930,112],[930,730],[450,730],[450,758]],700,730],
   ["e8","implement","ask-user","setup-failed",[[365,192],[20,192],[20,450],[43,450]],200,192],
   ["e6","implement","review","ok",[[450,222],[450,258]],450,240],
-  ["e7","implement","validate","fail",[[365,216],[320,216],[320,436],[365,436]],320,280],
+  ["e7","implement","triage","fail",[[365,216],[320,216],[320,436],[365,436]],320,280],
   ["e9","review","checks","done",[[450,302],[450,338]],450,311],
   ["e9b","review","review-fix","fail",[[535,272],[665,272]],600,262],
   ["e9c","review-fix","review","ok",[[665,288],[535,288]],600,299],
   ["e9d","review-fix","ask-user","unresolved · fail",[[750,302],[750,325],[20,325],[20,450],[43,450]],690,325],
   ["e29","ask-user","review","continue",[[90,428],[90,280],[365,280]],205,280],
-  ["e10","checks","validate","ok",[[460,382],[460,428]],460,405],
+  ["e10","checks","triage","ok",[[460,382],[460,428]],460,405],
   ["e11","checks","diagnose","fail",[[535,366],[665,366]],630,366],
-  ["e12","diagnose","validate","ok",[[750,382],[750,410],[520,410],[520,428]],640,410],
-  ["e15","validate","checks","rerun-checks",[[395,428],[395,382]],395,405],
-  ["e16","validate","implement","retry",[[365,448],[290,448],[290,204],[365,204]],290,320],
-  ["e17","validate","ask-user","ask-user",[[365,462],[209,462]],255,462],
-  ["e14","validate","fix","fix",[[535,442],[665,442]],600,442],
-  ["e19","fix","validate","fail",[[665,460],[535,460]],600,460],
+  ["e12","diagnose","triage","ok",[[750,382],[750,410],[520,410],[520,428]],640,410],
+  ["e15","triage","checks","rerun-checks",[[395,428],[395,382]],395,405],
+  ["e16","triage","implement","retry",[[365,448],[290,448],[290,204],[365,204]],290,320],
+  ["e17","triage","ask-user","ask-user",[[365,462],[209,462]],255,462],
+  ["e14","triage","fix","fix",[[535,442],[665,442]],600,442],
+  ["e19","fix","triage","fail",[[665,460],[535,460]],600,460],
   ["e18","fix","checks","ok",[[835,450],[880,450],[880,395],[600,395],[600,376],[535,376]],880,420],
-  ["e13","validate","merge","pass",[[450,472],[450,538]],450,515],
+  ["e13","triage","merge","pass",[[450,472],[450,538]],450,515],
   ["e21","merge","task-done","ok",[[450,582],[450,628]],450,595],
   ["e22","merge","ask-user","conflict · fail",[[365,566],[145,566],[145,472]],265,566],
   ["e23","task-done","dispatch","ok",[[535,650],[900,650],[900,128],[535,128]],900,560],
@@ -323,11 +323,11 @@ const E = [
   ["f2d","final-review-fix","final-ask-user","unresolved · fail",[[750,802],[750,820],[210,820],[210,1028]],480,820],
   ["f2e","final-ask-user","final-review","continue",[[60,1028],[60,772],[365,772]],200,772],
   ["f3","final-review","final-ask-user","setup-failed",[[365,790],[90,790],[90,1028]],230,790],
-  ["f4","final-diagnose","final-validate","ok",[[750,892],[750,920],[520,920],[520,938]],640,920],
-  ["f5","final-checks","final-validate","ok",[[450,892],[450,938]],450,915],
-  ["f6","final-validate","approve-final","pass",[[450,982],[450,1028]],450,1012],
-  ["f7","final-validate","final-fix","fix",[[535,952],[665,952]],600,952],
-  ["f8","final-validate","final-ask-user","ask-user",[[365,968],[130,968],[130,1028]],250,968],
+  ["f4","final-diagnose","final-triage","ok",[[750,892],[750,920],[520,920],[520,938]],640,920],
+  ["f5","final-checks","final-triage","ok",[[450,892],[450,938]],450,915],
+  ["f6","final-triage","approve-final","pass",[[450,982],[450,1028]],450,1012],
+  ["f7","final-triage","final-fix","fix",[[535,952],[665,952]],600,952],
+  ["f8","final-triage","final-ask-user","ask-user",[[365,968],[130,968],[130,1028]],250,968],
   ["f9","final-fix","final-checks","ok",[[835,960],[880,960],[880,838],[510,838],[510,848]],880,900],
   ["f10","final-fix","final-ask-user","fail",[[720,982],[720,994],[190,994],[190,1028]],580,994],
   ["f11","final-ask-user","final-fix","extra-fix",[[170,1072],[170,1100],[790,1100],[790,982]],620,1100],
@@ -352,20 +352,20 @@ const D = {
     note:"Resume comes first: on an existing run, each task resumes at the stage its status implies, and a live agent terminal is collected, never re-spawned. fail means one of these: the epic is not approved, there is a dependency cycle, a depends-on id is unknown, or orch/<run> or run-base is missing." },
   "dispatch": { who:"implementation-orchestrator (inline)", cwd:"main tree", in:["state.json task table"], out:["worktree <worktree.dir>/<project>/<run>/<T>","tasks.<T>.base-ref, .worktree","hook event setup"], next:"ok → implement · none-left → final-review · stuck / setup-failed / fail → ask-user", resume:"rerun",
     note:"Picks one task at a time: the lowest-id pending task whose depends-on are all done. orch-worktree create branches orch-task/<run>/<T> from the current orch/<run> tip. It then runs checks.setup (exit 4 → setup-failed) and links the worktree.link paths. stuck: nothing is ready and some task is escalated (ask run-paused). fail: any other create error (ask worktree)." },
-  "implement": { who:"task-implementer", cwd:"task worktree", hooks:"pre-task (before spawn)", in:["packs/task-implementer-{task}.md"], out:["results/{task}.json"], next:"ok → review · fail → validate · setup-failed → ask-user", resume:"collect",
+  "implement": { who:"task-implementer", cwd:"task worktree", hooks:"pre-task (before spawn)", in:["packs/task-implementer-{task}.md"], out:["results/{task}.json"], next:"ok → review · fail → triage · setup-failed → ask-user", resume:"collect",
     note:"A failing blocking pre-task hook gives outcome fail. If the worktree is missing on retry or resume, it is re-created first (exit 4 → setup-failed). blocked, crash, no report and handoff are handled by the retries.yaml agent-failure rules, not by an edge." },
   "review": { who:"skill-reviewer (one spawn per review.task step and round)", cwd:"task worktree", in:["task file","results/{task}.json","task diff: git diff <base-ref> + untracked","tasks.<T>.review pointer {step, round}"], out:["reviews/{task}-s<i>-<skill>.md (round n>1: -r<n>)"], next:"fail → review-fix · next → review (next round or step) · done → checks", resume:"collect",
     note:"An inline loop over orchiestra.json review.task (an empty list goes straight to checks). The skill-reviewer runs the configured skill, grades each finding blocker/major/minor/nit, keeps only findings with file:line evidence and writes a pass/fail verdict (fail = an open blocker or major). The step's tier comes from the step or the routing rules." },
   "review-fix": { who:"fix-agent (one spawn per failing step)", cwd:"task worktree", in:["reviews/{task}-s<i>-<skill>[-r<n>].md","task file"], out:["results/{task}-review-s<i>-r<n>.json"], next:"ok → review · unresolved / fail → ask-user (review-unresolved)", resume:"rerun",
     note:"Fixes the blocker and major findings of one step. It does not consume a fix cycle. With rechecks n, review re-enters for up to n extra rounds that only re-check the previous findings; otherwise it moves to the next step. A finding left not-fixed with needs-user raises review-unresolved." },
-  "checks": { who:"script gate (orchestrator runs the hooks)", cwd:"task worktree", hooks:"post-task: lint, typecheck, test", in:["orchiestra.json checks.*"], out:["logs/{task}-<hook-id>.log","hook events {id, exit, blocking, log}"], next:"ok → validate · fail → diagnose", resume:"rerun",
+  "checks": { who:"script gate (orchestrator runs the hooks)", cwd:"task worktree", hooks:"post-task: lint, typecheck, test", in:["orchiestra.json checks.*"], out:["logs/{task}-<hook-id>.log","hook events {id, exit, blocking, log}"], next:"ok → triage · fail → diagnose", resume:"rerun",
     note:"The orchestrator is the only process that logs hook events. fail means a blocking hook exited non-zero." },
-  "diagnose": { who:"log-analyzer", cwd:"task worktree", in:["logs/{task}-*.log","results/{task}.json"], out:["analysis/{task}-<hook-id>.json"], next:"ok → validate", resume:"rerun",
-    note:"One spawn reads all failing logs. Each analysis is {check, location, probable-cause, owner}. The owner (implementer, fix, user or flaky) drives the validate rules." },
-  "validate": { who:"implementation-orchestrator (inline)", cwd:"main tree", in:["results/{task}.json","hook events","analysis/{task}-*.json","task counters"], out:["decision event"], next:"pass → merge · fix → fix · rerun-checks → checks · retry → implement · ask-user → ask-user", resume:"rerun", limit:"fix-cycle needs tasks.<T>.cycles < fix-limit (1)",
-    note:"retries.yaml rule-set task-validation, first match wins. See the table below the graph." },
-  "fix": { who:"fix-agent", cwd:"task worktree", in:["analysis/{task}-*.json (owner fix | implementer)","task file"], out:["results/{task}-fix-{n}.json"], next:"ok → checks · fail → validate", resume:"rerun", limit:"counter tasks.<T>.cycles, +1 on every entry",
-    note:"This is the check-fix stage; review fixes use review-fix and do not count here. There is no exhausted edge: validate checks the bound before it sends the task here. Each finding is reported as fixed, not-fixed or disputed." },
+  "diagnose": { who:"log-analyzer", cwd:"task worktree", in:["logs/{task}-*.log","results/{task}.json"], out:["analysis/{task}-<hook-id>.json"], next:"ok → triage", resume:"rerun",
+    note:"One spawn reads all failing logs. Each analysis is {check, location, probable-cause, owner}. The owner (implementer, fix, user or flaky) drives the triage rules." },
+  "triage": { who:"implementation-orchestrator (inline)", cwd:"main tree", in:["results/{task}.json","hook events","analysis/{task}-*.json","task counters"], out:["decision event"], next:"pass → merge · fix → fix · rerun-checks → checks · retry → implement · ask-user → ask-user", resume:"rerun", limit:"fix-cycle needs tasks.<T>.cycles < fix-limit (1)",
+    note:"retries.yaml rule-set task-triage, first match wins. See the table below the graph." },
+  "fix": { who:"fix-agent", cwd:"task worktree", in:["analysis/{task}-*.json (owner fix | implementer)","task file"], out:["results/{task}-fix-{n}.json"], next:"ok → checks · fail → triage", resume:"rerun", limit:"counter tasks.<T>.cycles, +1 on every entry",
+    note:"This is the check-fix stage; review fixes use review-fix and do not count here. There is no exhausted edge: triage checks the bound before it sends the task here. Each finding is reported as fixed, not-fixed or disputed." },
   "merge": { who:"script gate: orch-worktree merge {run} {task}", cwd:"task worktree", in:["task worktree"], out:["commit \"<T>: <title>\"","--no-ff merge into orch/<run>"], next:"ok → task-done · conflict / fail → ask-user", resume:"rerun (idempotent)",
     note:"Exit codes: 0 merged; 3 conflict (the merge is aborted, ask merge-conflict); 1 any other error (ask merge-failed). Only this script commits; agents never do." },
   "task-done": { who:"implementation-orchestrator (inline)", cwd:"main tree", hooks:"post-review (non-blocking)", in:[], out:["orch-worktree remove <run> <T>","status done"], next:"ok → dispatch", resume:"rerun",
@@ -376,11 +376,11 @@ const D = {
     note:"Step 0 is the built-in final-reviewer, which checks the epic acceptance criteria. Then each review.final step runs as a skill-reviewer on the whole epic diff, with the same verdict and recheck rules as task review. The first entry runs orch-worktree create <run> final from the orch/<run> tip after the last task merge (recorded under state .final, not .tasks; exit 4 → setup-failed). Later entries reuse the worktree." },
   "final-review-fix": { who:"fix-agent (one spawn per failing step)", cwd:"final worktree", in:["the failing report in reviews/"], out:["results/epic-review-s<i>-r<n>.json"], next:"ok → final-review · unresolved / fail → final-ask-user (review-unresolved)", resume:"rerun",
     note:"Edits the final worktree directly. It does not use cycles.final-fix." },
-  "final-checks": { who:"script gate (orchestrator runs the hooks)", cwd:"final worktree", hooks:"post-epic: build, test-epic", in:["orchiestra.json checks.*"], out:["logs/epic-<hook-id>.log"], next:"ok → final-validate · fail → final-diagnose", resume:"rerun",
+  "final-checks": { who:"script gate (orchestrator runs the hooks)", cwd:"final worktree", hooks:"post-epic: build, test-epic", in:["orchiestra.json checks.*"], out:["logs/epic-<hook-id>.log"], next:"ok → final-triage · fail → final-diagnose", resume:"rerun",
     note:"Runs in the final worktree after the final review loop is done, and again after every final-fix." },
-  "final-diagnose": { who:"log-analyzer", cwd:"final worktree", in:["logs/epic-*.log"], out:["analysis/epic-<hook-id>.json"], next:"ok → final-validate", resume:"rerun" },
-  "final-validate": { who:"implementation-orchestrator (inline)", cwd:"main tree", in:["post-epic hook events","analysis/epic-*.json"], out:["decision event"], next:"pass → approve-final · fix → final-fix · ask-user → final-ask-user", resume:"rerun", limit:"final-fix needs cycles.final-fix < cycles.final-limit (1)",
-    note:"retries.yaml rule-set final-validation: pass, needs-user, final-fix, otherwise ask-user cycles-exhausted." },
+  "final-diagnose": { who:"log-analyzer", cwd:"final worktree", in:["logs/epic-*.log"], out:["analysis/epic-<hook-id>.json"], next:"ok → final-triage", resume:"rerun" },
+  "final-triage": { who:"implementation-orchestrator (inline)", cwd:"main tree", in:["post-epic hook events","analysis/epic-*.json"], out:["decision event"], next:"pass → approve-final · fix → final-fix · ask-user → final-ask-user", resume:"rerun", limit:"final-fix needs cycles.final-fix < cycles.final-limit (1)",
+    note:"retries.yaml rule-set final-triage: pass, needs-user, final-fix, otherwise ask-user cycles-exhausted." },
   "final-fix": { who:"fix-agent (one spawn)", cwd:"final worktree", in:["analysis/epic-*.json (owner fix | implementer)"], out:["results/epic-fix-{n}.json"], next:"ok → final-checks · fail → final-ask-user", resume:"rerun", limit:"counter cycles.final-fix, +1 on every entry",
     note:"Fixes failing epic checks. It edits the final worktree directly; no task worktrees are used here." },
   "final-ask-user": { who:"user gate (escalation.ask)", cwd:"—", in:["escalation","evidence"], out:["decision"], next:"extra-fix → final-fix · edited → final-checks · continue → final-review · accept → approve-final · replan / abort → end", resume:"ask",
@@ -489,7 +489,7 @@ function showDetail(id) {
     </dl>`;
 }
 G1 = build(document.getElementById("graph"), "g1", showDetail);
-showDetail("validate");
+showDetail("triage");
 
 /* ---------- section 2: worked example ---------- */
 // node: where the step ends; e: edges taken in this step; c: counters after the step
@@ -507,12 +507,12 @@ const S = [
   { task:"T-001", node:"review", e:["e9"], out:"done → checks", title:"Review T-001",
     say:"review.task has one step: code-review (args high). A skill-reviewer runs it on the T-001 diff, finds nothing above minor and writes verdict pass. No steps are left, so review reports done.",
     files:["reviews/T-001-s1-code-review.md"], c:{}, ev:["spawn skill-reviewer (s1)","report pass"] },
-  { task:"T-001", node:"checks", e:["e10"], out:"ok → validate", title:"Checks T-001",
+  { task:"T-001", node:"checks", e:["e10"], out:"ok → triage", title:"Checks T-001",
     say:"lint, typecheck and test run in the T-001 worktree. All exit 0.",
     files:["logs/T-001-lint.log","logs/T-001-typecheck.log","logs/T-001-test.log"], c:{}, ev:["hook lint 0","hook typecheck 0","hook test 0"] },
-  { task:"T-001", node:"validate", e:["e13"], out:"pass → merge", title:"Validate T-001",
+  { task:"T-001", node:"triage", e:["e13"], out:"pass → merge", title:"Triage T-001",
     say:"Rule pass: the result is ok, the checks are green and the verdict is pass.",
-    files:[], c:{}, ev:["decision task-validation pass"] },
+    files:[], c:{}, ev:["decision task-triage pass"] },
   { task:"T-001", node:"merge", e:["e21"], out:"ok → task-done", title:"Merge T-001",
     say:"orch-worktree merge commits \"T-001: Redis client and config\" in the worktree and merges it --no-ff into orch/<run>.",
     files:["commit on orch/<run>"], c:{}, ev:["stage-exit ok"] },
@@ -528,12 +528,12 @@ const S = [
   { task:"T-002", node:"review-fix", e:["e9c","e9"], out:"ok → review → done → checks", title:"Review fix for T-002",
     say:"One fix-agent spawn moves the limiter after the auth middleware and keys on the authenticated key id. It reports F-1 as fixed. The step has rechecks 0, so there is no second round: review advances past the last step and reports done. No fix cycle is used.",
     files:["results/T-002-review-s1-r1.json"], c:{}, ev:["spawn fix-agent","report fixed","stage-exit done"] },
-  { task:"T-002", node:"checks", e:["e10"], out:"ok → validate", title:"Checks T-002",
+  { task:"T-002", node:"checks", e:["e10"], out:"ok → triage", title:"Checks T-002",
     say:"lint, typecheck and test run on the fixed code. All are green.",
     files:["logs/T-002-*.log"], c:{}, ev:["hook ×3 exit 0"] },
-  { task:"T-002", node:"validate", e:["e13"], out:"pass → merge", title:"Validate T-002",
+  { task:"T-002", node:"triage", e:["e13"], out:"pass → merge", title:"Triage T-002",
     say:"Rule pass: the result is ok and the blocking checks are green. The review finding was handled earlier, in the review loop.",
-    files:[], c:C1, ev:["decision task-validation pass"] },
+    files:[], c:C1, ev:["decision task-triage pass"] },
   { task:"T-002", node:"task-done", e:["e21","e23"], out:"ok → task-done → dispatch", title:"Merge T-002, done",
     say:"Merged into orch/<run> and the worktree is removed. T-003 and T-004 now both depend only on finished tasks.",
     files:["commit on orch/<run>"], c:C1, ev:["stage-exit ok","status done"] },
@@ -543,16 +543,16 @@ const S = [
   { task:"T-003", node:"checks", e:["e11"], out:"fail → diagnose", bad:1, title:"Checks T-003: test fails",
     say:"lint and typecheck pass. test exits 1: an integration test times out while connecting to Redis.",
     files:["logs/T-003-test.log"], c:C1, ev:["hook test exit 1 (blocking)"] },
-  { task:"T-003", node:"diagnose", e:["e12"], out:"ok → validate", title:"Diagnose T-003",
+  { task:"T-003", node:"diagnose", e:["e12"], out:"ok → triage", title:"Diagnose T-003",
     say:"log-analyzer finds that the Redis test container was still starting when the first test connected. The code is fine: owner flaky.",
     files:["analysis/T-003-test.json"], c:C1, ev:["spawn log-analyzer","report"] },
-  { task:"T-003", node:"validate", e:["e15"], out:"rerun-checks → checks", title:"Validate T-003: flaky",
+  { task:"T-003", node:"triage", e:["e15"], out:"rerun-checks → checks", title:"Triage T-003: flaky",
     say:"The flaky rule matches: owner flaky, no reruns yet, and no blocker or major open. Checks run once more, and no fix cycle is used.",
-    files:[], c:C2, ev:["decision task-validation flaky"] },
+    files:[], c:C2, ev:["decision task-triage flaky"] },
   { task:"T-003", node:"task-done", e:["e10","e13","e21","e23"], out:"pass → merge → task-done → dispatch", title:"T-003 green, merged",
-    say:"On the rerun the tests pass. validate passes, and T-003 is merged and done.",
+    say:"On the rerun the tests pass. triage passes, and T-003 is merged and done.",
     files:["logs/T-003-test.log (rerun)","commit on orch/<run>"], c:C2, ev:["hook test exit 0","decision pass","status done"] },
-  { task:"T-004", node:"validate", e:["e3","e6","e9","e10","e13"], out:"pass → merge", title:"T-004 implemented and passing",
+  { task:"T-004", node:"triage", e:["e3","e6","e9","e10","e13"], out:"pass → merge", title:"T-004 implemented and passing",
     say:"T-004 (429 responses and Retry-After) was branched before T-003 merged, so its worktree base is the T-002 merge. Implementation, review and checks all pass on the first try.",
     files:["results/T-004.json","reviews/T-004-s1-code-review.md"], c:C2, ev:["spawn ×3","hook ×3 exit 0","decision pass"] },
   { task:"T-004", node:"merge", e:["e22"], out:"conflict → ask-user", bad:1, title:"Merge T-004: conflict",
@@ -582,9 +582,9 @@ const S = [
   { task:"epic", node:"final-review", e:["f1"], out:"done → final-checks", title:"Final review: re-check passes",
     say:"The skill-reviewer re-checks only F-1 (round 2, report suffix -r2). It is closed, the verdict is pass and no steps are left.",
     files:["reviews/epic-s1-ponytail-review-r2.md"], c:C3, ev:["spawn skill-reviewer (s1, r2)","report pass"] },
-  { task:"epic", node:"final-checks", e:["f5"], out:"ok → final-validate", title:"Final checks and validate",
-    say:"build and test-epic pass in the final worktree. final-validate matches pass.",
-    files:["logs/epic-build.log","logs/epic-test-epic.log"], c:C3, ev:["hook build 0","hook test-epic 0","decision final-validation pass"] },
+  { task:"epic", node:"final-checks", e:["f5"], out:"ok → final-triage", title:"Final checks and triage",
+    say:"build and test-epic pass in the final worktree. final-triage matches pass.",
+    files:["logs/epic-build.log","logs/epic-test-epic.log"], c:C3, ev:["hook build 0","hook test-epic 0","decision final-triage pass"] },
   { task:"epic", node:"approve-final", e:["f6","f14"], out:"approved → integrate", title:"Approve final",
     say:"The launcher shows you the review verdicts, the open minor findings (none), the task table and the branch orch/<run>. You approve.",
     files:["gate file + .decision.md"], c:C3, ev:["approval approved"] },
