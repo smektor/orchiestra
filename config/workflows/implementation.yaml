@@ -172,7 +172,7 @@ stages:
   - id: final-review
     cwd: final                             # first entry: `orch-worktree create <run> final` (idempotent afterwards)
     agent: final-reviewer                  # inline loop by implementation-orchestrator: step 0 = built-in final-reviewer
-                                           # (epic acceptance criteria), then review.final steps (skill-reviewer, scope epic)
+                                           # (epic acceptance criteria met, nothing unexpected), then review.final steps (skill-reviewer, scope epic)
     inputs: orchiestra.json `.review.final`, .final.review pointer, epic.md, results/*.json
     outputs: .orchiestra/runs/{run}/reviews/epic-final-reviewer.md, reviews/epic-s<i>-<skill>[-r<n>].md
     resume: collect                        # continue from .final.review {step, round}

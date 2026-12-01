@@ -147,7 +147,7 @@ a higher layer's list **replaces** the lower one). A step is `{skill, args?, rec
    `review-unresolved` (`continue` accepts it and advances to the next step).
 3. After the last step the task goes on to `checks` / `triage`.
 4. **Final phase** (stage `final-review`, in the `final` worktree on `git diff <run-base>..orch/<run>`): step 0 is the
-   built-in `final-reviewer` (epic acceptance criteria), then the `review.final` steps, with the same fail → fix →
+   built-in `final-reviewer` (epic acceptance criteria met, nothing unexpected), then the `review.final` steps, with the same fail → fix →
    recheck rules. Final review fixes edit the `final` worktree directly.
 5. **Tier**: a step's `tier` if set, else the routing rules (guidance judged by the orchestrator when `routing.judgement` is `on`).
 

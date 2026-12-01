@@ -222,7 +222,7 @@ Paths relative to `.orchiestra/runs/<run>/` unless starting with `.orchiestra/`.
 | `ask-user` | gate: user | `escalation`, task id, evidence | decision | see options table (`continue`→review) |
 | `final-checks` | script gate, hooks `post-epic` (default build, test-epic) in the `final` worktree | `.checks` | `logs/epic-<hook-id>.log` | ok→final-triage · fail→final-diagnose |
 | `final-diagnose` | log-analyzer | `logs/epic-*.log` | `analysis/epic-<hook-id>.json` | ok→final-triage |
-| `final-review` | inline loop, cwd `final` (created on first entry): step 0 = built-in final-reviewer (epic acceptance criteria), then one skill-reviewer spawn per `review.final` step and round | plan, all results, `git diff <run-base>` in the final worktree, `.final.review` pointer | `reviews/epic-final-reviewer.md`, `reviews/epic-s<i>-<skill>[-r<n>].md` | fail→final-review-fix · next→final-review · done→final-checks · setup-failed→final-ask-user |
+| `final-review` | inline loop, cwd `final` (created on first entry): step 0 = built-in final-reviewer (epic acceptance criteria met, nothing unexpected), then one skill-reviewer spawn per `review.final` step and round | plan, all results, `git diff <run-base>` in the final worktree, `.final.review` pointer | `reviews/epic-final-reviewer.md`, `reviews/epic-s<i>-<skill>[-r<n>].md` | fail→final-review-fix · next→final-review · done→final-checks · setup-failed→final-ask-user |
 | `final-review-fix` | fix-agent, one spawn per failing step, edits the `final` worktree directly | the failing report | `results/epic-review-s<i>-r<n>.json` | ok→final-review · unresolved/fail→final-ask-user `review-unresolved` |
 | `final-triage` | orchestrator (inline), `final-triage` | post-epic hooks | decision event | pass→approve-final · fix→final-fix · ask-user→final-ask-user |
 | `final-fix` | fix-agent, ONE spawn from the epic check analyses, **in the `final` worktree** (`--task final`); counter `cycles.final-fix` | `analysis/epic-*.json` | `results/epic-fix-{n}.json` | ok→final-checks · fail→final-ask-user |
@@ -286,7 +286,7 @@ sequenceDiagram
     IO->>G: merge T-002, no conflict, then remove
     IO->>ST: dispatch reports none-left, stage final-review
     IO->>G: orch-worktree create run final (first final-review entry, setup and links like a task)
-    IO->>H: orch-spawn final-reviewer (step 0, epic acceptance criteria)
+    IO->>H: orch-spawn final-reviewer (step 0, epic acceptance criteria met, nothing unexpected)
     IO->>H: orch-spawn skill-reviewer scope epic per review.final step
     RV-->>IO: done reviews/epic-s1-ponytail-review.md, verdict pass
     IO->>HK: post-epic hooks build, test-epic in the final worktree
