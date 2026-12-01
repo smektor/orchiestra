@@ -40,7 +40,8 @@ orch-config diff  orchiestra.json                              --layer user     
 
 Both print a unified diff of the effective config (`effective config unchanged` if none), write atomically, write nothing
 with `--dry-run`, and warn when the key is not in the system file (typo guard). The `/orch-setup` (user layer) and
-`/orch-project-setup` (project/local) skills write through `orch-config set`.
+`/orch-project-setup` (project/local) skills write through `orch-config set`. Beginner walkthrough of the global
+settings: [global-setup.md](global-setup.md).
 
 Agents read config **only** through `orch-config get`. The project is the nearest ancestor containing `.orchiestra/`
 (or `ORCH_PROJECT`); the system dir is `ORCH_HOME` → `~/.config/orchiestra` → `<repo>/config`; the user dir is `ORCH_USER_HOME` → `${XDG_CONFIG_HOME:-~/.config}/orchiestra-user`.

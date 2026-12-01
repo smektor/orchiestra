@@ -9,33 +9,108 @@ templates and a few bash scripts (deps: `bash`, `jq`, `hc`) that apply them. Eve
 
 ## Quickstart
 
+**1. Install.** The installer checks prerequisites, detects runtimes, shows the plan, asks once and runs doctor.
+Preview every write without changing anything:
+
 ```bash
-# 1. install: checks prerequisites, detects runtimes, shows the plan, asks once, runs doctor
-scripts/install.sh --dry-run               # shows every write, changes nothing
-scripts/install.sh                         # nothing outside the repo is written without your yes (or --yes)
-
-# 2. settings (inside Claude Code) — guided, every write previewed and confirmed
-/orch-setup                                # global defaults (user layer ~/.config/orchiestra-user/)
-/orch-project-setup                        # in a repo: creates .orchiestra/, checks, worktree, review, limits
-
-# 3. work (inside Claude Code, in the project)
-/orch-plan "add OAuth login"               # → .orchiestra/plans/<epic>/epic.md + tasks/T-NNN.md after your approvals
-/orch-implement <epic-id>                  # → code per task in its own worktree, reviews, checks, final review, your approval
-
-# 4. when the run ends: the result is on branch orch/<run> — YOU merge it
-git merge orch/<run>                       # orchiestra never touches your branch
+scripts/install.sh --dry-run
 ```
+
+Install (nothing outside the repo is written without your yes, or `--yes`):
+
+```bash
+scripts/install.sh
+```
+
+**2. Settings** (inside Claude Code; guided, every write previewed and confirmed). Global defaults, stored in the user
+layer `~/.config/orchiestra-user/`:
+
+```
+/orch-setup
+```
+
+Then, in a repo: creates `.orchiestra/` and sets checks, worktree, review and limits:
+
+```
+/orch-project-setup
+```
+
+**3. Work** (inside Claude Code, in the project). Plan a feature; after your approvals it produces
+`.orchiestra/plans/<epic>/epic.md` + `tasks/T-NNN.md`:
+
+```
+/orch-plan "add OAuth login"
+```
+
+Implement it: code per task in its own worktree, reviews, checks, final review, your approval:
+
+```
+/orch-implement <epic-id>
+```
+
+**4. Merge.** When the run ends the result is on branch `orch/<run>`; Orchiestra never touches your branch, **you**
+merge it:
+
+```bash
+git merge orch/<run>
+```
+
+New to Orchiestra? [docs/global-setup.md](docs/global-setup.md) explains every `/orch-setup` step with examples.
 
 ### Manual setup
 
+What `install.sh` runs per runtime; preview first (add `--runtime R` to limit it to one runtime):
+
 ```bash
-scripts/apply-system.sh --dry-run|--yes [--runtime R]   # what install.sh runs per runtime
-scripts/doctor.sh                                       # validate config, tools, rendered agents, skills
+scripts/apply-system.sh --dry-run
+```
+
+Then apply:
+
+```bash
+scripts/apply-system.sh --yes
+```
+
+Validate config, tools, rendered agents and skills:
+
+```bash
+scripts/doctor.sh
+```
+
+Go to your project:
+
+```bash
 cd ~/code/my-project
-<orchiestra>/scripts/project-init.sh .                  # creates .orchiestra/, detects lint/typecheck/test/build checks
-$EDITOR .orchiestra/orchiestra.json                     # or: orch-config set orchiestra.json <key> <json> --layer project
-<orchiestra>/scripts/project-override.sh agents/task-implementer.md --patch   # optional per-project tweak
-<orchiestra>/scripts/apply-system.sh --project .                              # render project agents
+```
+
+Create `.orchiestra/` and detect the lint/typecheck/test/build checks:
+
+```bash
+<orchiestra>/scripts/project-init.sh .
+```
+
+Edit the project settings by hand:
+
+```bash
+$EDITOR .orchiestra/orchiestra.json
+```
+
+or through `orch-config`:
+
+```bash
+orch-config set orchiestra.json <key> <json> --layer project
+```
+
+Optional per-project tweak of an agent:
+
+```bash
+<orchiestra>/scripts/project-override.sh agents/task-implementer.md --patch
+```
+
+Render the project agents:
+
+```bash
+<orchiestra>/scripts/apply-system.sh --project .
 ```
 
 Requirements: `bash`, `jq`, `hc` (herdr core), `git`, Claude Code; `mcptoon` to register the skills (skipped with a
@@ -99,12 +174,44 @@ Per project (created by `project-init.sh`): `.orchiestra/orchiestra.json`, `plan
 
 ## Everyday tools
 
+Which layer wins for a file:
+
 ```bash
-orch-config explain policies/routing.yaml    # which layer wins
-orch-config set orchiestra.json limits.fix-cycles-per-task 2 --layer project --dry-run   # preview a layered write
-orch-state show <run> --events 20            # state + recent events
-orch-state resume <run>                      # next stage, per-task status/worktree/terminal (never increments)
-orch-reap <run> --terminal <addr>            # free a collected child terminal (a bare `orch-reap <run>` is refused)
-hc ls --label orch.run=<run>                 # live sessions of a run
-scripts/doctor.sh --project .                # validate system + project config
+orch-config explain policies/routing.yaml
+```
+
+Preview a layered write:
+
+```bash
+orch-config set orchiestra.json limits.fix-cycles-per-task 2 --layer project --dry-run
+```
+
+State and recent events of a run:
+
+```bash
+orch-state show <run> --events 20
+```
+
+Next stage and per-task status/worktree/terminal (never increments counters):
+
+```bash
+orch-state resume <run>
+```
+
+Free a collected child terminal (a bare `orch-reap <run>` is refused):
+
+```bash
+orch-reap <run> --terminal <addr>
+```
+
+Live sessions of a run:
+
+```bash
+hc ls --label orch.run=<run>
+```
+
+Validate system + project config:
+
+```bash
+scripts/doctor.sh --project .
 ```
