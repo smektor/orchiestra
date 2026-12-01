@@ -47,8 +47,8 @@ Undo the install with `scripts/apply-system.sh --uninstall --yes`.
    `orch-task/<run>/<T>`, created under `~/.cache/orchiestra/worktrees/<project>/<run>/`, outside your project; `checks.setup`
    installs dependencies in each new worktree and `worktree.link` symlinks e.g. `node_modules`). Per task: implement → skill review (the `review.task` steps; each failing step gets one fix) → checks (lint/typecheck/test) →
    triage → fix (default 1 cycle) → `orch-worktree merge` into the integration branch `orch/<run>` → done;
-   then epic checks, final review (built-in final-reviewer, then the `review.final` steps) and fixes in one `final` worktree, *your approval*, integrate, memory update,
-   retrospective. Agents never commit — the
+   then epic checks, final review (built-in final-reviewer, then the `review.final` steps) and fixes in one `final` worktree, *your approval*, integrate, memory update.
+   Agents never commit — the
    script does — and **you merge `orch/<run>`** into your branch at the end.
    See [docs/flows/implementation.md](docs/flows/implementation.md).
 3. **Decisions are policies, not improvisation** — splitting, handoff, retries and review-step
@@ -70,7 +70,7 @@ docs/flows/                   planning.md, planning.html, implementation.md, imp
 docs/decision-algorithm.md    policies as one algorithm, worked examples
 docs/config-reference.md      file kinds, keys, layer resolution, overriding
 docs/herdr.md                 labels, naming, spawn flags, reaping, tracking sessions, messages, counters
-docs/extending.md             add agent / review skill / runtime / hook / policy rule; flow-improver proposals
+docs/extending.md             add agent / review skill / runtime / hook / policy rule; workflow metrics (orch-metrics)
 docs/briefs/                  bootstrap slice briefs and reports (build history)
 config/
   orchiestra.json             global settings
@@ -88,7 +88,7 @@ scripts/                      apply-system.sh  project-init.sh  project-override
 
 Per project (created by `project-init.sh`): `.orchiestra/orchiestra.json`, `plans/` (committed epics and tasks),
 `runs/` (state, events, reviews, logs — gitignored), `worktrees/` (legacy in-tree location, still gitignored; worktrees now live under `worktree.dir`),
-`proposals/` (flow-improver), `local/` (gitignored tweaks).
+`local/` (gitignored tweaks).
 
 ## Everyday tools
 

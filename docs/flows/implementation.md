@@ -81,7 +81,6 @@ flowchart TD
     approve_final{{"approve-final<br/>gate: user<br/>skip-if not approval.final"}}
     integrate{{"integrate<br/>gate: script<br/>orch-worktree merge run final"}}
     memory_update["memory-update<br/>memory-manager"]
-    retro["retrospective<br/>flow-improver"]
     end_([end])
 
     start -->|ok| dispatch
@@ -156,10 +155,8 @@ flowchart TD
     integrate -->|ok| memory_update
     integrate -->|conflict| final_ask
     integrate -->|fail| final_ask
-    memory_update -->|ok| retro
-    memory_update -->|fail| retro
-    retro -->|ok| end_
-    retro -->|fail| end_
+    memory_update -->|ok| end_
+    memory_update -->|fail| end_
 ```
 
 Note there is no `exhausted` edge on `fix` / `final-fix`: the bound is checked by `retries.yaml` **before** the stage is
@@ -229,8 +226,7 @@ Paths relative to `.orchiestra/runs/<run>/` unless starting with `.orchiestra/`.
 | `final-ask-user` | gate: user | — | decision | extra-fix→final-fix · edited→final-checks · continue→final-review · accept→approve-final · replan/abort→end |
 | `approve-final` | gate: user (skipped if `approval.final` false) | review verdicts, open minors, skipped tasks, branch `orch/<run>` | approval event | approved→integrate · rejected→final-ask-user |
 | `integrate` | script gate `orch-worktree merge {run} final` | `final` worktree | final fixes committed into `orch/<run>`; worktree removed | ok→memory-update · conflict/fail→final-ask-user |
-| `memory-update` | memory-manager | epic.md, results, review reports (counts only), analysis, decision events | `results/memory.md` | ok/fail→retrospective |
-| `retrospective` | flow-improver | `events.jsonl`, `state.json` | `.orchiestra/proposals/<date>-<slug>.md` | ok/fail→end (status done; the user is told to merge `orch/<run>`) |
+| `memory-update` | memory-manager | epic.md, results, review reports (counts only), analysis, decision events | `results/memory.md` | ok/fail→end (status done; the user is told to merge `orch/<run>`) |
 
 Names of context files: handoffs `handoffs/<role>[-<task>]-<n>.md`; packs `packs/<role>-<task>.md` (e.g.
 `packs/task-implementer-T-003.md`, `packs/skill-reviewer-T-003.md`) or `packs/<role>.md`.
@@ -293,7 +289,7 @@ sequenceDiagram
     IO->>U: gate approve-final (review verdicts, open minors, branch orch/run)
     U-->>IO: approved
     IO->>G: integrate: orch-worktree merge run final, then remove
-    IO->>H: orch-spawn memory-manager, then flow-improver (--stage retrospective)
+    IO->>H: orch-spawn memory-manager (--stage memory-update)
     IO->>ST: status done
     IO->>U: done, merge branch orch/run into your branch when ready
 ```

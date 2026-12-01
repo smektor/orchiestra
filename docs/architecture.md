@@ -102,7 +102,7 @@ Frontmatter is **flat `key: value`** (one line each, comma lists) so bash/awk ca
 Roles (ids): planning — `planning-orchestrator, requirements-analyst, code-researcher,
 planning-architect, task-designer, task-validator`; implementation — `implementation-orchestrator,
 task-implementer, skill-reviewer, fix-agent, log-analyzer, final-reviewer`;
-shared — `memory-manager, flow-improver`. Reviews are not agents per concern: `skill-reviewer` runs one
+shared — `memory-manager`. Reviews are not agents per concern: `skill-reviewer` runs one
 configured review skill per step (`review.task` / `review.final`, §6).
 
 Rendered name in any runtime: `orch-<id>` (e.g. `orch-task-implementer`).
@@ -193,7 +193,7 @@ Placeholders: `{id} {model} {permission_mode} {prompt_file} {tier}`. `prompt-mod
   "review": { "task": [], "final": [] },   // ordered steps {skill, args?, rechecks?, tier?}; a list replaces, never merges
   "hooks": { "pre-task": [], "post-task": ["lint", "typecheck", "test"], "post-epic": ["build", "test-epic"] },
   "herdr": { "enabled": true, "label-prefix": "orch" },
-  "paths": { "state": ".orchiestra/runs", "plans": ".orchiestra/plans", "proposals": ".orchiestra/proposals" }
+  "paths": { "state": ".orchiestra/runs", "plans": ".orchiestra/plans" }
 }
 ```
 Project `.orchiestra/orchiestra.json` deep-merges over this (§1).

@@ -248,11 +248,5 @@ stages:
     inputs: plans/{epic}/epic.md, results/*.json, analysis/*.json, reviews/*.md (counts only), decision events
     outputs: .orchiestra/runs/{run}/results/memory.md
     resume: rerun
-    next: { ok: retrospective, fail: retrospective }   # never blocks completion
+    next: { ok: end, fail: end }           # never blocks completion; run status done, final message tells the user to merge orch/<run>
 
-  - id: retrospective
-    agent: flow-improver                   # writes proposals only; never applies them
-    inputs: .orchiestra/runs/{run}/events.jsonl, state.json
-    outputs: .orchiestra/proposals/{date}-{slug}.md
-    resume: rerun
-    next: { ok: end, fail: end }           # run status done; final message tells the user to merge orch/<run>

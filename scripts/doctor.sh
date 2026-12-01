@@ -19,7 +19,7 @@ for f in "$C"/runtimes/*.json; do
 # routing switch
 [[ "$(jq -r '.routing.judgement // "off"' <<<"$EFF_CFG")" =~ ^(on|off)$ ]] && ok "routing.judgement" || bad "orchiestra.json: routing.judgement must be on|off"
 # agents
-roles="planning-orchestrator requirements-analyst code-researcher planning-architect task-designer task-validator implementation-orchestrator task-implementer skill-reviewer fix-agent log-analyzer final-reviewer memory-manager flow-improver"
+roles="planning-orchestrator requirements-analyst code-researcher planning-architect task-designer task-validator implementation-orchestrator task-implementer skill-reviewer fix-agent log-analyzer final-reviewer memory-manager"
 caps="read write shell web memory delegate skill"
 declare -A ids wfof
 for sub in agents; do for f in "$C/$sub"/*.md "$PL/$sub"/*.md; do

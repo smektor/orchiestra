@@ -136,20 +136,21 @@ session end maps to Claude `SessionEnd`); `--uninstall` removes exactly those gr
    `retries.yaml`, `then.action` must exist in the stage's `next`, and new asks need an `ask-user.options` entry.
 4. `doctor.sh`, then run a task and check the `decision` events: `orch-state show <run> --events 50 | grep decision`.
 
-## flow-improver proposals lifecycle
+## Workflow metrics
 
-`flow-improver` runs as the last stage (`retrospective`) of an implementation run, or on demand on finished runs
-(`status` done/aborted/failed). It **proposes, never applies**.
+`orch-metrics [run …]` prints markdown tables from `events.jsonl` / `state.json` of the given runs (default: every
+run with status done/aborted/failed). It is read-only, deterministic (jq) and never recommends anything:
 
-1. **Analyse** `events.jsonl` / `state.json` of finished runs: retries, escalations, review findings, gate rejections,
-   handoffs, flaky hooks. Rule changes need ≥ 3 finished runs and ≥ 3 evidence rows; fewer runs → metrics only.
-2. **Write** `.orchiestra/proposals/<YYYY-MM-DD>-<slug>.md` with frontmatter `status: proposed`, `target-layer`
-   (project | system | local), `target-file`, `runs`, `metric`, and sections Problem · Evidence · Proposed diff ·
-   Expected effect · Risk / how to revert · Apply with. One proposal = one file = one change. A run summary goes to
-   `<date>-metrics.md`. A duplicate target+rule gets `## Additional evidence` appended to the open proposal.
-3. **Review** (human): read the proposal; check the evidence rows against the cited events.
-4. **Apply** manually using its "Apply with" line — typically `scripts/project-override.sh <file>` (or `--patch`
-   for agents), then apply the diff, then `doctor.sh`. System-layer proposals are changes in this repo.
-5. **Close**: the agent only ever writes `status: proposed` and treats an open proposal as one it must not
-   duplicate. Closing is manual — edit `status:` (suggested convention: `applied` / `rejected`) so it no longer counts as
-   open; the next retrospective measures the metric again.
+| table | from | read it as |
+|---|---|---|
+| Runs | `state.json`, all events | status, tasks, spawns, handoffs, errors per run |
+| Retries / escalations | `spawn` events | extra spawns per agent+task; tier rises (fast < standard < deep) between them |
+| Stage cycles | `stage-enter` | stages entered more than once (fix/review loops, re-validation) |
+| Review steps | `decision` with `policy: review` | per skill: reviews run and blocker/major totals — a skill that never finds anything is a removal candidate |
+| Hooks | `hook` with `exit` | runs, failures, flaky (fail then pass for the same hook+task) |
+| Gate rejections | `approval` with `decision: rejected` | per gate |
+| Context | `handoff`, `cli-compaction` | handoffs per agent; any compaction means the context-limit hook fired too late |
+| Errors | `error` | by agent and reason |
+
+A few runs prove little; look for patterns across several epics before changing anything. To act on a finding,
+change config by hand: `scripts/project-override.sh <file>` (or `--patch` for agents), edit, then `doctor.sh`.

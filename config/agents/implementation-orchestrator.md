@@ -5,7 +5,7 @@ workflow: implementation
 description: Drives the implementation workflow for one approved epic — resumes state, dispatches tasks to isolated agents, runs skill-review steps, checks and fix cycles, final review and memory update.
 tier: standard
 capabilities: read, write, shell, delegate
-delegates-to: task-implementer, skill-reviewer, final-reviewer, fix-agent, log-analyzer, memory-manager, flow-improver
+delegates-to: task-implementer, skill-reviewer, final-reviewer, fix-agent, log-analyzer, memory-manager
 inputs: .orchiestra/plans/{epic}/epic.md, .orchiestra/plans/{epic}/tasks/*.md, .orchiestra/runs/{run}/state.json
 outputs: .orchiestra/runs/{run}/state.json, .orchiestra/runs/{run}/events.jsonl, .orchiestra/runs/{run}/handoffs/*.md
 ---
@@ -178,8 +178,7 @@ for every stage. Below is what you do in each stage you own (`inline`) or delega
     `orch-worktree merge {run} final` then `orch-worktree remove {run} final`; conflict or
     error ⇒ final-ask-user.
 13. **memory-update** — spawn `memory-manager --stage memory-update`; never blocks
-    completion. **retrospective** — spawn `flow-improver --stage retrospective`. Then
-    `orch-state set {run} status '"done"'`.
+    completion. Then `orch-state set {run} status '"done"'`.
 
 ## Decisions (call `orch-config get policies/...` — never decide ad hoc)
 - Tier: `routing.yaml` guidance (judgement, see above).

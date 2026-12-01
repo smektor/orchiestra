@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# orch-metrics [run ...]      workflow metrics as markdown tables (read-only; jq over events.jsonl + state.json)
+#  Default runs: every run whose state.json status is done|aborted|failed. Tables: runs, retries/escalations by agent,
+#  stage cycles, review steps, hooks (flaky = fail then pass for the same hook+task), gate rejections, context, errors.
+#  Numbers only: no thresholds, no recommendations. See docs/extending.md "Workflow metrics".
+set -euo pipefail
+. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
+case "${1:-}" in -h|--help) sed -n '2,5p' "$0" | sed 's/^# \{0,1\}//'; exit 0;; esac
+proj="$(find_project)"; [[ -n "$proj" ]] || die "no .orchiestra/ found above $PWD"
+sdir="$(ORCH_PROJECT="$proj" "$ORCH_REPO/scripts/orch-config" get orchiestra.json | jq -r '.paths.state // ".orchiestra/runs"')"
+root="$proj/$sdir"
+
+runs=("$@")
+if (( ${#runs[@]} == 0 )); then
+  for f in "$root"/*/state.json; do
+    [[ -f "$f" ]] || continue
+    jq -e '.status | tostring | test("^(done|aborted|failed)$")' "$f" >/dev/null && runs+=("$(basename "$(dirname "$f")")")
+  done
+fi
+(( ${#runs[@]} )) || { echo "no finished runs"; exit 0; }
+
+states="$(for r in "${runs[@]}"; do
+  f="$root/$r/state.json"; [[ -f "$f" ]] || die "unknown run: $r"
+  jq -c --arg r "$r" '{run:$r, status:(.status // "?"), tasks:((.tasks // {}) | length)}' "$f"
+done | jq -s .)"
+events="$(for r in "${runs[@]}"; do
+  f="$root/$r/events.jsonl"; if [[ -f "$f" ]]; then jq -c --arg r "$r" '. + {run:$r}' "$f"; fi
+done | jq -s .)"
+
+jq -rn --argjson S "$states" --argjson E "$events" '
+  def table($head; $rows): if ($rows|length)==0 then "_none_\n" else
+    ([$head, ($head|map("---"))] + $rows | map("| " + (map(tostring)|join(" | ")) + " |") | join("\n")) + "\n" end;
+  def cnt(f): map(select(f)) | length;
+  def tier: {"fast":0,"standard":1,"deep":2}[. // ""] // null;
+  def k: (.task // "-");
+
+  "## Runs\n" + table(["run","status","tasks","spawns","handoffs","errors"];
+    $S | map(. as $s | ($E | map(select(.run==$s.run))) as $e |
+      [$s.run, $s.status, $s.tasks, ($e|cnt(.type=="spawn")), ($e|cnt(.type=="handoff")), ($e|cnt(.type=="error"))])),
+
+  "## Retries / escalations by agent\n" + table(["agent","spawns","agent+task chains","retries","tier escalations"];
+    [$E[] | select(.type=="spawn")] | group_by(.agent) | map(
+      (group_by([.run, k])) as $chains |
+      [ (.[0].agent // "?"), length, ($chains|length), ($chains | map(length-1) | add),
+        ($chains | map([.[].data.tier | tier] | [range(1;length) as $i | select(.[$i] != null and .[$i-1] != null and .[$i] > .[$i-1])] | length) | add) ])),
+
+  "## Stage cycles (stages entered more than once in a run)\n" + table(["stage","runs with repeats","max entries in a run","total entries"];
+    [$E[] | select(.type=="stage-enter")] | group_by(.stage) | map(
+      (group_by(.run) | map(length)) as $n | select(($n|max) > 1) |
+      [(.[0].stage // "?"), ($n | map(select(. > 1)) | length), ($n|max), ($n|add)])),
+
+  "## Review steps\n" + table(["skill","reviews","blocker","major","reviews with blocker/major"];
+    [$E[] | select(.type=="decision" and (.data|type)=="object" and .data.policy=="review")] | group_by(.data.skill) | map(
+      [(.[0].data.skill // "?"), length, (map(.data.counts.blocker // 0)|add), (map(.data.counts.major // 0)|add),
+       cnt(((.data.counts.blocker // 0) + (.data.counts.major // 0)) > 0)])),
+
+  "## Hooks\n" + table(["hook","runs","failures","flaky"];
+    [$E[] | select(.type=="hook" and (.data|type)=="object" and .data.exit != null)] | group_by(.data.id) | map(
+      [(.[0].data.id // "?"), length, cnt(.data.exit != 0),
+       (group_by([.run, k]) | map([.[].data.exit] | [range(1;length) as $i | select(.[$i-1] != 0 and .[$i] == 0)] | length) | add)])),
+
+  "## Gate rejections\n" + table(["gate","approvals","rejected"];
+    [$E[] | select(.type=="approval" and (.data|type)=="object")] | group_by(.data.gate // .stage) | map(
+      [(.[0].data.gate // .[0].stage // "?"), length, cnt(.data.decision=="rejected")])),
+
+  "## Context\n" + table(["agent","handoffs","cli-compactions"];
+    [$E[] | select(.type=="handoff" or .type=="cli-compaction")] | group_by(.agent) | map(
+      [(.[0].agent // "?"), cnt(.type=="handoff"), cnt(.type=="cli-compaction")])),
+
+  "## Errors\n" + table(["agent","reason","count"];
+    [$E[] | select(.type=="error")
+      | {a:(.agent // .data.role? // "?"), r:(if (.data|type)=="object" then (.data.reason // .data.what // "?") else (.data // "?") end | tostring)}]
+    | group_by([.a,.r]) | map([.[0].a, .[0].r, length]))
+'

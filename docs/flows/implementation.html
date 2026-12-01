@@ -139,7 +139,7 @@ td.m { font-family: var(--f-mono); font-size: .78rem; white-space: nowrap; }
   <h2 id="g1">Stage graph</h2>
   <div class="split">
     <figure>
-      <svg id="graph" viewBox="0 0 960 1430" role="img" aria-label="Implementation workflow stage graph: a per-task loop of dispatch, implement, review, review-fix, checks, triage, fix, merge and task-done, then epic completion with final review, final review fix, final checks, final fix, approval, integrate, memory update and retrospective. ask-user gates sit on the left."></svg>
+      <svg id="graph" viewBox="0 0 960 1350" role="img" aria-label="Implementation workflow stage graph: a per-task loop of dispatch, implement, review, review-fix, checks, triage, fix, merge and task-done, then epic completion with final review, final review fix, final checks, final fix, approval, integrate and memory update. ask-user gates sit on the left."></svg>
       <figcaption>Top band: the per-task loop, repeated until <code>dispatch</code> finds no task left. Bottom band: epic completion in the <code>final</code> worktree. Fix loops sit to the right; user gates sit to the left. Select a stage for its inputs, outputs, working directory and limits.</figcaption>
     </figure>
     <aside class="panel" id="detail" aria-live="polite"></aside>
@@ -230,7 +230,7 @@ td.m { font-family: var(--f-mono); font-size: .78rem; white-space: nowrap; }
   <p class="lede">This run continues the <a href="planning.html">planning example</a>: epic <code>E-rate-limit</code> with five approved tasks. T-001 is the Redis client. T-002 is the limiter middleware (depends on T-001). T-003 is per-tier config (depends on T-002). T-004 adds 429 responses and <code>Retry-After</code> (depends on T-002). T-005 is the admin endpoint (depends on T-003). Defaults otherwise: one check-fix cycle per task, one final fix round, <code>approval.final</code> on. The run takes these detours: a review fix, a flaky test, a merge conflict and a final-review fix. Review steps come from <code>review.task = [code-review]</code> and <code>review.final = [ponytail-review, rechecks 1]</code>. Step through it with the buttons or the arrow keys.</p>
   <div class="split">
     <figure>
-      <svg id="exgraph" class="ex" viewBox="0 0 960 1430" role="img" aria-label="The same stage graph with the example run's path highlighted step by step."></svg>
+      <svg id="exgraph" class="ex" viewBox="0 0 960 1350" role="img" aria-label="The same stage graph with the example run's path highlighted step by step."></svg>
       <figcaption>Teal edges are the transitions taken so far. The thick ones are the current step; a step can cover several stages when nothing interesting happens.</figcaption>
     </figure>
     <aside class="panel" id="step" aria-live="polite">
@@ -255,7 +255,7 @@ td.m { font-family: var(--f-mono); font-size: .78rem; white-space: nowrap; }
 <script>
 const NS = "http://www.w3.org/2000/svg";
 
-/* ---------- graph data (coordinates on a 960×1430 grid) ---------- */
+/* ---------- graph data (coordinates on a 960×1350 grid) ---------- */
 // k: agent | script | gate | end; pt: runs once per task
 const N = {
   "start":          { x:450, y:40,   k:"agent",  sub:"orchestrator · inline" },
@@ -280,8 +280,7 @@ const N = {
   "approve-final":  { x:450, y:1050, k:"gate",   sub:"user gate" },
   "integrate":      { x:450, y:1140, k:"script", sub:"orch-worktree merge final" },
   "memory-update":  { x:450, y:1230, k:"agent",  sub:"memory-manager" },
-  "retrospective":  { x:450, y:1320, k:"agent",  sub:"flow-improver" },
-  "end":            { x:450, y:1400, k:"end",    sub:"status done", w:110, h:36 },
+  "end":            { x:450, y:1320, k:"end",    sub:"status done", w:110, h:36 },
 };
 // [id, from, to, label, points, labelX, labelY]
 const E = [
@@ -337,8 +336,7 @@ const E = [
   ["f14","approve-final","integrate","approved",[[450,1072],[450,1118]],450,1086],
   ["f17","integrate","final-ask-user","conflict · fail",[[365,1140],[130,1140],[130,1072]],255,1140],
   ["f16","integrate","memory-update","ok",[[450,1162],[450,1208]],450,1185],
-  ["f18","memory-update","retrospective","ok · fail",[[450,1252],[450,1298]],450,1275],
-  ["f19","retrospective","end","ok · fail",[[450,1342],[450,1382]],450,1362],
+  ["f18","memory-update","end","ok · fail",[[450,1252],[450,1302]],450,1277],
 ];
 // stubs to `end` (replan → status replan, abort → status aborted)
 const STUBS = [
@@ -387,10 +385,8 @@ const D = {
     note:"extra-fix adds 1 to cycles.final-limit. accept takes the open findings to approve-final, where they are listed. edited means you changed the final worktree." },
   "approve-final": { who:"user gate", cwd:"—", in:["final review verdicts","open minor findings","task table (incl. skipped)","branch orch/<run>"], out:["approval event"], next:"approved → integrate · rejected → final-ask-user (ask rejected)", resume:"ask", limit:"skip-if not approval.final → approved" },
   "integrate": { who:"script gate: orch-worktree merge {run} final", cwd:"final worktree", in:["final worktree"], out:["final fixes committed into orch/<run>","final worktree removed"], next:"ok → memory-update · conflict / fail → final-ask-user", resume:"rerun" },
-  "memory-update": { who:"memory-manager", cwd:"main tree", in:["plans/{epic}/epic.md","results/*.json","reviews/*.md (counts only)","analysis/*.json","decision events"], out:["results/memory.md"], next:"ok / fail → retrospective", resume:"rerun",
+  "memory-update": { who:"memory-manager", cwd:"main tree", in:["plans/{epic}/epic.md","results/*.json","reviews/*.md (counts only)","analysis/*.json","decision events"], out:["results/memory.md"], next:"ok / fail → end (status done)", resume:"rerun",
     note:"A memory failure never blocks completion." },
-  "retrospective": { who:"flow-improver", cwd:"main tree", in:["events.jsonl","state.json"], out:[".orchiestra/proposals/{date}-{slug}.md"], next:"ok / fail → end (status done)", resume:"rerun",
-    note:"Writes proposals only and never applies them." },
   "end": { who:"terminal", cwd:"—", in:[], out:["results/implementation-result.md"], next:"run status from end-status (done · replan · aborted)", resume:"—",
     note:"The launcher tells you to merge orch/<run> into your branch. The system never touches your branch." },
 };
@@ -591,12 +587,9 @@ const S = [
   { task:"epic", node:"integrate", e:["f16"], out:"ok → memory-update", title:"Integrate",
     say:"orch-worktree merge <run> final commits the final fix into orch/<run>, then the final worktree is removed.",
     files:["commit on orch/<run>"], c:C3, ev:["stage-exit ok"] },
-  { task:"epic", node:"memory-update", e:["f18"], out:"ok → retrospective", title:"Memory update",
-    say:"memory-manager records the auth-before-limiter rule and the flaky Redis test container in Basic Memory.",
-    files:["results/memory.md"], c:C3, ev:["spawn memory-manager","report"] },
-  { task:"epic", node:"retrospective", e:["f19"], out:"ok → end (done)", title:"Retrospective, run done",
-    say:"flow-improver reads events.jsonl and proposes a health check that waits for the test containers. It only writes the proposal. The run ends with status done, and the launcher tells you to merge orch/<run> into your branch.",
-    files:[".orchiestra/proposals/2026-11-30-wait-for-test-containers.md","results/implementation-result.md"], c:C3, ev:["spawn flow-improver","status done"] },
+  { task:"epic", node:"memory-update", e:["f18"], out:"ok → end (done)", title:"Memory update, run done",
+    say:"memory-manager records the auth-before-limiter rule and the flaky Redis test container in Basic Memory. The run ends with status done, and the launcher tells you to merge orch/<run> into your branch.",
+    files:["results/memory.md","results/implementation-result.md"], c:C3, ev:["spawn memory-manager","report","status done"] },
 ];
 
 const G2 = build(document.getElementById("exgraph"), "g2", id => {

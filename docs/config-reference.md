@@ -52,7 +52,7 @@ Agents read config **only** through `orch-config get`. The project is the neares
 | `worktree.dir` | `${XDG_CACHE_HOME:-~/.cache}/orchiestra/worktrees` | where worktrees live: `<dir>/<project-name>/<run>/<T>` (also `_integration`, `final`) — outside the project tree. `${XDG_CACHE_HOME:-~/.cache}`, `$HOME` and `~` are expanded; absent key = this default |
 | `worktree.link` | `[]` | paths (e.g. `node_modules`, `.env`) symlinked from the main tree into each new worktree after setup. JSON arrays are replaced, not merged, across layers |
 | `herdr.enabled`, `herdr.label-prefix` | true, `orch` | herdr integration |
-| `paths.state` / `plans` / `proposals` | `.orchiestra/runs` / `plans` / `proposals` | artifact locations |
+| `paths.state` / `plans` | `.orchiestra/runs` / `plans` | artifact locations |
 
 ### `agents/<id>.md` — agent definitions
 

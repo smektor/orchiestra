@@ -77,10 +77,6 @@ packs:
     include: ["plans/{epic}/epic.md", "decision + approval events (jq filter on events.jsonl)", "planning: results/plan.md + results/research.md", "implementation: results/*.json + reviews/*.md frontmatter (verdict/counts) + analysis/*.json"]
     memory: { query: "existing notes for the epic's modules (to update, not duplicate)", max: 10 }
     never: ["raw diffs", "logs"]
-  flow-improver:
-    include: ["events.jsonl of finished runs", "state.json", "policies/*.yaml"]
-    memory: none
-    never: ["source code"]
   orchestrator:                   # what an orchestrator re-reads after a respawn
     include: ["latest handoffs/<orchestrator id>-<n>.md", "orch-state resume <run>", "workflows/<workflow>.yaml"]
     never: ["agent outputs it has already summarized in state"]
