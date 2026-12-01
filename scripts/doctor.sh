@@ -94,8 +94,24 @@ fi
 # hooks
 if [[ -f "$C/hooks/hooks.json" ]]; then
   while read -r s; do [[ -x "$C/${s%% *}" ]] || bad "hook script missing/not executable: ${s%% *}"; done < <(jq -r '.hooks[].run' "$C/hooks/hooks.json"); fi
-# skills
-for s in orch-plan orch-implement; do [[ -f "$C/skills/$s/SKILL.md" ]] && ok "skill $s" || bad "skill $s missing"; done
+# skills: every config/skills/*/SKILL.md (same discovery as apply-system.sh) must be registered in mcptoon
+reg=""; command -v mcptoon >/dev/null && reg="$(mcptoon skills list --all 2>/dev/null | awk 'NF{print $1}')"
+for f in "$C"/skills/*/SKILL.md; do [[ -f "$f" ]] || continue; s="$(basename "$(dirname "$f")")"; ok "skill $s"
+  [[ -z "$reg" ]] || grep -qxF "$s" <<<"$reg" || wn "skill $s not registered in mcptoon (run scripts/install.sh)"; done
+for s in orch-plan orch-implement; do [[ -f "$C/skills/$s/SKILL.md" ]] || bad "skill $s missing"; done
+# user layer orchiestra.json: valid JSON, keys known to the system file (open maps like runtime.per-agent are {} there)
+UF="$ORCH_USER/orchiestra.json"
+if [[ -f "$UF" ]]; then
+  if ! jq -e . "$UF" >/dev/null 2>&1; then wn "invalid json user:orchiestra.json ($UF)"
+  elif ! unk="$(jq -r --slurpfile s "$C/orchiestra.json" '$s[0] as $sys | [$sys | paths] as $known | def known($q): any($known[]; . == $q);
+      [paths(type != "object" or length == 0) | (map(type == "number") | index(true)) as $i | if $i then .[:$i] else . end]
+      | unique[] | select(.[0] != "$comment") | . as $p
+      | select((known($p) or any(range(1; $p | length) as $k | $p[:$k]; . as $q | known($q) and ($sys | getpath($q) | . == {} or . == null))) | not)
+      | join(".")' "$UF")"; then wn "user:orchiestra.json: key check failed"
+  elif [[ -z "$unk" ]]; then ok "user:orchiestra.json keys"
+  else while read -r k; do wn "user:orchiestra.json: unknown key $k (not in system orchiestra.json)"; done <<<"$unk"
+  fi
+fi
 # rendered sync
 if [[ -L "$HOME/.config/orchiestra" ]]; then
   ORCH_HOME="$C" "$ORCH_REPO/scripts/render-agents.sh" --check 2>&1 | sed 's/^/      /'; [[ ${PIPESTATUS[0]} -eq 0 ]] && ok "rendered agents in sync" || wn "rendered agents out of sync: run apply-system.sh"

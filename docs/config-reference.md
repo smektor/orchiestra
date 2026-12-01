@@ -26,7 +26,21 @@ orch-config path    policies/routing.yaml   # winning file
 orch-config get     orchiestra.json         # effective content (merged JSON / resolved file)
 orch-config explain agents/task-implementer.md   # which layers contribute, and how
 orch-config list [--workflow planning]          # effective agents grouped by flow
+orch-config set   orchiestra.json limits.fix-cycles-per-task 2 --layer project [--dry-run]
+orch-config unset orchiestra.json limits.fix-cycles-per-task   --layer project [--dry-run]
+orch-config diff  orchiestra.json                              --layer user     # effective without vs with the layer
 ```
+
+`set` / `unset` / `diff` work on `*.json` only and need `--layer user|project|local` (`project`/`local` need a
+`.orchiestra/`); `--layer system` is refused — change the repo's `config/` instead. The value is JSON (`2`, `true`,
+`'"pnpm lint"'`, `'{"a":1}'`, `null`); dotted keys address nested objects.
+
+- `set <key> null` writes a `null` into the layer: the key is **deleted from the merged result**, whatever lower layers say.
+- `unset <key>` removes the key from that layer's file only: the value **falls back** to the next lower layer.
+
+Both print a unified diff of the effective config (`effective config unchanged` if none), write atomically, write nothing
+with `--dry-run`, and warn when the key is not in the system file (typo guard). The `/orch-setup` (user layer) and
+`/orch-project-setup` (project/local) skills write through `orch-config set`.
 
 Agents read config **only** through `orch-config get`. The project is the nearest ancestor containing `.orchiestra/`
 (or `ORCH_PROJECT`); the system dir is `ORCH_HOME` → `~/.config/orchiestra` → `<repo>/config`; the user dir is `ORCH_USER_HOME` → `${XDG_CONFIG_HOME:-~/.config}/orchiestra-user`.
@@ -89,10 +103,13 @@ array **before** substitution, so paths with spaces survive), `agent-dir.{system
 | Key | Meaning |
 |---|---|
 | `permission-mode` | `auto` for spawned agents (claude-code); override per agent (frontmatter) or per project (`.orchiestra/runtimes/<id>.json`) |
+| `detect` | binary `install.sh` looks for on `PATH` to decide the runtime is present |
+| `install` | `true` = `apply-system.sh --runtime <id>` has an install adapter (renders agents, merges hooks); `false` = detected but skipped (still usable through `orch-spawn`) |
 | `prompt-mode` | `agent` — the agent is selected by name (`claude --agent orch-{id}`) and `orch-spawn` passes the **effective** agent (system + project layers) inline via `inline-agents-flag`, so project overrides apply in any worktree; `file` — prompt via `{prompt_file}`; `first-message` — prompt prepended to the task |
 
 Shipped: `claude-code` (`claude --agent orch-{id} --model {model} --permission-mode {permission_mode}`, haiku/sonnet/opus,
-renders agents), `pi` (file), `gemini` (EXPERIMENTAL, unverified flags).
+renders agents, `install: true`), `pi` (file), `gemini` (EXPERIMENTAL, unverified flags); both `install: false`.
+`doctor.sh` requires `detect` (string) and `install` (boolean).
 
 ### `workflows/<name>.yaml` — stage graphs
 
@@ -137,9 +154,12 @@ log), `SessionEnd` (logged as type `hook`), `PostToolUse` (`context-limit.sh`: m
 reports), `handoff.md` (`handoffs/<role>[-<task>]-<n>.md`), `state.example.json` (counters, `run-base`, `branch`, per-task
 `worktree` / `base-ref`) — the formats agents fill in.
 
-### `skills/orch-plan`, `skills/orch-implement`
+### `skills/<name>/SKILL.md`
 
-Entry points registered through mcptoon by `apply-system.sh` (skipped if already registered; failures tolerated). Each is a launcher that spawns the orchestrator and relays its gates/questions to the user.
+Every `config/skills/*/SKILL.md` is registered through mcptoon by `apply-system.sh` (skipped if already registered;
+failures tolerated; `doctor.sh` warns on unregistered ones). `orch-plan`, `orch-implement`: launchers that spawn the
+orchestrator and relay its gates/questions. `orch-findings`: read-only findings table. `orch-setup` (user layer) and
+`orch-project-setup` (`.orchiestra/` or `local/`): guided settings walkthroughs; every write is previewed and confirmed.
 
 ## 3. Overriding per project
 

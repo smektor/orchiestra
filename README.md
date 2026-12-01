@@ -10,18 +10,13 @@ templates and a few bash scripts (deps: `bash`, `jq`, `hc`) that apply them. Eve
 ## Quickstart
 
 ```bash
-# 1. install the system layer (symlink ~/.config/orchiestra, link scripts/orch-* into ~/.local/bin,
-#    render agents + herdr templates, merge runtime hooks, register skills)
-scripts/apply-system.sh --dry-run          # shows every write, changes nothing
-scripts/apply-system.sh --yes              # nothing outside the repo is written without --yes
-scripts/doctor.sh                          # validate config, tools, rendered agents
+# 1. install: checks prerequisites, detects runtimes, shows the plan, asks once, runs doctor
+scripts/install.sh --dry-run               # shows every write, changes nothing
+scripts/install.sh                         # nothing outside the repo is written without your yes (or --yes)
 
-# 2. set up a project
-cd ~/code/my-project
-<orchiestra>/scripts/project-init.sh .     # creates .orchiestra/, detects lint/typecheck/test/build checks
-$EDITOR .orchiestra/orchiestra.json        # review "checks" (incl. setup), worktree.link, review steps, limits
-<orchiestra>/scripts/project-override.sh agents/task-implementer.md --patch   # optional per-project tweak
-<orchiestra>/scripts/apply-system.sh --project .                              # render project agents
+# 2. settings (inside Claude Code) — guided, every write previewed and confirmed
+/orch-setup                                # global defaults (user layer ~/.config/orchiestra-user/)
+/orch-project-setup                        # in a repo: creates .orchiestra/, checks, worktree, review, limits
 
 # 3. work (inside Claude Code, in the project)
 /orch-plan "add OAuth login"               # → .orchiestra/plans/<epic>/epic.md + tasks/T-NNN.md after your approvals
@@ -31,11 +26,23 @@ $EDITOR .orchiestra/orchiestra.json        # review "checks" (incl. setup), work
 git merge orch/<run>                       # orchiestra never touches your branch
 ```
 
-Requirements: `bash`, `jq`, `hc` (herdr core), `git`, Claude Code; `mcptoon` to register the two skills (skipped with a
+### Manual setup
+
+```bash
+scripts/apply-system.sh --dry-run|--yes [--runtime R]   # what install.sh runs per runtime
+scripts/doctor.sh                                       # validate config, tools, rendered agents, skills
+cd ~/code/my-project
+<orchiestra>/scripts/project-init.sh .                  # creates .orchiestra/, detects lint/typecheck/test/build checks
+$EDITOR .orchiestra/orchiestra.json                     # or: orch-config set orchiestra.json <key> <json> --layer project
+<orchiestra>/scripts/project-override.sh agents/task-implementer.md --patch   # optional per-project tweak
+<orchiestra>/scripts/apply-system.sh --project .                              # render project agents
+```
+
+Requirements: `bash`, `jq`, `hc` (herdr core), `git`, Claude Code; `mcptoon` to register the skills (skipped with a
 warning if absent). Make sure `~/.local/bin` is on `PATH` (doctor warns otherwise). Spawned agents are Claude Code sessions
 started as `claude --agent orch-<id> --permission-mode auto`; change the mode per agent or per project (see
 [config-reference](docs/config-reference.md)). Resume an interrupted run with `orch-state resume <run>` (or re-invoke the skill and name the run).
-Undo the install with `scripts/apply-system.sh --uninstall --yes`.
+Undo the install with `scripts/install.sh --uninstall --yes`.
 
 ## How it works
 
@@ -80,9 +87,9 @@ config/
   runtimes/                   claude-code, gemini, pi
   hooks/                      hooks.json + scripts/
   templates/                  epic, task, review-report, handoff, state.example.json
-  skills/                     orch-plan, orch-implement
-scripts/                      apply-system.sh  project-init.sh  project-override.sh  doctor.sh
-                              orch-config  orch-spawn  orch-reap  orch-state  orch-worktree
+  skills/                     orch-plan, orch-implement, orch-findings, orch-setup, orch-project-setup
+scripts/                      install.sh  apply-system.sh  project-init.sh  project-override.sh  doctor.sh
+                              orch-config  orch-spawn  orch-reap  orch-report  orch-state  orch-worktree  orch-metrics
                               render-agents.sh  lib.sh
 ```
 
@@ -94,6 +101,7 @@ Per project (created by `project-init.sh`): `.orchiestra/orchiestra.json`, `plan
 
 ```bash
 orch-config explain policies/routing.yaml    # which layer wins
+orch-config set orchiestra.json limits.fix-cycles-per-task 2 --layer project --dry-run   # preview a layered write
 orch-state show <run> --events 20            # state + recent events
 orch-state resume <run>                      # next stage, per-task status/worktree/terminal (never increments)
 orch-reap <run> --terminal <addr>            # free a collected child terminal (a bare `orch-reap <run>` is refused)

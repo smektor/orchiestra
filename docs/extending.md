@@ -69,13 +69,14 @@ step `i` is `reviews/<task>-s<i>-<skill>.md` in the `templates/review-report.md`
 
 ## Add a runtime (gemini / pi example)
 
-A runtime is one JSON file; no other file changes.
+A runtime is one JSON file; no other file changes (except an install adapter that needs its own settings merge, step 2).
 
 1. `config/runtimes/<id>.json` (see `pi.json`; `gemini.json` is EXPERIMENTAL). Placeholders in `command`:
    `{id} {model} {permission_mode} {prompt_file} {tier}`; the template is split into an argv array before substitution.
    Optional `permission-mode` (claude-code uses `auto`) and `prompt-mode` (`agent` | `file` | `first-message`):
    ```json
    { "id": "pi",
+     "detect": "pi", "install": false,
      "command": "pi --model {model} --append-system-prompt {prompt_file}",
      "agent-dir": { "system": null, "project": null },
      "render-agents": false,
@@ -88,11 +89,19 @@ A runtime is one JSON file; no other file changes.
    `--agent orch-{id}` plus the effective agent passed inline (`inline-agents-flag`, e.g. `--agents`); give a new
    runtime that flag if its CLI supports inline agent definitions. `gemini.json` ships with unverified flags
    (see its `_note`); check them against your installed CLI.
-2. Use it: global `orchiestra.json` → `"runtime": {"default": "pi"}`, or per agent
+   `detect` is the binary `install.sh` looks for on `PATH`; `install` says whether it may install the runtime.
+2. Install adapter (only if the runtime needs files outside the repo): set `"install": true`. `install.sh` then runs
+   `apply-system.sh --runtime <id>`, which renders agents with `render-agents.sh` — so the runtime needs
+   `"render-agents": true` and `agent-dir.system` / `agent-dir.project` (where `orch-<id>.md` files go), plus `models`
+   and `capabilities` for frontmatter mapping. The hook merge is claude-code only (`runtime-hook` entries in
+   `hooks.json`, written to `settings-file`); a runtime with its own settings format needs that step added to
+   `apply-system.sh`. Prompt-file runtimes (`pi`, `gemini`) keep `"install": false`: `orch-spawn` needs nothing installed.
+   Check with `scripts/install.sh --runtime <id> --dry-run`.
+3. Use it: global `orchiestra.json` → `"runtime": {"default": "pi"}`, or per agent
    `"runtime": {"per-agent": {"code-researcher": "gemini"}}`, or one spawn: `orch-spawn … --runtime gemini`.
-3. Override models for one project with `.orchiestra/runtimes/pi.json` (JSON deep merge, only the changed keys).
-4. Verify with `orch-spawn <agent> --run r --stage s --runtime pi --dry-run "x"`; `doctor.sh` checks the runtime shape
-   (`id`, `command`, `models.fast|standard|deep`, `capabilities`, `render-agents`).
+4. Override models for one project with `.orchiestra/runtimes/pi.json` (JSON deep merge, only the changed keys).
+5. Verify with `orch-spawn <agent> --run r --stage s --runtime pi --dry-run "x"`; `doctor.sh` checks the runtime shape
+   (`id`, `command`, `models.fast|standard|deep`, `capabilities`, `render-agents`, `detect`, `install`).
 
 Runtime hooks (SessionStart / SessionEnd) are only merged for runtimes that have a `runtime-hook` entry in `hooks.json`
 (currently `claude-code`); other runtimes work without labels set by the hook because `orch-spawn` labels at spawn.
