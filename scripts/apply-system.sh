@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
-# apply-system.sh [--dry-run] [--yes] [--uninstall] [--project DIR] [--runtime R]
+# apply-system.sh [--dry-run] [--yes] [--uninstall] [--project DIR] [--runtime R] [--no-global]
 # Installs the system layer: symlink ~/.config/orchiestra -> repo/config, render agents + herdr templates,
 # merge runtime hooks into ~/.claude/settings.json (managed block), register skills via mcptoon.
 # --project DIR [--uninstall]: only (un)render that project's agents into DIR/<agent-dir.project>.
+# --no-global: skip runtime-independent steps (symlink, bin links, skills); install.sh uses it after the first runtime.
 set -euo pipefail
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
-DRY=0; YES=0; UN=0; PROJ=""; RT=""
+DRY=0; YES=0; UN=0; PROJ=""; RT=""; NOG=0
 while (( $# )); do case "$1" in
-  --dry-run) DRY=1;; --yes) YES=1;; --uninstall) UN=1;; --project) PROJ="$2"; shift;; --runtime) RT="$2"; shift;;
+  --dry-run) DRY=1;; --yes) YES=1;; --uninstall) UN=1;; --project) PROJ="$2"; shift;; --runtime) RT="$2"; shift;; --no-global) NOG=1;;
   -h|--help) sed -n '2,6p' "$0" | sed 's/^# //'; exit 0;; *) die "unknown arg $1";; esac; shift; done
 LINK="$HOME/.config/orchiestra"; CFG="$ORCH_REPO/config"; SETTINGS="${ORCH_CLAUDE_SETTINGS:-$HOME/.claude/settings.json}"
-SKILLS_SRC="$HOME/mcptoon-skills"; SKILLS=(orch-plan orch-implement orch-findings)
+SKILLS_SRC="$HOME/mcptoon-skills"; SKILLS=()   # every config/skills/*/SKILL.md (install and uninstall share this list)
+for f in "$CFG"/skills/*/SKILL.md; do [[ -f "$f" ]] && SKILLS+=("$(basename "$(dirname "$f")")"); done
 RA="$ORCH_REPO/scripts/render-agents.sh"; ra_args=(); [[ -z "$RT" ]] || ra_args+=(--runtime "$RT")
 run() { if (( DRY )); then echo "[dry-run] $*"; else "$@"; fi; }
 say() { echo "== $*"; }
@@ -39,7 +41,7 @@ managed_hooks() { # prints jq-ready JSON {Event:[group,...]} for claude-code
            value: map({hooks:[{type:"command", command:($base+"/"+.run), timeout:(.timeout // 30)}]})}) | from_entries' "$CFG/hooks/hooks.json"
 }
 # managed groups are identified by their command prefix "$LINK/hooks/" (Claude's settings schema has no room for markers)
-settings_strip='(.hooks // {}) |= (with_entries(.value |= map(select(([.hooks[]?.command // ""] | any(startswith($pfx))) | not))) | with_entries(select(.value|length>0)))'
+settings_strip='.hooks |= ((. // {}) | with_entries(.value |= map(select(([.hooks[]?.command // ""] | any(startswith($pfx))) | not))) | with_entries(select(.value|length>0)))'
 
 if (( UN )); then
   say "uninstall"
@@ -59,6 +61,7 @@ if (( UN )); then
   exit 0
 fi
 
+if (( NOG )); then say "global steps (symlink, bin links) skipped: --no-global"; else
 say "1/4 symlink $LINK -> $CFG"
 if [[ -L "$LINK" ]]; then
   [[ "$(readlink -f "$LINK")" == "$CFG" ]] && echo "already linked" || run ln -sfn "$CFG" "$LINK"
@@ -70,6 +73,7 @@ say "1b/4 link scripts/orch-* into ~/.local/bin (so agents can call orch-config,
 BIN="${ORCH_BIN_DIR:-$HOME/.local/bin}"; run mkdir -p "$BIN"
 for f in "$ORCH_REPO"/scripts/orch-*; do [[ -x "$f" ]] || continue; run ln -sfn "$f" "$BIN/$(basename "$f")"; done
 case ":$PATH:" in *":$BIN:"*) ;; *) echo "warn: $BIN is not on PATH";; esac
+fi
 
 say "2/4 render agents + herdr templates"
 ra=("${ra_args[@]}"); (( DRY )) && ra+=(--dry-run) || ra+=(--yes)
@@ -86,7 +90,8 @@ if (( ! DRY )); then
 else echo "[dry-run] would back up and rewrite $SETTINGS"; fi
 
 say "4/4 register skills via mcptoon"
-if command -v mcptoon >/dev/null || (( DRY )); then
+if (( NOG )); then echo "skipped: --no-global"
+elif command -v mcptoon >/dev/null || (( DRY )); then
   for s in "${SKILLS[@]}"; do
     desc="$(fm_get "$CFG/skills/$s/SKILL.md" description)"
     if (( ! DRY )) && mcptoon skills list 2>/dev/null | grep -qw "$s"; then echo "skill $s already registered"; else run mcptoon skills add "$s" --desc "$desc" || echo "warn: mcptoon skills add $s failed (continuing)"; fi

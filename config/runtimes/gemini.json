@@ -1,5 +1,7 @@
 {
   "id": "gemini",
+  "detect": "gemini",
+  "install": false,
   "command": "gemini --model {model} --yolo --prompt-interactive",
   "agent-dir": {
     "system": null,

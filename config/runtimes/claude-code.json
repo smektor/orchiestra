@@ -1,5 +1,7 @@
 {
   "id": "claude-code",
+  "detect": "claude",
+  "install": true,
   "command": "claude --agent orch-{id} --model {model} --permission-mode {permission_mode}",
   "agent-dir": {
     "system": "~/.claude/agents",

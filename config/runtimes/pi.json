@@ -1,5 +1,7 @@
 {
   "id": "pi",
+  "detect": "pi",
+  "install": false,
   "command": "pi --model {model} --append-system-prompt {prompt_file}",
   "agent-dir": {
     "system": null,
