@@ -33,3 +33,10 @@ fm_lines() { awk 'NR==1&&$0!="---"{exit} NR>1&&$0=="---"{exit} NR>1{print}' "$1"
 fm_body() { awk 'NR==1&&$0!="---"{b=1} b{print;next} NR>1&&$0=="---"{b=1;next}' "$1"; }
 # dotted/pretty path expansion of ~
 expand() { local p="$1"; echo "${p/#\~/$HOME}"; }
+# repo-wide name (never a worktree/branch folder): origin remote basename, else main worktree folder, else folder of $1 (default $PWD)
+repo_name() {
+  local d="${1:-$PWD}" u c
+  u="$(git -C "$d" remote get-url origin 2>/dev/null)" && [[ -n "$u" ]] && { u="${u%/}"; u="${u##*/}"; u="${u##*:}"; echo "${u%.git}"; return; }
+  c="$(git -C "$d" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" && { basename "$(dirname "$c")"; return; }
+  basename "$(cd "$d" && pwd)"
+}

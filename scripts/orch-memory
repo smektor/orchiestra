@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# orch-memory project | ensure
+# Resolves the repo-wide Basic Memory project used by orchiestra agents.
+#   project  print the name: orchiestra.json project.memory-project, else basicMemory.primaryProject from
+#            .claude/settings.local.json, .claude/settings.json, ~/.claude/settings.json, else the repo name
+#            (origin remote, else main worktree folder) — the same from the main tree and from any worktree.
+#   ensure   same, and create the project if Basic Memory does not have it
+#            (folder ${ORCH_MEMORY_DIR:-~/basic-memory-<name>}). Exit 1 with a reason if the basic-memory CLI is missing.
+set -euo pipefail
+. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
+resolve() {
+  local n p f c
+  n="$("$ORCH_REPO/scripts/orch-config" get orchiestra.json 2>/dev/null | jq -r '.project."memory-project" // empty')" || n=""
+  [[ -z "$n" ]] || { echo "$n"; return; }
+  p="$(find_project)"
+  if [[ -z "$p" ]]; then
+    if c="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; then p="$(dirname "$c")"; else p="$PWD"; fi
+  fi
+  for f in "$p/.claude/settings.local.json" "$p/.claude/settings.json" "$HOME/.claude/settings.json"; do
+    [[ -f "$f" ]] || continue
+    n="$(jq -r '.basicMemory.primaryProject // empty' "$f" 2>/dev/null)" || n=""
+    [[ -z "$n" ]] || { echo "$n"; return; }
+  done
+  repo_name "$p"
+}
+case "${1:-}" in
+  project) resolve;;
+  ensure)
+    n="$(resolve)"
+    command -v basic-memory >/dev/null || die "basic-memory CLI not on PATH (install: uv tool install basic-memory)"
+    list="$(basic-memory tool project list --json 2>/dev/null)" || die "basic-memory project list failed"
+    if ! jq -e --arg n "$n" '.projects[] | select(.name==$n or .qualified_name==$n or .external_id==$n)' <<<"$list" >/dev/null; then
+      d="${ORCH_MEMORY_DIR:-$HOME/basic-memory-$n}"
+      basic-memory tool project create --name "$n" --path "$d" >/dev/null 2>&1 || die "could not create Basic Memory project '$n' at $d"
+      echo "created Basic Memory project '$n' at $d" >&2
+    fi
+    echo "$n";;
+  -h|--help|"") sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//';;
+  *) die "unknown command $1 (project|ensure)";;
+esac

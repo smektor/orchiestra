@@ -74,7 +74,7 @@ The first `orchiestra.json` contains only what was detected, for example:
 ```json
 {
   "version": 1,
-  "project": { "name": "shop", "memory-project": "shop" },
+  "project": { "name": "shop", "memory-project": null },
   "checks": {
     "lint": "pnpm run lint",
     "test": "pnpm run test",
@@ -234,12 +234,16 @@ Each example is the exact command the walkthrough runs on **Apply all**; you can
 
 | key | default |
 |---|---|
-| `project.name` | detected: `package.json` `name`, `pyproject.toml` `name`, else the folder name |
-| `project.memory-project` | same as the name |
+| `project.name` | detected: the repo name (git `origin` remote, else the main worktree folder, else the folder) |
+| `project.memory-project` | `null` = the repo-wide project (see below) |
 
 **What it does.** `project.name` labels the run and names the worktree folder
 (`<worktree.dir>/<project-name>/<run>/…`). `memory-project` is the **Basic Memory** project the agents read before
 planning and write to after a run. Basic Memory is a notes store that keeps what agents learned about the repo.
+With `null` it resolves to `basicMemory.primaryProject` from the repo's `.claude/settings.local.json` or
+`.claude/settings.json` (written by `/basic-memory:bm-setup`), else to the repo name. It is one project per repo,
+never per branch. If it does not exist yet, the first memory step creates it in `~/basic-memory-<name>`
+(override with `ORCH_MEMORY_DIR`). Check what a repo resolves to with `orch-memory project`.
 
 **When to change.** If the detected name is unhelpful (e.g. `app`), or the repo should share a memory project with
 another repo.
@@ -462,7 +466,7 @@ Or edit `.orchiestra/orchiestra.json` directly. A complete example:
 ```json
 {
   "version": 1,
-  "project": { "name": "shop", "memory-project": "shop" },
+  "project": { "name": "shop", "memory-project": null },
   "checks": {
     "setup": "pnpm install --frozen-lockfile --prefer-offline",
     "lint": "pnpm lint",

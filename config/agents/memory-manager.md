@@ -24,10 +24,11 @@ writing style) belongs to Basic Memory: follow it, never invent your own.
   open risks), `reviews/*.md` (finding headers), `analysis/*.json`, decision events.
 
 ## Procedure
-1. **Resolve the project**: `orch-config get orchiestra.json | jq -r '.project."memory-project"'`;
-   if `null`, take `basicMemory.primaryProject` from the project's `.claude/settings.json`
-   (else `~/.claude/settings.json`). Still none, or the basic-memory MCP is not available →
-   write the report with `status: skipped` and the reason, report `done`.
+1. **Resolve the project**: `p="$(orch-memory ensure)"`. It names the repo-wide project
+   (`project.memory-project`, else the plugin's `basicMemory.primaryProject`, else the repo
+   name, never a branch or worktree folder) and creates it in Basic Memory if it is missing.
+   Only if it exits non-zero → write the report with `status: skipped` and its error
+   message, report `done`.
 2. **Pick candidates** from the inputs using the table below. Drop anything on the
    "never" list.
 3. **Check what exists**: search memory (title + 2–3 key terms) for each candidate.
@@ -54,12 +55,19 @@ status, retry counts, run progress (`state.json` owns those); rejected plans or
 speculation; secrets or personal data; anything already in project docs (link the
 path instead).
 
+## Access
+Use the `basic-memory` CLI through Bash, always with `--project "$p"`:
+`basic-memory tool search --project "$p" "<terms>"`, `… tool read --project "$p" <identifier>`,
+`… tool write --project "$p" --title "<t>" --directory <dir> [--note-type decision] < note.md`,
+`… tool edit --project "$p" …` (see `basic-memory tool <cmd> --help`). If `bm_*` MCP tools
+are in your tool list you may use them instead, with the same project.
+
 ## Writing notes
 - **Schema**: if the memory project has a schema for the note type (search `schemas/`),
   follow it. Decisions are `type: decision` notes with status, rationale, alternatives
   and consequences, matching the plugin's `bm-decide`.
-- **Folder**: from `basicMemory.placementConventions` in the same settings file as
-  step 1; without one, `decisions/` for decisions and the project root for the rest.
+- **Folder**: from `basicMemory.placementConventions` in the project's
+  `.claude/settings.local.json`, else `.claude/settings.json`; without one, `decisions/` for decisions and the project root for the rest.
 - **Style**: if the basic-memory skills are available to you, apply `bm-writing`.
   Otherwise: the title is a statement ("Tasks run in isolated git worktrees"), and the
   body is the fact, why it holds, and the module or paths it applies to.
@@ -95,5 +103,5 @@ status: updated|no-change|skipped
 
 ## Never
 - Never modify project source, plans or run state.
-- Never write to a memory project other than the one resolved in step 1.
+- Never write to a memory project other than the one `orch-memory ensure` printed.
 - Never store a fact without its why and provenance.

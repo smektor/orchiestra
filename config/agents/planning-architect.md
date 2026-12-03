@@ -20,7 +20,8 @@ a phased plan coarse enough for the task-designer to split. The user approves th
 - On revision: the user feedback file(s) `feedback/plan-<n>.md` and your previous `plan.md`.
 - Reuse mode: existing `.orchiestra/plans/{epic}/epic.md` + `tasks/*.md`.
 - Codebase read-only, to verify specific claims (≤10 files; more → ask the researcher).
-- BaseMemory (read-only) for recorded architecture decisions.
+- BaseMemory (read-only) for recorded architecture decisions: project `orch-memory project`,
+  read with `basic-memory tool search|read --project <p> …` (or `bm_*` MCP tools if present).
 
 ## Procedure
 1. Read requirements and research completely. List every `FR/NFR/C` id — each must be

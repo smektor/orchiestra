@@ -52,7 +52,7 @@ Agents read config **only** through `orch-config get`. The project is the neares
 
 | Key | Default | Meaning |
 |---|---|---|
-| `project.name`, `project.memory-project` | `null` | project name (labels) and BaseMemory project; `null` falls back to `basicMemory.primaryProject` in `.claude/settings.json` |
+| `project.name`, `project.memory-project` | `null` | project name (labels) and BaseMemory project. `memory-project: null` resolves (`orch-memory project`) to `basicMemory.primaryProject` in `.claude/settings.local.json` / `.claude/settings.json` / `~/.claude/settings.json`, else the repo name (origin remote, else the main worktree folder, never a branch folder). The memory step creates a missing project (`orch-memory ensure`, folder `$ORCH_MEMORY_DIR`, default `~/basic-memory-<name>`); needs the `basic-memory` CLI on PATH |
 | `runtime.default`, `runtime.per-agent` | `claude-code`, `{}` | runtime id; per-agent map `{"code-researcher": "gemini"}` |
 | `context.handoff-at-tokens`, `context.per-agent` | `120000`, `{}` | session size (tokens) at which an agent hands off; per-agent map `{"task-implementer": 150000}`. Resolved per-agent → `handoff-at-tokens` → 120000; `orch-spawn` exports it as `ORCH_CONTEXT_LIMIT` |
 | `context.max-handoffs` | 2 | how many times one worker may hand off and be respawned (per worker chain; a fresh spawn resets it); the next handoff is `exhausted`: the run is set `blocked` and stops (decided by `orch-state handoff`) |
@@ -189,7 +189,7 @@ Examples:
 
 ```json
 // .orchiestra/orchiestra.json
-{ "project": {"name": "shop", "memory-project": "shop"},
+{ "project": {"name": "shop", "memory-project": null},
   "checks": { "setup": "pnpm install --frozen-lockfile --prefer-offline",
               "lint": "pnpm lint", "typecheck": "pnpm tsc --noEmit", "test": "pnpm test", "build": "pnpm build" },
   "limits": { "fix-cycles-per-task": 2 },

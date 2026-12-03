@@ -5,16 +5,14 @@ set -euo pipefail
 DIR=""; DRY=0
 for a in "$@"; do case "$a" in --dry-run) DRY=1;; -h|--help) sed -n '2p' "$0" | sed 's/^# //'; exit 0;; *) DIR="$a";; esac; done
 DIR="$(cd "${DIR:-.}" && pwd)"; O="$DIR/.orchiestra"
-name="$(basename "$DIR")"; checks='{}'
+name="$(repo_name "$DIR")"; checks='{}'
 add() { checks="$(jq -c --arg k "$1" --arg v "$2" '.[$k]=$v' <<<"$checks")"; }
 if [[ -f "$DIR/package.json" ]]; then
   pm=npm; [[ -f "$DIR/pnpm-lock.yaml" ]] && pm=pnpm; [[ -f "$DIR/yarn.lock" ]] && pm=yarn
-  n="$(jq -r '.name // empty' "$DIR/package.json")"; [[ -z "$n" ]] || name="$n"
   for s in lint typecheck test build; do jq -e --arg s "$s" '.scripts[$s]' "$DIR/package.json" >/dev/null 2>&1 && add "$s" "$pm run $s"; done
   [[ "$(jq -r 'has("typecheck")' <<<"$checks")" == true ]] || { jq -e '.scripts["type-check"]' "$DIR/package.json" >/dev/null 2>&1 && add typecheck "$pm run type-check"; }
 fi
 if [[ -f "$DIR/pyproject.toml" ]]; then
-  n="$(sed -nE 's/^name *= *"([^"]+)".*/\1/p' "$DIR/pyproject.toml" | head -1)"; [[ -z "$n" ]] || name="$n"
   grep -q ruff "$DIR/pyproject.toml" && add lint "ruff check ."
   grep -qE 'mypy|pyright' "$DIR/pyproject.toml" && add typecheck "$(grep -q pyright "$DIR/pyproject.toml" && echo pyright || echo mypy .)"
   grep -q pytest "$DIR/pyproject.toml" || [[ -d "$DIR/tests" ]] && add test pytest
@@ -26,7 +24,7 @@ fi
 if   [[ -f "$DIR/pnpm-lock.yaml" ]]; then add setup "pnpm install --frozen-lockfile --prefer-offline"
 elif [[ -f "$DIR/package-lock.json" ]]; then add setup "npm ci --prefer-offline"
 elif [[ -f "$DIR/uv.lock" ]]; then add setup "uv sync --frozen"; fi
-cfg="$(jq -n --arg n "$name" --argjson c "$checks" --argjson v "$(jq '.version // 1' "$ORCH_REPO/config/orchiestra.json")" '{version:$v, project:{name:$n, "memory-project":$n}, checks:$c}')"
+cfg="$(jq -n --arg n "$name" --argjson c "$checks" --argjson v "$(jq '.version // 1' "$ORCH_REPO/config/orchiestra.json")" '{version:$v, project:{name:$n, "memory-project":null}, checks:$c}')"
 echo "project: $name  checks: $checks"
 if (( DRY )); then echo "would create $O/{orchiestra.json,local/,README.md} and add .orchiestra/{local,runs,worktrees}/ to $DIR/.gitignore"; exit 0; fi
 mkdir -p "$O/local" "$O/plans" "$O/agents"

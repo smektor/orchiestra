@@ -33,7 +33,9 @@ confirm.
 ## 2. Before you start
 
 **Prerequisites:** `bash`, `jq`, `git`, `hc` (herdr core: Orchiestra runs every agent in a herdr terminal) and Claude
-Code. `mcptoon` is optional; it registers Orchiestra's skills with your agents.
+Code. `mcptoon` is optional; it registers Orchiestra's skills with your agents. The `basic-memory` CLI is optional
+too: without it on PATH, agents neither read nor write Basic Memory. With it, each repo gets one Basic Memory project,
+which is created automatically on the first run (see `orch-memory project`).
 
 **Install** from the Orchiestra repo. First see everything it would do, without changing anything:
 
