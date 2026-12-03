@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "project": {
+    "name": "orchiestra",
+    "memory-project": null
+  },
+  "checks": {
+    "setup": "uv sync --frozen"
+  }
+}
