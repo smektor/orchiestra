@@ -1,35 +1,51 @@
 #!/usr/bin/env bash
-# orch-reap <run> --terminal <addr>... | --task T [--role R]   [--all]
+# orch-reap <run> --terminal <addr>... | --task T [--role R] | --sweep   [--all]
 # Frees finished child terminals after their report was collected (hc kill + hc rm). A bare `orch-reap <run>` is refused.
-#  --terminal ADDR  reap exactly these terminals (use the address recorded by orch-spawn / tasks.<T>.agent-terminal)
-#  --task T [--role R]  every terminal labelled orch.run=<run> orch.task=T (and orch.role=R)
-# Safety (labels/status read via `hc get <addr> --json`): never the caller ($HC_TERMINAL_ID); never a terminal whose status is `working`
-# (retried 3x, 2s apart — a child that just sent "done" may still be finishing its turn); never *-orchestrator roles unless --all;
-# never a terminal whose orch.run label differs from <run>.
+#  --terminal ADDR  reap exactly these terminals (the address recorded by orch-spawn / tasks.<T>.agent-terminal). The caller has
+#                   collected their report, so a terminal still `working` (finishing its last turn) is waited for up to 30s, then killed.
+#  --task T [--role R]  every terminal labelled orch.run=<run> orch.task=T (and orch.role=R); `working` ones are skipped (siblings may be live)
+#  --sweep          end-of-run safety net: every terminal labelled orch.run=<run> except the launcher; killed even if `working`
+# Never the caller ($HC_TERMINAL_ID), never an orch.launcher=1 terminal, never *-orchestrator roles unless --all, never a terminal
+# whose orch.run label differs from <run>. Every kill logs a `reap` event, every skip of a live child a `reap-skipped` event.
 set -euo pipefail
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
-case "${1:-}" in ""|-h|--help) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 0;; esac
-run="$1"; shift; task=""; role=""; all=0; addrs=()
+case "${1:-}" in ""|-h|--help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0;; esac
+run="$1"; shift; task=""; role=""; all=0; sweep=0; addrs=()
 while (( $# )); do case "$1" in --terminal) shift; while (( $# )) && [[ "$1" != --* ]]; do addrs+=("$1"); shift; done; continue;;
-  --task) task="$2"; shift;; --role) role="$2"; shift;; --all) all=1;; *) die "unknown arg $1";; esac; shift; done
-if (( ${#addrs[@]} == 0 )); then
-  [[ -n "$task" ]] || die "refusing a bare 'orch-reap $run': pass --terminal <addr>... or --task T [--role R]"
-  la=(--label "orch.run=$run" --label "orch.task=$task"); [[ -z "$role" ]] || la+=(--label "orch.role=$role")
+  --task) task="$2"; shift;; --role) role="$2"; shift;; --all) all=1;; --sweep) sweep=1;; *) die "unknown arg $1";; esac; shift; done
+ST="$ORCH_REPO/scripts/orch-state"
+explicit=0; (( ${#addrs[@]} == 0 )) || explicit=1
+if (( ! explicit )); then
+  if (( sweep )); then la=(--label "orch.run=$run")
+  else
+    [[ -n "$task" ]] || die "refusing a bare 'orch-reap $run': pass --terminal <addr>..., --task T [--role R] or --sweep"
+    la=(--label "orch.run=$run" --label "orch.task=$task"); [[ -z "$role" ]] || la+=(--label "orch.role=$role")
+  fi
   mapfile -t addrs < <(hc ls "${la[@]}" --json | jq -r '.terminals[].address')
 fi
+# --terminal: wait up to 30s for idle, then force. --task: 3 tries (6s), then skip. --sweep: no wait, force.
+tries=3; force=0; (( explicit )) && { tries=15; force=1; }; (( sweep && ! explicit )) && { tries=1; force=1; }
+ev() { "$ST" event "$run" "$@" >/dev/null 2>&1 || true; }
 n=0
 for a in "${addrs[@]}"; do
   [[ "$a" != "${HC_TERMINAL_ID:-}" ]] || { echo "skip $a (caller)"; continue; }
-  for try in 1 2 3; do
+  for (( try=1; ; try++ )); do
     info="$(hc get "$a" --json 2>/dev/null)" || { info=""; break; }
     [[ "$(jq -r '.status.state // ""' <<<"$info")" == working ]] || break
-    (( try == 3 )) || sleep 2
+    (( try < tries )) || break; sleep 2
   done
   [[ -n "$info" ]] || { echo "skip $a (not found)"; continue; }
   r="$(jq -r '.labels["orch.role"] // ""' <<<"$info")"; rr="$(jq -r '.labels["orch.run"] // ""' <<<"$info")"
   [[ "$rr" == "$run" ]] || { echo "skip $a (not a child of $run)"; continue; }
+  [[ "$(jq -r '.labels["orch.launcher"] // ""' <<<"$info")" != 1 ]] || { echo "skip $a (launcher)"; continue; }
   (( all )) || [[ "$r" != *-orchestrator ]] || { echo "skip $a ($r is an orchestrator)"; continue; }
-  [[ "$(jq -r '.status.state // ""' <<<"$info")" != working ]] || { echo "skip $a (still working; reap later)"; continue; }
-  hc kill "$a" >/dev/null 2>&1 || true; hc rm "$a" >/dev/null 2>&1 || true; echo "reaped $a ($r)"; n=$((n+1))
+  forced=false
+  if [[ "$(jq -r '.status.state // ""' <<<"$info")" == working ]]; then
+    if (( ! force )); then echo "skip $a (still working; reap later)"; ev reap-skipped --terminal "$a" --agent "$r" --data '{"why":"working"}'; continue; fi
+    forced=true
+  fi
+  hc kill "$a" >/dev/null 2>&1 || true; hc rm "$a" >/dev/null 2>&1 || true
+  ev reap --terminal "$a" --agent "$r" --data "{\"forced\":$forced,\"sweep\":$( (( sweep )) && echo true || echo false)}"
+  echo "reaped $a ($r)$([[ $forced == true ]] && echo ', forced while working')"; n=$((n+1))
 done
 echo "reaped $n terminal(s)"

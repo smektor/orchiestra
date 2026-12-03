@@ -10,9 +10,10 @@
 #  Children get --outlive-parent (they survive an orchestrator restart/handoff) unless --no-outlive.
 #  Children get ORCH_CONTEXT_LIMIT (tokens; orchiestra.json context) and always ORCH_PROJECT=<main project tree> (also when cwd is a task worktree) and scripts/ on PATH.
 #  After collecting a child's report, free ITS terminal by address: orch-reap <run> --terminal <addr>   (never a bare run)
+#  Start check: a child that is not working (turn 0) after ORCH_SPAWN_START_TIMEOUT s (45) is killed and respawned once; twice ⇒ exit 1.
 set -euo pipefail
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
-usage() { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; }
 [[ $# -ge 1 ]] || { usage; exit 2; }
 case "$1" in -h|--help) usage; exit 0;; esac
 agent="$1"; shift
@@ -118,8 +119,21 @@ if (( DRY )); then
 fi
 [[ "$pmode_rt" != file ]] || { mkdir -p "$(dirname "$pf")"; fm_body "$eff" > "$pf"; }
 [[ -n "$FROMH" || ! -f "$rundir/state.json" ]] || "$ST" set "$RUN" "handoffs.$agent${TASK:+-$TASK}" 0 >/dev/null 2>&1 || true   # fresh chain
-"${args[@]}" || die "hc run failed (name $NAME)"
-term="$(hc get "$NAME" --json 2>/dev/null | jq -r '.address // empty' || true)"
+# start check: the child must pick up its prompt (status working or turn > 0) within ORCH_SPAWN_START_TIMEOUT s (default 45);
+# a child idle with an empty prompt is killed and started once more, then the spawn fails (event error failure-kind no-start)
+started() { local i j; for (( i=0; i<${ORCH_SPAWN_START_TIMEOUT:-45}; i+=3 )); do
+    j="$(hc get "$1" --json 2>/dev/null)" || return 0   # gone: not a stall; the parent's no-report path handles it
+    jq -e '.status.state == "working" or (.turn // 0) > 0' <<<"$j" >/dev/null && return 0
+    [[ "$(jq -r .state <<<"$j")" == live ]] || return 0; sleep 3; done; return 1; }
+for att in 1 2; do
+  "${args[@]}" || die "hc run failed (name $NAME)"
+  term="$(hc get "$NAME" --json 2>/dev/null | jq -r '.address // empty' || true)"
+  [[ -n "$term" ]] && ! started "$term" || break
+  "$ST" event "$RUN" error --stage "$STAGE" --task "$TASK" --agent "$agent" --terminal "$term" --data "{\"failure-kind\":\"no-start\",\"attempt\":$att}" >/dev/null 2>&1 || true
+  hc kill "$term" >/dev/null 2>&1 || true; hc rm "$term" >/dev/null 2>&1 || true
+  (( att < 2 )) || die "child $NAME never started (no-start twice)"
+  echo "child $NAME ($term) never started; respawning once" >&2
+done
 [[ -z "$term" || -z "$TASK" ]] || "$ST" set "$RUN" "tasks.$TASK.agent-terminal" "\"$term\"" >/dev/null 2>&1 || true
 "$ST" event "$RUN" spawn --stage "$STAGE" --task "$TASK" --agent "$agent" --terminal "$term" --data "$(jq -nc --arg n "$NAME" --arg m "$model" --arg t "$TIER" --arg o "$OUTPUT" --arg c "$CWD" '{name:$n,model:$m,tier:$t,output:$o,cwd:$c}')" >/dev/null 2>&1 || true
 echo "spawned $NAME${term:+ ($term)}; collect with hc wait, then: orch-reap $RUN --terminal ${term:-<addr>}"

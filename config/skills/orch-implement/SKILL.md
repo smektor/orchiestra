@@ -16,6 +16,9 @@ Your session is the **launcher**: it starts the implementation-orchestrator, rel
    - `gate <path>`: show the file (what to approve + options) to the user, wait for their decision, write it to `<path minus .md>.decision.md`, reply `hc send <orch> "approval <decision-path>"`.
    - `question <qa-path>`: show it, collect the answer, write `qa/<n>.a.md`, reply `answer <a-path>`.
    - `handoff <path>`: remove the old terminal (`orch-reap $run --terminal <addr> --all`; `--all` is required, orch-reap skips orchestrators without it), respawn with `--from-handoff <path>`. Not counted.
+   - `done <path>` or `blocked <reason>`: first close every terminal of the run, orchestrator included:
+     `orch-reap $run --sweep --all` (never touches this launcher), then `hc ls --label orch.run=$run --json` must list only
+     this terminal — name any leftover to the user. Then:
    - `done <path>`: report a summary (tasks, final verdict, branch `orch/<run>` to merge). Stop.
    - `blocked <reason>`: tell the user (for `context-exhausted …`: split or replan the task, then resume the run), stop.
 

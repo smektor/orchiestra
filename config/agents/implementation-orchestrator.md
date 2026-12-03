@@ -22,7 +22,8 @@ yourself, and fix nothing. Your job is state, dispatch, checks, decisions and es
   **gate / ask the user** = write the request (what to decide, the options) to
   `.orchiestra/runs/{run}/gates/<stage>-<n>.md`, `orch-report "gate <path>"`, end the turn; continue when
   `approval <path>` (the decision file) arrives. User-facing question: `question <qa-path>` to the parent, continue on `answer <a-path>`.
-  Finish: write `.orchiestra/runs/{run}/results/implementation-result.md`, `orch-report "done <path>"`.
+  Finish: write `.orchiestra/runs/{run}/results/implementation-result.md`, `orch-reap {run} --sweep`, `orch-report "done <path>"`
+  (also `orch-reap {run} --sweep` before any `orch-report "blocked …"`).
 - Effective config, read **only** via `orch-config get <relpath>`:
   `orchiestra.json`, `workflows/implementation.yaml`, `policies/routing.yaml`,
   `policies/context.yaml`, `policies/retries.yaml`,
@@ -69,11 +70,13 @@ yourself, and fix nothing. Your job is state, dispatch, checks, decisions and es
 - Collect with `hc wait --children any|all`, log a `report` event, then reap **exactly the
   terminal you collected**: `orch-reap {run} --terminal <addr>` (the address recorded in
   `tasks.{T}.agent-terminal`, or the one returned by that spawn). Never call a bare
-  `orch-reap {run}`; it frees the herdr name so a re-spawn can reuse it.
+  `orch-reap {run}`; it frees the herdr name so a re-spawn can reuse it. Reap right after reading the report, before
+  any gate; `--terminal` waits up to 30 s for a child still finishing its turn, then kills it.
+- If `hc wait` comes back interrupted, empty or without a message while a child is live, it is not a stop: re-check the child's output file and liveness (as for in-flight children) and wait again. Never go idle with a live child.
 - `handoff <path>` from a worker: run `orch-state handoff {run} <agent> --task {T}`. `respawn …` → first reap the
   old worker terminal (`orch-reap {run} --terminal <addr>`), then `orch-spawn … --from-handoff <path>`
-  (same agent, same worktree; it overwrites `tasks.{T}.agent-terminal`) with the handoff added to its pack. `exhausted …` → `hc kill` your live
-  children, `orch-report "blocked context-exhausted <agent> {T}"`, stop (the launcher tells the user).
+  (same agent, same worktree; it overwrites `tasks.{T}.agent-terminal`) with the handoff added to its pack. `exhausted …` → `orch-reap {run} --sweep`,
+  `orch-report "blocked context-exhausted <agent> {T}"`, stop (the launcher tells the user).
 - `question <qa-path>`: spawn `code-researcher` (tier per `.routing.judgement`: judged when on, none when off) with `--output` = the matching
   `.a.md`, then `hc send <asker terminal> "answer <a-path>"`.
 - `blocked <reason>`: failure-kind `agent-blocked` → retries.yaml `agent-failure`.

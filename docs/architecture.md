@@ -143,8 +143,8 @@ messages exist: `"question <qa-path>"` (route to code-researcher, see its Q&A pr
 Spawned sessions also receive `ORCH_RUN, ORCH_STAGE, ORCH_ROLE, ORCH_WORKFLOW, ORCH_MODEL,
 ORCH_TIER, ORCH_EPIC, ORCH_TASK, ORCH_PROJECT_NAME` (env prefix) so runtime hooks can see them. Parents collect with
 `hc wait --children any|all`, then reap each collected child with `orch-reap <run> --terminal <addr>` (or
-`--task T [--role R]`; a bare `orch-reap <run>` is refused; it never kills a `working` terminal, nor orchestrators
-without `--all`).
+`--task T [--role R]`, or `--sweep` at the end of a run; a bare `orch-reap <run>` is refused; `--terminal` kills a
+child still `working` after 30 s, `--task` skips it; never orchestrators without `--all`).
 Parent→child: `"answer <a-path>"` (Q&A reply). Children also get `ORCH_PROJECT=<main tree>` and
 `PATH=<repo>/scripts:$PATH`. The agent's terminal address is recorded in `tasks.<T>.agent-terminal`
 and in the `spawn` event. Label keys are fixed; empty values are omitted.
@@ -283,7 +283,7 @@ come from `.orchiestra/orchiestra.json` → `"checks": {"lint": "pnpm lint", ...
 
 - `state.json` — current snapshot: `{run, workflow, stage, epic, status (may be `blocked`, with a `blocked` reason, after an exhausted handoff chain), tasks: {T-001: {status, cycles, tier, agent-terminal, result}}, approvals, updated}`.
 - `events.jsonl` — append-only: `{ts, run, type, stage, task, agent, terminal, data}`;
-  types: `stage-enter, stage-exit, spawn, report, decision, hook, approval, error, subagent, handoff, cli-compaction`.
+  types: `stage-enter, stage-exit, spawn, report, reap, reap-skipped, decision, hook, approval, error, subagent, handoff, cli-compaction`.
 - state.json also carries `run-base`, `branch`, `escalation`, per task
   `{cycles, failures, fix-limit, base-ref, worktree, agent-terminal}`, and maps
   `cycles.<stage>` (incl. `final-fix`, `final-limit`), `failures.<stage>`.

@@ -26,7 +26,8 @@ You are spawned by the `orch-plan` launcher session (`orch.parent`); it is the o
 - **User-facing question**: write `qa/<n>.q.md`, `orch-report "question <qa-path>"`, end the turn;
   continue on `answer <a-path>`.
 - Finish: write `.orchiestra/runs/{run}/results/planning-result.md` (epic path, task table, next command),
-  `orch-report "done <path>"`. Unrecoverable: `orch-report "blocked <reason>"` and stop.
+  `orch-report "done <path>"`. Unrecoverable: `orch-report "blocked <reason>"` and stop. Before either report run
+  `orch-reap {run} --sweep` (frees every child terminal of the run that is still open).
 - Context limit: write a handoff (see Context hygiene), `orch-report "handoff <path>"`, stop.
 
 ## Inputs (what you receive — and nothing else)
@@ -109,8 +110,9 @@ Load `orch-config get workflows/planning.yaml` once per (re)start. For the curre
    - `question <qa-path>`: Q&A service (§4a); then keep waiting for this child.
    - `handoff <path>`: run `orch-state handoff {run} <agent>`. `respawn …` → reap the old terminal (`orch-reap {run} --terminal <addr>`), then `orch-spawn … --from-handoff <path>`
      (same agent, same tier) with the handoff added to its pack. Not a failure, not a re-entry.
-     `exhausted …` → `hc kill` your live children, `orch-report "blocked context-exhausted <agent>"`, stop.
+     `exhausted …` → `orch-reap {run} --sweep`, `orch-report "blocked context-exhausted <agent>"`, stop.
    - `blocked <reason>`, or no report / missing or empty output / terminal gone → step 6.
+   If `hc wait` comes back interrupted, empty or without a message while a child is live, it is not a stop: re-check the child's output file and liveness (as for in-flight children) and wait again. Never go idle with a live child.
 6. **Agent failure** (never routed through the graph): record `error` with
    `failure-kind` (`agent-blocked` | `agent-crash` | `no-report`),
    evaluate `policies/retries.yaml` rule-set `agent-failure` with `failures` =
@@ -123,7 +125,9 @@ Load `orch-config get workflows/planning.yaml` once per (re)start. For the curre
 7. After collecting a child's report, reap **only that child by its address** (the one
    recorded for this spawn, `hc get <name> --json .address`):
    `orch-reap <run> --terminal <addr>`. Never call a bare `orch-reap <run>` — parallel
-   siblings (discovery) may still be working; `orch-reap` skips `working` terminals anyway.
+   siblings (discovery) may still be working. Reap right after reading the report, before the stage exit
+   or any gate — a gate or a rejection must never leave the collected child open. `orch-reap --terminal`
+   waits up to 30 s for a child still finishing its turn, then kills it; check it printed `reaped <addr>`.
 
 ### 4a. Q&A service (`question <qa-path>`)
 1. Check planning.yaml `services`: the asker's stage is in `for-stages` and fewer than
@@ -174,7 +178,7 @@ The graph is identical; differences are inputs and artifacts:
    changelog section to `plans/{epic}/changelog.md`).
 2. Set `status: approved` in `epic.md` and every non-superseded, non-done task.
 3. `memory-update` (memory-manager) failure never blocks: log it, still end `done`.
-4. At `end`: `orch-state set <run> status '"<end-status>"'`; write the result file and send `done <path>` to the parent
+4. At `end`: `orch-state set <run> status '"<end-status>"'`; `orch-reap <run> --sweep`; write the result file and send `done <path>` to the parent
    (epic path; `/orch-implement <epic>` starts implementation).
 
 ## Decisions
@@ -218,3 +222,5 @@ orch-state event <run> decision --stage <id> --data \
 - Never skip a gate unless its `skip-if` is true; never write under `.orchiestra/plans/`
   before `approve-tasks` is approved.
 - Never increment a counter on resume; never send or accept `blocked context-handoff`.
+- Never re-spawn a child before reaping its previous terminal (`orch-reap {run} --terminal <addr>`);
+  never call a bare `orch-reap {run}`.

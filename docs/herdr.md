@@ -81,13 +81,20 @@ Parents collect with `hc wait --children any|all`, read the report, then free th
 ```bash
 orch-reap <run> --terminal <addr>...             # the normal form: reap exactly the terminals you collected
 orch-reap <run> --task T [--role R] [--all]      # by label; a bare `orch-reap <run>` is refused
+orch-reap <run> --sweep [--all]                  # end of run: every terminal of the run except the caller and the launcher
 ```
+
+`--terminal` waits up to 30 s for a child that is still finishing its last turn after `orch-report`, then kills it anyway
+(the report is already collected). `--task` skips a `working` terminal (a sibling may be live) and logs `reap-skipped`;
+`--sweep` kills regardless. Orchestrators are reaped only with `--all`, `orch.launcher=1` terminals and the caller never.
+Every kill logs a `reap` event (`data.forced`, `data.sweep`), so a `spawn` without a matching `reap` in `events.jsonl` is a
+leaked terminal. The orchestrator sweeps before its final `done`/`blocked`; the launcher sweeps with `--all` after it.
 
 Orchestrators reap by the address they recorded (`tasks.<T>.agent-terminal`, or the address printed by the spawn they
 just collected) — never the whole run, because siblings (e.g. discovery's parallel children, other review steps) may still be
 working. `orch-reap` reads role, run and status with `hc get <addr> --json` (labels are not in `hc ls --json`) and
-skips: the caller's own terminal, any terminal whose status is `working` (3 tries, 2 s apart), terminals whose `orch.run`
-is not `<run>`, and `*-orchestrator` roles unless `--all`. It then does `hc kill` + `hc rm`, which also frees the herdr name
+skips: the caller's own terminal, the launcher, terminals whose `orch.run` is not `<run>`, and `*-orchestrator` roles unless
+`--all` (a `working` terminal: see above). It then does `hc kill` + `hc rm`, which also frees the herdr name
 for a re-spawn. `orch-spawn` prints the exact `orch-reap <run> --terminal <addr>` line for its child.
 
 ## Filtering and tracking sessions
