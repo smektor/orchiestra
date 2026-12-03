@@ -235,15 +235,15 @@ Each example is the exact command the walkthrough runs on **Apply all**; you can
 | key | default |
 |---|---|
 | `project.name` | detected: the repo name (git `origin` remote, else the main worktree folder, else the folder) |
-| `project.memory-project` | `null` = the repo-wide project (see below) |
+| `project.memory-project` | `null` = no Basic Memory (see below) |
 
 **What it does.** `project.name` labels the run and names the worktree folder
 (`<worktree.dir>/<project-name>/<run>/…`). `memory-project` is the **Basic Memory** project the agents read before
 planning and write to after a run. Basic Memory is a notes store that keeps what agents learned about the repo.
-With `null` it resolves to `basicMemory.primaryProject` from the repo's `.claude/settings.local.json` or
-`.claude/settings.json` (written by `/basic-memory:bm-setup`), else to the repo name. It is one project per repo,
-never per branch. If it does not exist yet, the first memory step creates it in `~/basic-memory-<name>`
-(override with `ORCH_MEMORY_DIR`). Check what a repo resolves to with `orch-memory project`.
+It must be set explicitly, there is no detection: with `null` (or `false`, a silent opt-out) agents skip memory and the memory-update
+step is skipped; `null` prints a hint after `project-init` and at the end of each run. If the project does not exist yet, the memory-update step creates it at `~/basic-memory-<name>`
+(`doctor.sh` warns beforehand, so a typo is caught). Set it in the local layer:
+`orch-config set orchiestra.json project.memory-project '"shop"' --layer local`.
 
 **When to change.** If the detected name is unhelpful (e.g. `app`), or the repo should share a memory project with
 another repo.

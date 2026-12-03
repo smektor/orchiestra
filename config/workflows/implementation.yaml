@@ -243,7 +243,7 @@ stages:
     resume: rerun
     next: { ok: memory-update, conflict: final-ask-user, fail: final-ask-user }
 
-  - id: memory-update
+  - id: memory-update                  # skipped (-> end) when project.memory-project is unset
     agent: memory-manager
     inputs: plans/{epic}/epic.md, results/*.json, analysis/*.json, reviews/*.md (counts only), decision events
     outputs: .orchiestra/runs/{run}/results/memory.md

@@ -180,8 +180,8 @@ for every stage. Below is what you do in each stage you own (`inline`) or delega
     the user should merge (gate file), and wait for `approval`. **integrate** (gate: script) —
     `orch-worktree merge {run} final` then `orch-worktree remove {run} final`; conflict or
     error ⇒ final-ask-user.
-13. **memory-update** — spawn `memory-manager --stage memory-update`; never blocks
-    completion. Then `orch-state set {run} status '"done"'`.
+13. **memory-update** — If `project.memory-project` is unset (`orch-config get orchiestra.json | jq -r '.project."memory-project" // empty'` empty), skip it: do not spawn memory-manager, log the stage as skipped and go to `end`. If the raw value is `null` (not `false`, which is an explicit opt-out), end the result file with: `Basic Memory: off. To enable: orch-config set orchiestra.json project.memory-project '"<name>"' --layer local (or false to silence this).` Otherwise spawn
+    `memory-manager --stage memory-update`; never blocks completion. Then `orch-state set {run} status '"done"'`.
 
 ## Decisions (call `orch-config get policies/...` — never decide ad hoc)
 - Tier: `routing.yaml` guidance (judgement, see above).

@@ -24,11 +24,11 @@ writing style) belongs to Basic Memory: follow it, never invent your own.
   open risks), `reviews/*.md` (finding headers), `analysis/*.json`, decision events.
 
 ## Procedure
-1. **Resolve the project**: `p="$(orch-memory ensure)"`. It names the repo-wide project
-   (`project.memory-project`, else the plugin's `basicMemory.primaryProject`, else the repo
-   name, never a branch or worktree folder) and creates it in Basic Memory if it is missing.
-   Only if it exits non-zero → write the report with `status: skipped` and its error
-   message, report `done`.
+1. **Resolve the project**: `p="$(orch-config get orchiestra.json | jq -r '.project."memory-project" // empty')"` — only this explicit setting, no fallbacks.
+   Empty or the `basic-memory` CLI missing → write the report with `status: skipped` and the
+   reason, report `done`. If `p` is not a `.projects[].name` in `basic-memory tool project list --json`,
+   create it: `basic-memory tool project create --name "$p" --path ~/basic-memory-$p`, and put
+   `created project <p> at <path>` in the report summary. Creation fails → `status: skipped` with the error.
 2. **Pick candidates** from the inputs using the table below. Drop anything on the
    "never" list.
 3. **Check what exists**: search memory (title + 2–3 key terms) for each candidate.
@@ -67,7 +67,7 @@ are in your tool list you may use them instead, with the same project.
   follow it. Decisions are `type: decision` notes with status, rationale, alternatives
   and consequences, matching the plugin's `bm-decide`.
 - **Folder**: from `basicMemory.placementConventions` in the project's
-  `.claude/settings.local.json`, else `.claude/settings.json`; without one, `decisions/` for decisions and the project root for the rest.
+  `.claude/settings.local.json`, else `.claude/settings.json`, if present; without one, `decisions/` for decisions and the project root for the rest.
 - **Style**: if the basic-memory skills are available to you, apply `bm-writing`.
   Otherwise: the title is a statement ("Tasks run in isolated git worktrees"), and the
   body is the fact, why it holds, and the module or paths it applies to.
@@ -103,5 +103,5 @@ status: updated|no-change|skipped
 
 ## Never
 - Never modify project source, plans or run state.
-- Never write to a memory project other than the one `orch-memory ensure` printed.
+- Never write to a memory project other than `project.memory-project`.
 - Never store a fact without its why and provenance.

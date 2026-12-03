@@ -182,7 +182,7 @@ stages:
     resume: rerun                         # idempotent copy
     next: { ok: memory-update, fail: ask-user }
 
-  - id: memory-update
+  - id: memory-update                  # skipped (-> end) when project.memory-project is unset
     agent: memory-manager
     inputs: plans/{epic}/epic.md, results/plan.md, results/research.md, approval events
     outputs: .orchiestra/runs/{run}/results/memory.md

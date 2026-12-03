@@ -177,7 +177,7 @@ The graph is identical; differences are inputs and artifacts:
    reuse: overwrite only files the designer changed, keep superseded tasks, append the
    changelog section to `plans/{epic}/changelog.md`).
 2. Set `status: approved` in `epic.md` and every non-superseded, non-done task.
-3. `memory-update` (memory-manager) failure never blocks: log it, still end `done`.
+3. `memory-update`: if `project.memory-project` is unset (`orch-config get orchiestra.json | jq -r '.project."memory-project" // empty'` empty), skip it: do not spawn memory-manager, log the stage as skipped and go to `end`. If the raw value is `null` (not `false`, which is an explicit opt-out), end the result file with: `Basic Memory: off. To enable: orch-config set orchiestra.json project.memory-project '"<name>"' --layer local (or false to silence this).` Otherwise spawn memory-manager; its failure never blocks: log it, still end `done`.
 4. At `end`: `orch-state set <run> status '"<end-status>"'`; `orch-reap <run> --sweep`; write the result file and send `done <path>` to the parent
    (epic path; `/orch-implement <epic>` starts implementation).
 

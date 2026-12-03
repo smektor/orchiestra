@@ -31,7 +31,7 @@ limits:
 #   packs/<role>.md                   stage-scoped agents without a task; Q&A: packs/code-researcher-qa-<n>.md
 # Context packs: what the orchestrator writes to those pack files
 # (paths + short excerpts, never full transcripts). `include` in order; `never` is binding.
-# memory: queries against BaseMemory (project = `orch-memory project`: memory-project, else basicMemory.primaryProject, else the repo name), max N notes.
+# memory: queries against BaseMemory (project = orchiestra.json project.memory-project; unset → no memory queries), max N notes.
 packs:
   requirements-analyst:
     include: ["input/request.md", "external artifacts (paths)", "existing epic.md + tasks (reuse)", "feedback/clarify-*.md"]

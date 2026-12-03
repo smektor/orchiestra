@@ -11,7 +11,12 @@ EFF_CFG="$(ORCH_HOME="$C" "$ORCH_REPO/scripts/orch-config" get orchiestra.json 2
 ok() { echo "ok    $*"; }; bad() { echo "FAIL  $*"; fails=$((fails+1)); }; wn() { echo "warn  $*"; warns=$((warns+1)); }
 for t in jq hc; do command -v $t >/dev/null && ok "tool $t" || bad "missing tool $t"; done
 command -v mcptoon >/dev/null && ok "tool mcptoon" || wn "mcptoon not found (skills can't be registered)"
-command -v basic-memory >/dev/null && ok "tool basic-memory (memory project: $("$ORCH_REPO/scripts/orch-memory" project 2>/dev/null))" || wn "basic-memory CLI not found: memory steps will be skipped (uv tool install basic-memory)"
+MP="$(jq -r '.project."memory-project" // empty' <<<"$EFF_CFG")"
+if [[ -z "$MP" ]]; then ok "memory-project not set (memory steps skipped)"
+else if command -v basic-memory >/dev/null; then
+  basic-memory tool project list --json 2>/dev/null | jq -e --arg n "$MP" '.projects[] | select(.name==$n)' >/dev/null \
+    && ok "memory-project: $MP" || wn "memory-project $MP does not exist in Basic Memory yet: the memory step will create it at ~/basic-memory-$MP (typo? fix with orch-config set)"
+else wn "memory-project $MP set but basic-memory CLI not found: memory steps will be skipped (uv tool install basic-memory)"; fi; fi
 # JSON
 for f in "$C"/*.json "$C"/runtimes/*.json "$C"/hooks/hooks.json "$C"/templates/*.json; do
   [[ -f "$f" ]] || continue; jq -e . "$f" >/dev/null 2>&1 && ok "json ${f#$C/}" || bad "invalid json ${f#$C/}"; done
@@ -129,6 +134,6 @@ else wn "system layer not applied (~/.config/orchiestra is not a symlink)"; fi
 if [[ -n "$PRJ" ]] && compgen -G "$PRJ/.claude/agents/orch-*.md" >/dev/null; then
   "$ORCH_REPO/scripts/render-agents.sh" --project "$PRJ" --check >/dev/null 2>&1 && ok "project agent renders in sync" || wn "project renders in $PRJ/.claude/agents are stale (orch-spawn passes effective agents inline, but interactive use needs: apply-system.sh --project $PRJ)"
 fi
-for x in orch-config orch-state orch-spawn orch-worktree orch-reap orch-memory; do command -v $x >/dev/null && ok "on PATH: $x" || wn "$x not on PATH (apply-system.sh links it into ~/.local/bin)"; done
+for x in orch-config orch-state orch-spawn orch-worktree orch-reap; do command -v $x >/dev/null && ok "on PATH: $x" || wn "$x not on PATH (apply-system.sh links it into ~/.local/bin)"; done
 hc ls >/dev/null 2>&1 && ok "hc reachable" || wn "hc not reachable (herdr core not running?)"
 echo "-- $fails failure(s), $warns warning(s)"; exit $(( fails > 0 ))
