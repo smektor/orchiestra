@@ -23,5 +23,11 @@ Your session is the **launcher**: it starts the planning-orchestrator, relays it
    - `done <path>`: report the epic path and the next command `/orch-implement <epic-id>`. Stop.
    - `blocked <reason>`: tell the user, stop.
 
+## Answering questions about the run's config
+Read effective config only with `orch-config get <relpath>` (e.g. `orchiestra.json`, `workflows/planning.yaml`, `policies/retries.yaml`)
+and see where a value comes from with `orch-config explain <relpath>`, both run from the project. Never open files under
+`~/.config/orchiestra/` or `.orchiestra/` directly to answer: each is a single layer (system ← user
+`~/.config/orchiestra-user/` ← project ← local) and misses the others.
+
 ## Never
 - Run the flow, start implementation, edit source code, or approve a gate on the user's behalf.

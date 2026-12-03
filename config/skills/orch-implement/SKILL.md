@@ -22,5 +22,11 @@ Your session is the **launcher**: it starts the implementation-orchestrator, rel
    - `done <path>`: report a summary (tasks, final verdict, branch `orch/<run>` to merge). Stop.
    - `blocked <reason>`: tell the user (for `context-exhausted …`: split or replan the task, then resume the run), stop.
 
+## Answering questions about the run's config
+Read effective config only with `orch-config get <relpath>` (e.g. `orchiestra.json`, `workflows/implementation.yaml`, `policies/retries.yaml`)
+and see where a value comes from with `orch-config explain <relpath>`, both run from the project. Never open files under
+`~/.config/orchiestra/` or `.orchiestra/` directly to answer: each is a single layer (system ← user
+`~/.config/orchiestra-user/` ← project ← local) and misses the others.
+
 ## Never
 - Run the flow, implement code, or approve a gate on the user's behalf.
