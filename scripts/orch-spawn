@@ -41,6 +41,7 @@ if [[ "$wf" == shared || -z "$wf" ]]; then case "$RUN" in p-*) wf=planning;; i-*
 pname="$(jq -r '.project.name // empty' <<<"$cfg")"; [[ -n "$pname" ]] || pname="$(basename "$proj")"
 sdir="$(jq -r '.paths.state // ".orchiestra/runs"' <<<"$cfg")"
 rundir="$proj/$sdir/$RUN"
+(( DRY )) || ensure_run_link "$proj" "$sdir"   # fresh clone: link the run store before anything is written
 # --- output path (M1)
 if [[ -z "$OUTPUT" ]]; then
   raw="$(fm_get "$eff" outputs)"

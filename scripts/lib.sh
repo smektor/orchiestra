@@ -40,3 +40,32 @@ repo_name() {
   c="$(git -C "$d" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" && { basename "$(dirname "$c")"; return; }
   basename "$(cd "$d" && pwd)"
 }
+# run store: <project>/<paths.state> is a symlink to the XDG state folder of project.name
+valid_project_name() { [[ -n "$1" && "$1" != null && "$1" != */* && "$1" != . && "$1" != .. ]]; }
+# project.name of project $1; never falls back to a folder name. Callers must `|| exit 1` the substitution.
+project_name() {
+  local n; n="$(ORCH_PROJECT="$1" "$ORCH_REPO/scripts/orch-config" get orchiestra.json | jq -r '.project.name // empty')" || die "cannot read project.name of $1"
+  valid_project_name "$n" || die "project.name is missing or invalid ('$n'; no '/', '.' or '..'); set it with: orch-config set orchiestra.json project.name '\"<name>\"' --layer project   (or run /orch-project-setup)"
+  echo "$n"
+}
+store_runs_dir() { echo "${XDG_STATE_HOME:-$HOME/.local/state}/orchiestra/projects/$1/runs"; }
+# $1 project, $2 paths.state (link location inside the project)
+ensure_run_link() {
+  local link="$1/${2%/}" name target ex pre
+  name="$(project_name "$1")" || exit 1
+  target="$(store_runs_dir "$name")"
+  if [[ -L "$link" ]]; then
+    [[ "$(readlink "$link")" == "$target" ]] || die "$link points to $(readlink "$link"), expected $target"
+    mkdir -p "$target"
+  elif [[ -d "$link" ]]; then die "$link is a real directory; move it into the run store with: orch-migrate-runs"
+  else mkdir -p "$target" "$(dirname "$link")" && ln -sT "$target" "$link" || die "cannot link $link -> $target"
+  fi
+  # keep the link out of git status (a `runs/` ignore pattern does not match a symlink)
+  if git -C "$1" rev-parse --git-dir >/dev/null 2>&1 && ! git -C "$1" check-ignore -q "${2%/}"; then
+    pre="$(git -C "$1" rev-parse --show-prefix)"
+    ex="$(git -C "$1" rev-parse --path-format=absolute --git-path info/exclude)"
+    mkdir -p "$(dirname "$ex")"
+    [[ -z "$(tail -c1 "$ex" 2>/dev/null)" ]] || echo >> "$ex"
+    echo "$pre${2%/}" >> "$ex"
+  fi
+}
