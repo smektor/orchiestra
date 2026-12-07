@@ -41,6 +41,7 @@ if [[ "$wf" == shared || -z "$wf" ]]; then case "$RUN" in p-*) wf=planning;; i-*
 pname="$(jq -r '.project.name // empty' <<<"$cfg")"; [[ -n "$pname" ]] || pname="$(basename "$proj")"
 sdir="$(jq -r '.paths.state // ".orchiestra/runs"' <<<"$cfg")"
 rundir="$proj/$sdir/$RUN"
+(( DRY )) || ensure_run_link "$proj" "$sdir"   # fresh clone: link the run store before anything is written
 # --- output path (M1)
 if [[ -z "$OUTPUT" ]]; then
   raw="$(fm_get "$eff" outputs)"
@@ -95,8 +96,9 @@ $full";;
 esac
 # --- argv as an array: split the TEMPLATE on whitespace, then substitute per token (paths with spaces stay intact)
 read -ra toks <<<"$(jq -r .command <<<"$rjson")"
+sd=""; [[ "${toks[*]}" != *'{store_dir}'* ]] || { sd="$(project_name "$proj")" || exit 1; sd="$(store_runs_dir "$sd")"; }   # run store: --add-dir so writes through the link are allowed
 cmdv=(); for t in "${toks[@]}"; do
-  t="${t//\{model\}/$model}"; t="${t//\{id\}/$agent}"; t="${t//\{prompt_file\}/$pf}"; t="${t//\{permission_mode\}/$pmode}"; t="${t//\{tier\}/$TIER}"
+  t="${t//\{store_dir\}/$sd}"; t="${t//\{model\}/$model}"; t="${t//\{id\}/$agent}"; t="${t//\{prompt_file\}/$pf}"; t="${t//\{permission_mode\}/$pmode}"; t="${t//\{tier\}/$TIER}"
   cmdv+=("$t"); done
 labels=(orch=1 "orch.project=$pname" "orch.workflow=$wf" "orch.run=$RUN" "orch.stage=$STAGE" "orch.role=$agent"
         "orch.epic=$EPIC" "orch.task=$TASK" "orch.model=$model" "orch.tier=$TIER" "orch.parent=$parent"

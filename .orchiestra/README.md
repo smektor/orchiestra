@@ -6,7 +6,8 @@ Files here override the system config (`~/.config/orchiestra`). Resolution: loca
 - `agents/<id>.md` — full replacement of an agent. `agents/<id>.patch.md` — frontmatter keys override, body is appended as "Project-specific instructions".
 - `policies/*.yaml`, `workflows/*.yaml` — replace the system file entirely.
 - `local/` — gitignored personal tweaks, same layout (highest priority).
-- `plans/` — planning artifacts (committed). `runs/` — workflow state, `worktrees/` — per-task git worktrees (both gitignored).
+- `plans/` — planning artifacts (committed).
+- `runs` — workflow state, kept in the global run store: a gitignored symlink to `${XDG_STATE_HOME:-~/.local/state}/orchiestra/projects/<project.name>/runs`.
 
 Inspect: `orch-config explain <relpath>`. Copy a system file to edit: `project-override.sh <relpath> [--patch]`.
 Render project agents: `apply-system.sh --project .`

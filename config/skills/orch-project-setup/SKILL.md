@@ -20,10 +20,12 @@ Explanations come from the system file's `"$comment"` and `docs/config-reference
    `<orchiestra-repo>/scripts/install.sh` and **stop**. `REPO="$(dirname "$(readlink -f "$(command -v orch-config)")")/.."`
    (`project-init.sh`, `project-override.sh`, `apply-system.sh` and `doctor.sh` are not on PATH: call them as `"$REPO/scripts/<name>"`).
 2. `ROOT="$(git rev-parse --show-toplevel)"`. Not a git repo → say so and **stop**.
-3. **No `$ROOT/.orchiestra/`** → run `"$REPO/scripts/project-init.sh" "$ROOT" --dry-run`. Explain the output: the project name (taken from
-   package.json/pyproject, else the folder), each detected check and its command, `setup` (from the lockfile; missing = none detected),
-   and that it adds `.orchiestra/{local,runs,worktrees}/` to `.gitignore`. In `--show` mode stop here. Otherwise AskUserQuestion
-   (header `init`): **Initialise** / **Cancel**. On Initialise, run it without `--dry-run` and show the output.
+3. **No `$ROOT/.orchiestra/`** → run `"$REPO/scripts/project-init.sh" "$ROOT" --dry-run`. Explain the output: the suggested project name
+   (the repo name: git origin remote, else main worktree folder), each detected check and its command, `setup` (from the lockfile;
+   missing = none detected), and that it adds `.orchiestra/local/` and `.orchiestra/runs` to `.gitignore`. In `--show` mode stop here.
+   Otherwise explain the project name: it is required, it names the run-store folder, and checkouts with the same name share run history.
+   Then AskUserQuestion (header `init`): **Initialise as <repo name>** / **Initialise with another name** (ask for it; non-empty, no `/`,
+   not `.` or `..`) / **Cancel**. On Initialise, run `"$REPO/scripts/project-init.sh" "$ROOT" --name "<name>"` and show the output.
    **Existing `.orchiestra/`** → review/update mode: show `$ROOT/.orchiestra/orchiestra.json` and, if present, `local/orchiestra.json`,
    and list `agents/*.patch.md`.
 4. Load once and keep:
@@ -60,7 +62,7 @@ override only when a detected fact argues for one, and say which fact.
 ## Steps
 | n | name | keys | source / detection |
 |---|---|---|---|
-| 1 | name | `project.name`, `project.memory-project` | Name = repo name (git origin remote, else main worktree folder). memory-project = the Basic Memory project agents read and write; must be set explicitly (offer the `--layer local` layer). AskUserQuestion with the existing projects from `basic-memory tool project list --json` (`.projects[].name`) as options, plus **Create new** (name prefilled with `project.name`; after confirming, run `basic-memory tool project create --name <n> --path ~/basic-memory-<n>`), plus **None** (`false` = opt out); CLI missing → explain and offer None. (A configured project that is missing is also created by the memory-update step.) Default `null` = no memory, memory-update step skipped, and runs end with a hint to set it. |
+| 1 | name | `project.name`, `project.memory-project` | Ask the user for the project name, suggesting the repo name (git origin remote, else main worktree folder); if one is already set, recommend keeping it. It is required to start a run, names the run-store folder, and checkouts with the same name share run history. Non-empty, no `/`, not `.` or `..`. memory-project = the Basic Memory project agents read and write; must be set explicitly (offer the `--layer local` layer). AskUserQuestion with the existing projects from `basic-memory tool project list --json` (`.projects[].name`) as options, plus **Create new** (name prefilled with `project.name`; after confirming, run `basic-memory tool project create --name <n> --path ~/basic-memory-<n>`), plus **None** (`false` = opt out); CLI missing → explain and offer None. (A configured project that is missing is also created by the memory-update step.) Default `null` = no memory, memory-update step skipped, and runs end with a hint to set it. |
 | 2 | checks | `checks.lint`, `.typecheck`, `.test`, `.build`, `.test-epic` | `$comment.checks` + config-reference: they run in the task worktree (post-task) or the final worktree (post-epic). Which ids fire is decided by the global `hooks.*`. An unset check is skipped (exit 0). `test-epic` falls back to `checks.test`. For **each** proposed command: AskUserQuestion **Run once now** / **Skip run**. On yes: `cd "$ROOT" && time (<cmd>)` (timeout 10 min), then show PASS/FAIL, the seconds and, on fail, the last ~15 lines. A failing command can still be kept; note it. Never run a command without a yes. |
 | 3 | setup | `checks.setup`, `worktree.link` | `$comment."checks.setup"` + `$comment.worktree`: a fresh worktree has no gitignored files (no `node_modules`, `.venv`, `.env`). setup runs in every new worktree; a failure → ask-user `setup-failed`. Use **either** setup (an install from the lockfile) **or** link `node_modules`. Link `.env*` files that exist in `$ROOT` (`ls -a "$ROOT" \| grep '^\.env'`). link is a full array. Offer to run setup once now, as for checks. |
 | 4 | review | `review.task`, `review.final` | `$comment.review`. **Warn: a project list REPLACES the global one** (no merging). Show the global list. Options include "global + additions" (prefilled with the global steps). Candidates: `mcptoon skills list`. Step shape `{skill, args?, rechecks?, tier?}` as in orch-setup step 6. Build the full array. |
@@ -88,7 +90,9 @@ setup:   orch-worktree create ─▶ checks.setup (install) ─▶ worktree.link
    then overwrite the created skeleton with the drafted patch. For an existing patch, edit it in place. Show
    `orch-config diff orchiestra.json --layer $L --project "$ROOT"`.
 6. If any patch changed → `"$REPO/scripts/apply-system.sh" --project "$ROOT"` (renders into `$ROOT/.claude/agents/`; say so). Always → `"$REPO/scripts/doctor.sh" --project "$ROOT"`;
-   report its last line and any FAIL lines.
+   report its last line and any FAIL lines. In update mode, if the `name` step ran (also when kept), first run
+   `"$REPO/scripts/project-init.sh" "$ROOT"` (keeps the existing config; allows the run store in `.claude/settings.local.json`,
+   which upgraded repos and fresh clones lack) and show its output.
 7. Next steps: for the project layer, review and commit `.orchiestra/` yourself (the skill never commits). Then
    `/orch-plan "<feature>"`. Undo: `orch-config unset orchiestra.json <key> --layer $L --project "$ROOT"`, or delete the patch file.
 
@@ -100,7 +104,7 @@ setup:   orch-worktree create ─▶ checks.setup (install) ─▶ worktree.link
 ## Never
 - Write anything before the final confirmation (only project-init, after its own Initialise answer), or in `--show` mode.
 - Run a check or setup command without an explicit yes for that command.
-- Edit source code, commit, push, or write outside `$ROOT/.orchiestra/` (exceptions: project-init's `.gitignore` lines and the
+- Edit source code, commit, push, or write outside `$ROOT/.orchiestra/` (exceptions: project-init's `.gitignore` lines and `.claude/settings.local.json` run-store entry, and the
   `$ROOT/.claude/agents/orch-*.md` renders that `apply-system.sh --project` writes).
 - Use `--layer user`, edit the repo's `config/`, or edit `~/.claude/settings.json`. Run `orch-plan`, `orch-implement` or `orch-spawn`.
 - Invent what a setting does; if the docs don't say, say so.

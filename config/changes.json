@@ -1,4 +1,11 @@
 {
   "$comment": "Settings changes that need a user decision after an update. Add an entry ONLY when a change has no safe default (new required choice, renamed/removed key, changed meaning) and bump .version in orchiestra.json to the entry's version. layer: user (-> /orch-setup <section>) or project (-> /orch-project-setup <section>). doctor.sh warns for entries above a layer file's own .version; the setup skills stamp .version when done.",
-  "changes": []
+  "changes": [
+    {
+      "version": 2,
+      "layer": "project",
+      "section": "name",
+      "note": "project.name is now required to start a run; it names the run-store folder"
+    }
+  ]
 }

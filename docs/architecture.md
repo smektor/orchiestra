@@ -64,7 +64,7 @@ config/
   templates/epic.md, task.md, review-report.md, handoff.md, state.example.json
   skills/orch-plan/SKILL.md, skills/orch-implement/SKILL.md   entry points
 scripts/                     apply-system.sh, project-init.sh, project-override.sh,
-                             orch-config, orch-spawn, orch-state, render-agents.sh, doctor.sh
+                             orch-config, orch-spawn, orch-state, orch-migrate-runs, render-agents.sh, doctor.sh
 ```
 
 ---
@@ -158,7 +158,7 @@ already live gets `-2`, `-3`… (or `--attempt N`).
 ```json
 {
   "id": "claude-code",
-  "command": "claude --agent orch-{id} --model {model} --permission-mode {permission_mode}",
+  "command": "claude --add-dir {store_dir} --agent orch-{id} --model {model} --permission-mode {permission_mode}",
   "permission-mode": "auto",
   "prompt-mode": "agent",
   "inline-agents-flag": "--agents",
@@ -171,7 +171,8 @@ already live gets `-2`, `-3`… (or `--attempt N`).
   }
 }
 ```
-Placeholders: `{id} {model} {permission_mode} {prompt_file} {tier}`. `prompt-mode`:
+Placeholders: `{id} {model} {permission_mode} {prompt_file} {tier} {store_dir}` (`{store_dir}` = the project's folder
+in the run store, §10; Claude Code denies writes through the `.orchiestra/runs` link without that `--add-dir`). `prompt-mode`:
 `agent` (runtime loads the rendered agent), `file` (prompt passed via `{prompt_file}`),
 `first-message` (prompt prepended to the task). `inline-agents-flag` names the flag used to pass the effective agent. `permission-mode` can be overridden per agent
 (frontmatter `permission-mode:`, patchable) and per project (runtimes json layer).
@@ -281,6 +282,22 @@ come from `.orchiestra/orchiestra.json` → `"checks": {"lint": "pnpm lint", ...
 
 ## 10. Workflow state (`<project>/.orchiestra/runs/<run-id>/`)
 
+**Run store.** Run data lives outside the repo, in
+`${XDG_STATE_HOME:-~/.local/state}/orchiestra/projects/<project.name>/runs/<run-id>/`. `<project>/.orchiestra/runs`
+(`paths.state`) is a symlink to that `runs/` folder, so the paths in this document work unchanged.
+`orch-state new` and `orch-spawn` create the link when it is missing (e.g. a fresh clone) and, in a git repo that does
+not already ignore it, add it to `.git/info/exclude`. They stop with an error if `project.name` is missing or invalid, if
+the link points elsewhere, or if `.orchiestra/runs` is still a real directory (`orch-migrate-runs`). Checkouts with the
+same `project.name` share one run history.
+
+- `run.json` — written by `orch-state new`: `{project-path, start, end, repos: [{path, remotes, branch, commit}]}`.
+  `repos` is the repo containing the project, else each direct child repo. Launchers and `orch-findings` auto-pick only
+  runs whose `project-path` is the current project; a run the user names is used regardless.
+- `plans/` — copy of the epic's `.orchiestra/plans/<epic-id>/` (the originals stay), taken at `new` and refreshed at a
+  final status.
+- Final statuses — `orch-state set <run> status done|aborted|replan|failed` sets `run.json` `end`, refreshes `plans/`
+  and, for implementation runs, writes `diff.patch` (start commit..`orch/<run>`), or `diff-<repo>.patch` when the run
+  recorded several repos. A repo without the `orch/<run>` branch gets no patch; a patch failure only warns.
 - `state.json` — current snapshot: `{run, workflow, stage, epic, status (may be `blocked`, with a `blocked` reason, after an exhausted handoff chain), tasks: {T-001: {status, cycles, tier, agent-terminal, result}}, approvals, updated}`.
 - `events.jsonl` — append-only: `{ts, run, type, stage, task, agent, terminal, data}`;
   types: `stage-enter, stage-exit, spawn, report, reap, reap-skipped, decision, hook, approval, error, subagent, handoff, cli-compaction`.

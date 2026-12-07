@@ -1,11 +1,18 @@
 #!/usr/bin/env bash
-# project-init.sh [DIR] [--dry-run]  — scaffold <DIR>/.orchiestra/ (project layer)
+# project-init.sh [DIR] [--name NAME] [--dry-run]  — scaffold <DIR>/.orchiestra/ (project layer)
 set -euo pipefail
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
-DIR=""; DRY=0
-for a in "$@"; do case "$a" in --dry-run) DRY=1;; -h|--help) sed -n '2p' "$0" | sed 's/^# //'; exit 0;; *) DIR="$a";; esac; done
+DIR=""; DRY=0; NAME=""
+while (( $# )); do case "$1" in
+  --dry-run) DRY=1;;
+  --name) NAME="${2:-}"; valid_project_name "$NAME" || die "invalid --name '$NAME' (non-empty, no '/', not '.' or '..')"; shift;;
+  -h|--help) sed -n '2p' "$0" | sed 's/^# //'; exit 0;;
+  *) DIR="$1";;
+esac; shift; done
 DIR="$(cd "${DIR:-.}" && pwd)"; O="$DIR/.orchiestra"
-name="$(repo_name "$DIR")"; checks='{}'
+cur=""
+[[ ! -f "$O/orchiestra.json" ]] || cur="$(jq -r '.project.name // empty' "$O/orchiestra.json")" || die "invalid json $O/orchiestra.json"
+name="${cur:-${NAME:-$(repo_name "$DIR")}}"; checks='{}'
 add() { checks="$(jq -c --arg k "$1" --arg v "$2" '.[$k]=$v' <<<"$checks")"; }
 if [[ -f "$DIR/package.json" ]]; then
   pm=npm; [[ -f "$DIR/pnpm-lock.yaml" ]] && pm=pnpm; [[ -f "$DIR/yarn.lock" ]] && pm=yarn
@@ -26,12 +33,30 @@ elif [[ -f "$DIR/package-lock.json" ]]; then add setup "npm ci --prefer-offline"
 elif [[ -f "$DIR/uv.lock" ]]; then add setup "uv sync --frozen"; fi
 cfg="$(jq -n --arg n "$name" --argjson c "$checks" --argjson v "$(jq '.version // 1' "$ORCH_REPO/config/orchiestra.json")" '{version:$v, project:{name:$n, "memory-project":null}, checks:$c}')"
 echo "project: $name  checks: $checks"
-if (( DRY )); then echo "would create $O/{orchiestra.json,local/,README.md} and add .orchiestra/{local,runs,worktrees}/ to $DIR/.gitignore"; exit 0; fi
+if (( DRY )); then echo "would create $O/{orchiestra.json,local/,README.md} and add .orchiestra/{local/,runs} to $DIR/.gitignore and the run store to .claude/settings.local.json"; exit 0; fi
 mkdir -p "$O/local" "$O/plans" "$O/agents"
-[[ -f "$O/orchiestra.json" ]] && echo "keep existing $O/orchiestra.json" || { echo "$cfg" > "$O/orchiestra.json"; echo "wrote $O/orchiestra.json"; }
+if [[ ! -f "$O/orchiestra.json" ]]; then echo "$cfg" > "$O/orchiestra.json"; echo "wrote $O/orchiestra.json"
+else
+  echo "keep existing $O/orchiestra.json"
+  if [[ -n "$cur" ]]; then
+    [[ -z "$NAME" || "$NAME" == "$cur" ]] || echo "keep existing project.name '$cur' (--name '$NAME' ignored)"
+  elif [[ -n "$NAME" ]]; then
+    new="$(jq --arg n "$NAME" '.project.name=$n' "$O/orchiestra.json")"; echo "$new" > "$O/orchiestra.json"; echo "set project.name '$NAME'"
+  else
+    echo "project.name is not set (required to start a run): orch-config set orchiestra.json project.name '\"<name>\"' --layer project"
+  fi
+fi
 touch "$O/local/.gitkeep"
+# launcher sessions: allow writes through the .orchiestra/runs link into this project's run store (Claude Code denies them otherwise)
+pn="$("$ORCH_REPO/scripts/orch-config" get orchiestra.json --project "$DIR" 2>/dev/null | jq -r '.project.name // empty')" || pn=""
+if valid_project_name "$pn"; then
+  sl="$DIR/.claude/settings.local.json"; sd="$(store_runs_dir "$pn")"
+  [[ -f "$sl" ]] || { mkdir -p "$DIR/.claude"; echo '{}' > "$sl"; }
+  new="$(jq --arg d "$sd" '.permissions.additionalDirectories = ((.permissions.additionalDirectories // []) - [$d] + [$d])' "$sl")" || die "invalid json $sl"
+  echo "$new" > "$sl"; echo "allowed run store $sd in $sl"
+fi
 gi="$DIR/.gitignore"
-for l in ".orchiestra/local/" ".orchiestra/runs/" ".orchiestra/worktrees/"; do grep -qxF "$l" "$gi" 2>/dev/null || echo "$l" >> "$gi"; done
+for l in ".orchiestra/local/" ".orchiestra/runs"; do grep -qxF "$l" "$gi" 2>/dev/null || echo "$l" >> "$gi"; done
 [[ -f "$O/README.md" ]] || cat > "$O/README.md" <<'R'
 # .orchiestra — project layer of the Orchiestra agent environment
 
@@ -41,7 +66,8 @@ Files here override the system config (`~/.config/orchiestra`). Resolution: loca
 - `agents/<id>.md` — full replacement of an agent. `agents/<id>.patch.md` — frontmatter keys override, body is appended as "Project-specific instructions".
 - `policies/*.yaml`, `workflows/*.yaml` — replace the system file entirely.
 - `local/` — gitignored personal tweaks, same layout (highest priority).
-- `plans/` — planning artifacts (committed). `runs/` — workflow state, `worktrees/` — per-task git worktrees (both gitignored).
+- `plans/` — planning artifacts (committed).
+- `runs` — workflow state, kept in the global run store: a gitignored symlink to `${XDG_STATE_HOME:-~/.local/state}/orchiestra/projects/<project.name>/runs`.
 
 Inspect: `orch-config explain <relpath>`. Copy a system file to edit: `project-override.sh <relpath> [--patch]`.
 Render project agents: `apply-system.sh --project .`
