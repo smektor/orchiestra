@@ -33,7 +33,7 @@ elif [[ -f "$DIR/package-lock.json" ]]; then add setup "npm ci --prefer-offline"
 elif [[ -f "$DIR/uv.lock" ]]; then add setup "uv sync --frozen"; fi
 cfg="$(jq -n --arg n "$name" --argjson c "$checks" --argjson v "$(jq '.version // 1' "$ORCH_REPO/config/orchiestra.json")" '{version:$v, project:{name:$n, "memory-project":null}, checks:$c}')"
 echo "project: $name  checks: $checks"
-if (( DRY )); then echo "would create $O/{orchiestra.json,local/,README.md} and add .orchiestra/{local/,runs} to $DIR/.gitignore"; exit 0; fi
+if (( DRY )); then echo "would create $O/{orchiestra.json,local/,README.md} and add .orchiestra/{local/,runs} to $DIR/.gitignore and the run store to .claude/settings.local.json"; exit 0; fi
 mkdir -p "$O/local" "$O/plans" "$O/agents"
 if [[ ! -f "$O/orchiestra.json" ]]; then echo "$cfg" > "$O/orchiestra.json"; echo "wrote $O/orchiestra.json"
 else
@@ -47,6 +47,14 @@ else
   fi
 fi
 touch "$O/local/.gitkeep"
+# launcher sessions: allow writes through the .orchiestra/runs link into this project's run store (Claude Code denies them otherwise)
+pn="$("$ORCH_REPO/scripts/orch-config" get orchiestra.json --project "$DIR" 2>/dev/null | jq -r '.project.name // empty')" || pn=""
+if valid_project_name "$pn"; then
+  sl="$DIR/.claude/settings.local.json"; sd="$(store_runs_dir "$pn")"
+  [[ -f "$sl" ]] || { mkdir -p "$DIR/.claude"; echo '{}' > "$sl"; }
+  new="$(jq --arg d "$sd" '.permissions.additionalDirectories = ((.permissions.additionalDirectories // []) - [$d] + [$d])' "$sl")" || die "invalid json $sl"
+  echo "$new" > "$sl"; echo "allowed run store $sd in $sl"
+fi
 gi="$DIR/.gitignore"
 for l in ".orchiestra/local/" ".orchiestra/runs"; do grep -qxF "$l" "$gi" 2>/dev/null || echo "$l" >> "$gi"; done
 [[ -f "$O/README.md" ]] || cat > "$O/README.md" <<'R'
