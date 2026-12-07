@@ -21,11 +21,51 @@ U
 case "$1" in -h|--help) usage; exit 0;; esac
 cmd="$1"; shift
 proj="$(find_project)"; [[ -n "$proj" ]] || die "no .orchiestra/ found above $PWD (run project-init.sh)"
-sdir="$(ORCH_PROJECT="$proj" "$ORCH_REPO/scripts/orch-config" get orchiestra.json | jq -r '.paths.state // ".orchiestra/runs"')"
+cfg="$(ORCH_PROJECT="$proj" "$ORCH_REPO/scripts/orch-config" get orchiestra.json)"
+sdir="$(jq -r '.paths.state // ".orchiestra/runs"' <<<"$cfg")"
+pdir="$(jq -r '.paths.plans // ".orchiestra/plans"' <<<"$cfg")"
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 rdir() { echo "$proj/$sdir/$1"; }
 need() { [[ -f "$(rdir "$1")/state.json" ]] || die "unknown run: $1"; }
 upd() { local f="$1"; shift; local t; t="$(mktemp "$f.XXXX")"; jq "$@" "$f" > "$t" && mv "$t" "$f"; }
+# provenance of one git work tree as JSON
+repo_info() {
+  local r remotes="{}" n
+  while IFS= read -r n; do
+    remotes="$(jq -c --arg n "$n" --arg u "$(git -C "$1" remote get-url "$n" | sed -E 's#^(https?://)[^/@]*@#\1#')" '.[$n]=$u' <<<"$remotes")"
+  done < <(git -C "$1" remote)
+  jq -nc --arg p "$1" --argjson r "$remotes" --arg b "$(git -C "$1" branch --show-current)" --arg c "$(git -C "$1" rev-parse -q --verify HEAD || true)" \
+    '{path:$p,remotes:$r,branch:$b,commit:$c}'
+}
+# the project's own repo, else each direct child repo
+repos_info() {
+  local top c
+  if top="$(git -C "$proj" rev-parse --show-toplevel 2>/dev/null)"; then repo_info "$top"
+  else for c in "$proj"/*/; do if [[ -e "$c.git" ]]; then repo_info "${c%/}"; fi; done
+  fi | jq -sc .
+}
+# replace <run dir $1>/plans with the plans of epic $2; keeps the old copy if there is no source
+copy_plans() {
+  [[ -n "$2" && -d "$proj/$pdir/$2" ]] || return 0
+  rm -rf "$1/plans" && mkdir "$1/plans" && cp -R "$proj/$pdir/$2/." "$1/plans/"
+}
+# run $1 reached a final status: end date, plan copy, patch. Never fails the caller.
+finalize() {
+  local run="$1" d n repo commit out; d="$(rdir "$1")"
+  [[ -f "$d/run.json" ]] || return 0
+  upd "$d/run.json" --arg ts "$(now)" '.end=$ts' || echo "warning: cannot set end in $d/run.json" >&2
+  copy_plans "$d" "$(jq -r '.epic // ""' "$d/state.json")" || echo "warning: cannot copy plans into $d" >&2
+  [[ "$run" == i-* ]] || return 0
+  n="$(jq '.repos|length' "$d/run.json")" || n=0
+  while IFS=$'\t' read -r commit repo; do
+    git -C "$repo" rev-parse --git-dir >/dev/null || { echo "warning: no patch for $repo" >&2; continue; }
+    git -C "$repo" show-ref -q --verify "refs/heads/orch/$run" || continue
+    out="$d/diff.patch"; (( n > 1 )) && out="$d/diff-$(basename "$repo").patch"
+    # explicit prefix/color/textconv flags: user git config must not make the patch unappliable
+    if git -C "$repo" diff --binary --no-ext-diff --no-textconv --no-color --src-prefix=a/ --dst-prefix=b/ "$commit..refs/heads/orch/$run" > "$out.tmp"; then mv "$out.tmp" "$out"
+    else rm -f "$out.tmp"; echo "warning: git diff failed, no patch for $repo" >&2; fi
+  done < <(jq -r '.repos[]|select(.commit!="")|"\(.commit)\t\(.path)"' "$d/run.json")
+}
 case "$cmd" in
   new)
     wf="${1:-}"; slug="${2:-}"; [[ -n "$wf" && -n "$slug" ]] || { usage; exit 2; }; shift 2
@@ -51,6 +91,9 @@ case "$cmd" in
        tasks:(($tasks|split(",")|map(select(length>0))) | map({key:., value:{status:"pending",cycles:0,failures:0,"fix-limit":($lim["fix-cycles-per-task"] // 1),tier:null,"agent-terminal":null,"base-ref":null,worktree:null,result:null}}) | from_entries),
        cycles:(if $wf=="implementation" then {validation:0,"final-fix":0,"final-limit":($lim["final-review-cycles"] // 1)} else {} end), failures:{}, escalation:null,
        approvals:{}, updated:$ts}' > "$d/state.json"
+    repos="$(repos_info)"
+    jq -n --arg p "$proj" --arg ts "$(now)" --argjson repos "$repos" '{"project-path":$p,start:$ts,end:null,repos:$repos}' > "$d/run.json"
+    copy_plans "$d" "$epic"
     : > "$d/events.jsonl"
     "$0" event "$run" stage-enter --stage "${entry:-}" >/dev/null
     echo "$run";;
@@ -70,7 +113,10 @@ case "$cmd" in
     run="${1:?run}"; path="${2:?path}"; val="${3:?value}"; need "$run"
     jq . <<<"$val" >/dev/null 2>&1 || val="$(jq -Rn --arg s "$val" '$s')"
     path="${path#.}"
-    upd "$(rdir "$run")/state.json" --argjson v "$val" --arg p "$path" --arg ts "$(now)" 'setpath(($p|split(".")); $v) | .updated=$ts';;
+    upd "$(rdir "$run")/state.json" --argjson v "$val" --arg p "$path" --arg ts "$(now)" 'setpath(($p|split(".")); $v) | .updated=$ts'
+    if [[ "$path" == status ]]; then
+      case "$(jq -r 'strings' <<<"$val")" in done|aborted|replan|failed) finalize "$run" || echo "warning: could not finalize $run" >&2;; esac
+    fi;;
   incr)
     run="${1:?run}"; path="${2:?path}"; n="${3:-1}"; need "$run"; path="${path#.}"
     upd "$(rdir "$run")/state.json" --argjson n "$n" --arg p "$path" --arg ts "$(now)" 'setpath(($p|split(".")); ((getpath($p|split("."))//0)+$n)) | .updated=$ts'
