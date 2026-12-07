@@ -9,6 +9,11 @@ PRJ="$(find_project)"; PL="/nonexistent"; [[ -z "$PRJ" ]] || PL="$PRJ/.orchiestr
 EFF_CFG="$(ORCH_HOME="$C" "$ORCH_REPO/scripts/orch-config" get orchiestra.json 2>/dev/null || cat "$C/orchiestra.json")"
 [[ "$PL" == /nonexistent ]] || { echo "project layer: $PL"; for f in "$PL"/*.json "$PL"/runtimes/*.json; do [[ -f "$f" ]] && { jq -e . "$f" >/dev/null 2>&1 && ok "json project:${f#$PL/}" || bad "invalid json project:${f#$PL/}"; }; done; }
 ok() { echo "ok    $*"; }; bad() { echo "FAIL  $*"; fails=$((fails+1)); }; wn() { echo "warn  $*"; warns=$((warns+1)); }
+if [[ -n "$PRJ" ]]; then
+  err="$( (project_name "$PRJ") 2>&1 >/dev/null)" || bad "${err#error: }"
+  sp="$(jq -r '.paths.state // empty' <<<"$EFF_CFG")"
+  [[ "${sp%/}" == .orchiestra/runs ]] || wn "paths.state is '$sp': agents hardcode .orchiestra/runs"
+fi
 for t in jq hc; do command -v $t >/dev/null && ok "tool $t" || bad "missing tool $t"; done
 command -v mcptoon >/dev/null && ok "tool mcptoon" || wn "mcptoon not found (skills can't be registered)"
 MP="$(jq -r '.project."memory-project" // empty' <<<"$EFF_CFG")"
