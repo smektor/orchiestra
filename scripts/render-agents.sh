@@ -35,7 +35,7 @@ tools_for() { # capabilities csv -> tool csv
     while IFS= read -r t; do out+=("$t"); done < <(jq -r --arg c "$c" '.capabilities[$c][]? // empty' <<<"$rjson"); done
   printf '%s\n' "${out[@]}" | awk '!s[$0]++' | paste -sd, - | sed 's/,/, /g'
 }
-tpl_cmd() { jq -r --arg m "$1" '. as $r | .command | gsub("\\{model\\}";$m) | gsub("\\s+--agent\\s+\\S+";"") | gsub("\\s+--[a-z-]+\\s+\\{prompt_file\\}";"") | gsub("\\{permission_mode\\}";($r."permission-mode" // "auto"))' <<<"$rjson"; }
+tpl_cmd() { jq -r --arg m "$1" '. as $r | .command | gsub("\\{model\\}";$m) | gsub("\\s+--add-dir\\s+\\{store_dir\\}";"") | gsub("\\s+--agent\\s+\\S+";"") | gsub("\\s+--[a-z-]+\\s+\\{prompt_file\\}";"") | gsub("\\{permission_mode\\}";($r."permission-mode" // "auto"))' <<<"$rjson"; }
 bad=0; n=0
 emit() { # $1 target $2 content
   local t="$1" c="$2"
