@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# orch-migrate-runs — move in-project .orchiestra/runs folders into the run store (never overwrites)
+set -euo pipefail
+. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
+usage() { cat <<U
+usage: orch-migrate-runs [--dry-run] [root…]     (default root: ~/Documents/code)
+Moves the entries of every real <project>/.orchiestra/runs directory under the roots into
+\${XDG_STATE_HOME:-~/.local/state}/orchiestra/projects/<project.name>/runs and replaces the emptied
+directory with a link. Skipped: projects without a valid project.name or with a running run other
+than \$ORCH_RUN. An entry already in the store is a conflict and stays where it is.
+U
+}
+dry=0; roots=()
+while (( $# )); do case "$1" in
+  -h|--help) usage; exit 0;;
+  --dry-run) dry=1;;
+  -*) die "unknown arg $1";;
+  *) roots+=("$1");;
+esac; shift; done
+(( ${#roots[@]} )) || roots=("$HOME/Documents/code")
+for i in "${!roots[@]}"; do roots[i]="$(cd "${roots[i]}" && pwd)" || die "no such root: ${roots[i]}"; done
+
+live="${ORCH_RUN:-}"; report=(); failed=0; declare -A planned=()
+say() { report+=("$*"); echo "$*"; }
+# device of $1, or of its nearest existing ancestor
+dev() { local p="$1"; while [[ ! -e "$p" ]]; do p="$(dirname "$p")"; done; stat -c %d "$p"; }
+
+migrate() {
+  local dir="$1" proj name target e id dest tmp status left=0 entries=() last=()
+  proj="${dir%/.orchiestra/runs}"
+  if ! name="$(project_name "$proj" 2>/dev/null)"; then
+    say "skip: $dir — no valid project.name (fix: set project.name in $proj/.orchiestra/orchiestra.json)"; return
+  fi
+  target="$(store_runs_dir "$name")"
+  # the live run goes last: it only moves if the directory can become the link right after
+  for e in "$dir"/*; do
+    if [[ -n "$live" && "${e##*/}" == "$live" ]]; then last=("$e"); continue; fi
+    entries+=("$e")
+    status="$(jq -r '.status // empty' "$e/state.json" 2>/dev/null)" || status=""
+    if [[ "$status" == running ]]; then
+      say "skip: $dir — run ${e##*/} is running (fix: finish or abort it, then run again)"; return
+    fi
+  done
+  for e in "${entries[@]}" "${last[@]}"; do
+    id="${e##*/}"; dest="$target/$id"
+    if [[ -e "$dest" || -L "$dest" || -n "${planned[$dest]:-}" ]]; then
+      say "conflict: $e — $dest already exists (fix: compare both, keep one, run again)"; left=1; continue
+    fi
+    if [[ "$id" == "$live" ]]; then
+      if (( left )); then say "skip: $e — live run, the directory cannot become a link yet (fix: resolve the above, run again)"; continue; fi
+      if [[ "$(dev "$e")" != "$(dev "$target")" ]]; then
+        say "skip: $e — live run, store is on another filesystem (fix: run again after it ends)"; left=1; continue
+      fi
+    fi
+    planned[$dest]=1
+    say "move: $e → $dest"
+    (( dry )) && continue
+    if ! mkdir -p "$target"; then say "error: cannot create $target"; left=1; failed=1
+    elif [[ "$(dev "$e")" == "$(dev "$target")" ]]; then
+      mv -nT -- "$e" "$dest" && [[ ! -e "$e" && ! -L "$e" ]] || { say "error: could not move $e"; left=1; failed=1; }
+    else
+      # copy under a temporary name so a partial copy never looks like a run
+      tmp="$target/.migrating-$$-$id"
+      if cp -a -- "$e" "$tmp" && diff -r --no-dereference -- "$e" "$tmp" >/dev/null && mv -nT -- "$tmp" "$dest" && [[ ! -e "$tmp" ]]; then
+        rm -rf -- "$e" || { say "error: copied, but could not remove $e"; left=1; failed=1; }
+      else rm -rf -- "$tmp"; say "error: copy or verification failed, kept $e"; left=1; failed=1; fi
+    fi
+  done
+  if (( left )); then say "left in place: $dir (still has entries)"; return; fi
+  if (( dry )); then say "link: $dir → $target"; return; fi
+  # a link made meanwhile (orch-spawn) is fine: ensure_run_link accepts a correct one
+  [[ -L "$dir" ]] || rmdir -- "$dir" || true
+  if (ensure_run_link "$proj" .orchiestra/runs); then say "link: $dir → $target"
+  else say "left in place: $dir (could not link it to $target)"; failed=1; fi
+}
+
+shopt -s nullglob dotglob
+say "# Run migration$( (( dry )) && echo ' (dry run, nothing changed)')"
+for r in "${roots[@]}"; do say "root: $r"; done
+mapfile -d '' dirs < <(find "${roots[@]}" -type d -path '*/.orchiestra/runs' -prune -print0)
+(( ${#dirs[@]} )) || say "nothing to migrate"
+for d in "${dirs[@]}"; do migrate "$d"; done
+
+if (( ! dry )) && [[ -n "$live" && -d "${ORCH_PROJECT:-}/.orchiestra/runs/$live" ]]; then
+  out="$ORCH_PROJECT/.orchiestra/runs/$live/results"
+  mkdir -p "$out" && printf '%s\n' "${report[@]}" > "$out/migration-report.md"
+fi
+exit "$failed"
