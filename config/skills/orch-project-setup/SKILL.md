@@ -90,7 +90,9 @@ setup:   orch-worktree create ─▶ checks.setup (install) ─▶ worktree.link
    then overwrite the created skeleton with the drafted patch. For an existing patch, edit it in place. Show
    `orch-config diff orchiestra.json --layer $L --project "$ROOT"`.
 6. If any patch changed → `"$REPO/scripts/apply-system.sh" --project "$ROOT"` (renders into `$ROOT/.claude/agents/`; say so). Always → `"$REPO/scripts/doctor.sh" --project "$ROOT"`;
-   report its last line and any FAIL lines.
+   report its last line and any FAIL lines. In update mode, if the `name` step ran (also when kept), first run
+   `"$REPO/scripts/project-init.sh" "$ROOT"` (keeps the existing config; allows the run store in `.claude/settings.local.json`,
+   which upgraded repos and fresh clones lack) and show its output.
 7. Next steps: for the project layer, review and commit `.orchiestra/` yourself (the skill never commits). Then
    `/orch-plan "<feature>"`. Undo: `orch-config unset orchiestra.json <key> --layer $L --project "$ROOT"`, or delete the patch file.
 
@@ -102,7 +104,7 @@ setup:   orch-worktree create ─▶ checks.setup (install) ─▶ worktree.link
 ## Never
 - Write anything before the final confirmation (only project-init, after its own Initialise answer), or in `--show` mode.
 - Run a check or setup command without an explicit yes for that command.
-- Edit source code, commit, push, or write outside `$ROOT/.orchiestra/` (exceptions: project-init's `.gitignore` lines and the
+- Edit source code, commit, push, or write outside `$ROOT/.orchiestra/` (exceptions: project-init's `.gitignore` lines and `.claude/settings.local.json` run-store entry, and the
   `$ROOT/.claude/agents/orch-*.md` renders that `apply-system.sh --project` writes).
 - Use `--layer user`, edit the repo's `config/`, or edit `~/.claude/settings.json`. Run `orch-plan`, `orch-implement` or `orch-spawn`.
 - Invent what a setting does; if the docs don't say, say so.
