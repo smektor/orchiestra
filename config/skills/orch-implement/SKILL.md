@@ -8,7 +8,7 @@ Your session is the **launcher**: it starts the implementation-orchestrator, rel
 
 ## Procedure
 1. Locate the project (nearest `.orchiestra/`). Verify `.orchiestra/plans/<epic>/epic.md` and `tasks/T-*.md` exist and the epic is approved; otherwise tell the user to run `/orch-plan` first and stop.
-2. Create or resume the run: an unfinished `i-*` run for this epic in `.orchiestra/runs/` → `orch-state resume <run>`; otherwise `run=$(orch-state new implementation <epic-slug> --epic <epic> --tasks T-001,T-002,...)` (ids from `tasks/`).
+2. Create or resume the run: an unfinished `i-*` run for this epic in `.orchiestra/runs/` is offered or resumed automatically only if its `run.json` `project-path` equals the project root; a run the user names is used regardless of its path; listing runs shows all of them. Resume with `orch-state resume <run>`; otherwise `run=$(orch-state new implementation <epic-slug> --epic <epic> --tasks T-001,T-002,...)` (ids from `tasks/`).
 3. Label this terminal (if `$HC_TERMINAL_ID` set): `hc label $HC_TERMINAL_ID orch.launcher=1 orch.run=$run`.
 4. Start the orchestrator: `orch-spawn implementation-orchestrator --run $run --stage start --output .orchiestra/runs/$run/results/implementation-result.md --epic <epic> "<user input / resume note>"`.
    On resume: if a terminal labelled `orch.run=$run orch.role=implementation-orchestrator` is alive, just wait on it; else spawn it, with `--from-handoff <latest handoffs/implementation-orchestrator-<n>.md>` if one exists newer than the last `stage-enter`. If the run's status is `blocked`: show its `blocked` reason, confirm the user fixed the cause (split/replan the task), then `orch-state set $run status '"running"'` and `orch-state set $run blocked null` before respawning the orchestrator.
