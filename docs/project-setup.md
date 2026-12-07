@@ -26,7 +26,8 @@ Some of this depends on the repository, so the global defaults cannot know it:
 | team conventions | e.g. "use pnpm", "never edit `generated/`": you teach the agents through **patches** |
 | how strict to be here | review skills, fix limits and approval gates can differ from your global defaults |
 
-All of this lives in a folder **inside the repo**: `.orchiestra/`.
+All of this lives in a folder **inside the repo**: `.orchiestra/`. Run data (state, reviews, logs) is the exception: it is
+kept outside the repo in the run store ([§3](#3-what-lands-in-your-repo)).
 
 ---
 
@@ -58,15 +59,15 @@ The first run creates this (`project-init.sh` does it, after you confirm):
 
 ```
 <repo>/
-├── .gitignore               + .orchiestra/local/  .orchiestra/runs/  .orchiestra/worktrees/
+├── .gitignore               + .orchiestra/local/  .orchiestra/runs
+├── .claude/settings.local.json   + access to the run store
 └── .orchiestra/
     ├── orchiestra.json      project settings           committed, shared with the team
     ├── README.md            short explanation          committed
     ├── agents/              agent patches (optional)   committed
     ├── plans/               epics and tasks from /orch-plan   committed
     ├── local/               your personal overrides    gitignored
-    ├── runs/                workflow state (created later)    gitignored
-    └── worktrees/           (created later)            gitignored
+    └── runs ──▶ run store   symlink (created by the first run)    gitignored
 ```
 
 The first `orchiestra.json` contains only what was detected, for example:
@@ -88,6 +89,29 @@ Every key that is **not** in this file comes from your global settings, and from
 
 If you add agent patches, a second place gets files: `<repo>/.claude/agents/orch-*.md`. These are rendered copies
 of the agents for Claude Code. They are generated, so you don't edit them by hand.
+
+### The run store
+
+Run data lives in `${XDG_STATE_HOME:-~/.local/state}/orchiestra/projects/<project.name>/runs/<run-id>/`;
+`.orchiestra/runs` is only a symlink to it. `project.name` is therefore **required** ([step 1](#step-1--name-what-the-project-is-called)).
+What a run folder holds: [architecture §10](architecture.md#10-workflow-state-projectorchiestrarunsrun-id).
+
+Claude Code denies writes through the link unless the store is allowed. `project-init.sh` adds the project's store folder
+to `permissions.additionalDirectories` in `<repo>/.claude/settings.local.json`, and spawned Claude Code agents get it with
+`--add-dir`. **If the repo was initialised before the run store, run `project-init.sh .` again**.
+
+### Moving existing runs
+
+Runs created before the run store sit in a real `.orchiestra/runs` directory, and no new run starts until they are moved:
+
+```bash
+orch-migrate-runs --dry-run          # orch-migrate-runs [--dry-run] [root…]   (default root: ~/Documents/code)
+orch-migrate-runs
+```
+
+Re-run `install.sh` first to put the command on your PATH. It skips projects without a `project.name` or with a running
+run, and never overwrites. Runs without a `run.json` are never picked automatically: name the run to resume it or to show
+its findings.
 
 ---
 
@@ -173,7 +197,8 @@ project: shop  checks: {"lint":"pnpm run lint","test":"pnpm run test","build":"p
 
 How to read it:
 
-- `project:` is the name, taken from `package.json` / `pyproject.toml`, else the folder name.
+- `project:` is the name: the one already set, else the repo name (git `origin` remote, else the main worktree folder,
+  else the folder).
 - `checks:` lists each detected check and its command. `setup` is the dependency install, detected from the lockfile.
   If a check you expect is missing, nothing was detected for it; you can add it in step 2.
 
@@ -219,8 +244,8 @@ shows PASS/FAIL and how long it took. A failing command can still be kept, e.g. 
    and reports problems.
 5. It reminds you to **review and commit `.orchiestra/` yourself**. The walkthrough never commits.
 
-`/orch-project-setup` only writes inside `<repo>/.orchiestra/` (plus the `.gitignore` lines at init and the
-`.claude/agents/orch-*.md` renders). It never touches your source code, your global settings or `~/.claude/settings.json`,
+`/orch-project-setup` only writes inside `<repo>/.orchiestra/` (plus the `.gitignore` lines and the run-store entry in
+`.claude/settings.local.json` at init, and the `.claude/agents/orch-*.md` renders). It never touches your source code, your global settings or `~/.claude/settings.json`,
 and never starts a workflow.
 
 ---
@@ -234,19 +259,21 @@ Each example is the exact command the walkthrough runs on **Apply all**; you can
 
 | key | default |
 |---|---|
-| `project.name` | detected: the repo name (git `origin` remote, else the main worktree folder, else the folder) |
+| `project.name` | **required**; init suggests the repo name (git `origin` remote, else the main worktree folder, else the folder) |
 | `project.memory-project` | `null` = no Basic Memory (see below) |
 
-**What it does.** `project.name` labels the run and names the worktree folder
-(`<worktree.dir>/<project-name>/<run>/…`). `memory-project` is the **Basic Memory** project the agents read before
+**What it does.** `project.name` labels the run and names the project's folder in the run store ([§3](#the-run-store)):
+checkouts with the same name share run history. It must be one path component: non-empty, no `/`, not `.` or `..`.
+Without a valid name no run starts. `memory-project` is the **Basic Memory** project the agents read before
 planning and write to after a run. Basic Memory is a notes store that keeps what agents learned about the repo.
 It must be set explicitly, there is no detection: with `null` (or `false`, a silent opt-out) agents skip memory and the memory-update
 step is skipped; `null` prints a hint after `project-init` and at the end of each run. If the project does not exist yet, the memory-update step creates it at `~/basic-memory-<name>`
 (`doctor.sh` warns beforehand, so a typo is caught). Set it in the local layer:
 `orch-config set orchiestra.json project.memory-project '"shop"' --layer local`.
 
-**When to change.** If the detected name is unhelpful (e.g. `app`), or the repo should share a memory project with
-another repo.
+**When to change.** If the detected name is unhelpful (e.g. `app`) or clashes with an unrelated repo, or the repo should
+share a memory project with another repo. Pick `project.name` before the first run: after a rename the existing link
+points at the old folder and runs stop with an error.
 
 **Example:**
 
@@ -511,7 +538,7 @@ orch-config unset orchiestra.json <key> --layer project
 
 Undo a patch: delete `.orchiestra/agents/<id>.patch.md`, then render again with `apply-system.sh --project .`.
 
-Commit the project layer so your team gets it (`local/`, `runs/` and `worktrees/` are gitignored):
+Commit the project layer so your team gets it (`local/` and `runs` are gitignored):
 
 ```bash
 git add .gitignore .orchiestra
@@ -544,7 +571,7 @@ git add .gitignore .orchiestra
 | term | meaning |
 |---|---|
 | epic / task | one planned feature / one independently implementable piece of it |
-| run | one execution of a workflow, with resumable state under `.orchiestra/runs/<run>` |
+| run | one execution of a workflow, with resumable state under `.orchiestra/runs/<run>` (a link into the run store) |
 | worktree | a separate git checkout where one task is implemented |
 | layer | system / user / project / local; higher layers override lower ones |
 | project layer | `<repo>/.orchiestra/`: committed, shared with the team |

@@ -465,7 +465,7 @@ dependency install; see [project-setup.md](project-setup.md)), then `/orch-plan 
 |---|---|
 | epic | one feature, as planned: a goal, acceptance criteria and a list of tasks |
 | task | one independently implementable piece of an epic (`T-001.md`) |
-| run | one execution of a workflow, with resumable state under `.orchiestra/runs/<run>` |
+| run | one execution of a workflow, with resumable state under `.orchiestra/runs/<run>` (a link into the [run store](project-setup.md#the-run-store)) |
 | worktree | a separate git checkout where one task is implemented, so tasks don't collide |
 | layer | one of system / user / project / local; higher layers override lower ones |
 | runtime | the agent CLI hosting a session (`claude-code`, `gemini`, `pi`) |

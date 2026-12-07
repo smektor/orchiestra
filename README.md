@@ -134,7 +134,7 @@ Render the project agents:
 
 Requirements: `bash`, `jq`, `hc` (herdr core), `git`, Claude Code; `mcptoon` to register the skills (skipped with a
 warning if absent). Make sure `~/.local/bin` is on `PATH` (doctor warns otherwise). Spawned agents are Claude Code sessions
-started as `claude --agent orch-<id> --permission-mode auto`; change the mode per agent or per project (see
+started as `claude --add-dir <run store> --agent orch-<id> --permission-mode auto`; change the mode per agent or per project (see
 [config-reference](docs/config-reference.md)). Resume an interrupted run with `orch-state resume <run>` (or re-invoke the skill and name the run).
 Undo the install with `scripts/install.sh --uninstall --yes`.
 
@@ -144,7 +144,7 @@ Undo the install with `scripts/install.sh --uninstall --yes`.
    task design → validation (≤ 2 revisions per loop) → *you approve the tasks* (a rejection goes to `rework-tasks` and
    a fresh validation loop) → publish → memory update. A hit limit pauses at `ask-user` (`limit-reached`: continue / abort).
    See [docs/flows/planning.md](docs/flows/planning.md).
-2. **Implementation** — every task gets its own **git worktree** (`.orchiestra/worktrees/<run>/<T>`, branch
+2. **Implementation** — every task gets its own **git worktree** (branch
    `orch-task/<run>/<T>`, created under `~/.cache/orchiestra/worktrees/<project>/<run>/`, outside your project; `checks.setup`
    installs dependencies in each new worktree and `worktree.link` symlinks e.g. `node_modules`). Per task: implement → skill review (the `review.task` steps; each failing step gets one fix) → checks (lint/typecheck/test) →
    triage → fix (default 1 cycle) → `orch-worktree merge` into the integration branch `orch/<run>` → done;
@@ -184,12 +184,14 @@ config/
   skills/                     orch-plan, orch-implement, orch-findings, orch-setup, orch-project-setup
 scripts/                      install.sh  apply-system.sh  project-init.sh  project-override.sh  doctor.sh
                               orch-config  orch-spawn  orch-reap  orch-report  orch-state  orch-worktree  orch-metrics
+                              orch-migrate-runs
                               render-agents.sh  lib.sh
 ```
 
 Per project (created by `project-init.sh`): `.orchiestra/orchiestra.json`, `plans/` (committed epics and tasks),
-`runs/` (state, events, reviews, logs — gitignored), `worktrees/` (legacy in-tree location, still gitignored; worktrees now live under `worktree.dir`),
-`local/` (gitignored tweaks).
+`local/` (gitignored tweaks) and `runs`, a gitignored symlink to the run store
+`${XDG_STATE_HOME:-~/.local/state}/orchiestra/projects/<project.name>/runs` (state, events, reviews, logs;
+[details](docs/project-setup.md#the-run-store)). Task worktrees live outside the project, under `worktree.dir`.
 
 ## Everyday tools
 
