@@ -14,6 +14,8 @@ usage:
                                               exhausted also sets status=blocked, blocked="context-exhausted <agent>[ <task>]" and logs an `error` event
   orch-state resume <run>                     prints run stage, per-task status/stage + pending tasks (never increments)
 run dir: <project>/<paths.state>/<run>   (project = nearest .orchiestra/ ancestor; ORCH_PROJECT overrides)
+store:   <paths.state> is a symlink to \${XDG_STATE_HOME:-~/.local/state}/orchiestra/projects/<project.name>/runs;
+         "orch-state new" creates the link and needs project.name
 types: stage-enter stage-exit spawn report decision hook approval error subagent handoff cli-compaction
 U
 }

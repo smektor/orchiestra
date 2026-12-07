@@ -52,7 +52,8 @@ Agents read config **only** through `orch-config get`. The project is the neares
 
 | Key | Default | Meaning |
 |---|---|---|
-| `project.name`, `project.memory-project` | `null` | project name (labels) and BaseMemory project. Must be set explicitly (usually in `.orchiestra/local/orchiestra.json`); `null` or `false` = no memory reads and the memory-update step is skipped (`null` also prints a hint at init and at the end of each run; `false` opts out silently). If the project does not exist, the memory-update step creates it at `~/basic-memory-<name>` (`doctor.sh` warns about it beforehand); needs the `basic-memory` CLI on PATH |
+| `project.name` | `null` | **required** to start a run or spawn an agent; there is no directory-name fallback for the run store. One path component: non-empty, no `/`, not `.` or `..`. It labels sessions and names the project's folder in the run store (`${XDG_STATE_HOME:-~/.local/state}/orchiestra/projects/<project.name>/runs`); checkouts with the same name share run history. `project-init.sh` writes it (`--name NAME`, else the detected repo name) |
+| `project.memory-project` | `null` | BaseMemory project. Must be set explicitly (usually in `.orchiestra/local/orchiestra.json`); `null` or `false` = no memory reads and the memory-update step is skipped (`null` also prints a hint at init and at the end of each run; `false` opts out silently). If the project does not exist, the memory-update step creates it at `~/basic-memory-<name>` (`doctor.sh` warns about it beforehand); needs the `basic-memory` CLI on PATH |
 | `runtime.default`, `runtime.per-agent` | `claude-code`, `{}` | runtime id; per-agent map `{"code-researcher": "gemini"}` |
 | `context.handoff-at-tokens`, `context.per-agent` | `120000`, `{}` | session size (tokens) at which an agent hands off; per-agent map `{"task-implementer": 150000}`. Resolved per-agent → `handoff-at-tokens` → 120000; `orch-spawn` exports it as `ORCH_CONTEXT_LIMIT` |
 | `context.max-handoffs` | 2 | how many times one worker may hand off and be respawned (per worker chain; a fresh spawn resets it); the next handoff is `exhausted`: the run is set `blocked` and stops (decided by `orch-state handoff`) |
@@ -67,7 +68,7 @@ Agents read config **only** through `orch-config get`. The project is the neares
 | `worktree.dir` | `${XDG_CACHE_HOME:-~/.cache}/orchiestra/worktrees` | where worktrees live: `<dir>/<project-name>/<run>/<T>` (also `_integration`, `final`) — outside the project tree. `${XDG_CACHE_HOME:-~/.cache}`, `$HOME` and `~` are expanded; absent key = this default |
 | `worktree.link` | `[]` | paths (e.g. `node_modules`, `.env`) symlinked from the main tree into each new worktree after setup. JSON arrays are replaced, not merged, across layers |
 | `herdr.enabled`, `herdr.label-prefix` | true, `orch` | herdr integration |
-| `paths.state` / `plans` | `.orchiestra/runs` / `plans` | artifact locations |
+| `paths.state` / `plans` | `.orchiestra/runs` / `.orchiestra/plans` | `state`: where the symlink to the run store sits in the project (not the store location, see [architecture §10](architecture.md#10-workflow-state-projectorchiestrarunsrun-id)); `plans`: where epics and tasks live |
 
 ### `agents/<id>.md` — agent definitions
 
@@ -167,7 +168,7 @@ orchestrator and relay its gates/questions. `orch-findings`: read-only findings 
 ```bash
 cd my-project
 <orchiestra>/scripts/project-init.sh .                         # scaffold .orchiestra/, detect checks + setup; gitignores
-                                                               # .orchiestra/{local,runs,worktrees}/
+                                                               # .orchiestra/local/ and .orchiestra/runs
 <orchiestra>/scripts/project-override.sh <relpath> [--patch] [--local]
 ```
 

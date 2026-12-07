@@ -11,7 +11,7 @@ Keys are fixed; empty values are omitted.
 | Label | Value |
 |---|---|
 | `orch` | `1` — marks every orchiestra session |
-| `orch.project` | `project.name` (or the directory name) |
+| `orch.project` | `project.name` |
 | `orch.workflow` | `planning` \| `implementation` |
 | `orch.run` | run id, e.g. `i-20261126-1810-auth` |
 | `orch.stage` | stage id from the workflow YAML |
@@ -115,6 +115,7 @@ done
 ```
 
 The authoritative record of a run is not herdr but `<project>/.orchiestra/runs/<run>/state.json` and `events.jsonl`
+(reached through the link into the run store, [architecture §10](architecture.md#10-workflow-state-projectorchiestrarunsrun-id))
 (`orch-state show <run> --events 20`, `orch-state resume <run>`); `tasks.<T>.agent-terminal` links a task to its terminal.
 
 ## Parent ↔ child messages
