@@ -34,6 +34,7 @@ case "$cmd" in
     case "$wf" in planning|implementation) ;; *) die "workflow must be planning|implementation";; esac
     slug="$(tr 'A-Z' 'a-z' <<<"$slug" | tr -c 'a-z0-9\n' '-' | sed 's/--*/-/g;s/^-//;s/-$//' | cut -c1-20)"
     run="${wf:0:1}-$(date +%Y%m%d-%H%M)-$slug"
+    ensure_run_link "$proj" "$sdir"
     d="$(rdir "$run")"; [[ ! -e "$d" ]] || die "run exists: $run"
     mkdir -p "$d"/{results,reviews,handoffs}
     entry="$(ORCH_PROJECT="$proj" "$ORCH_REPO/scripts/orch-config" get "workflows/$wf.yaml" 2>/dev/null | awk '/^entry:/{print $2; exit}')"
