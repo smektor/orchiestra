@@ -33,7 +33,8 @@ fi
 managed_hooks() { # prints jq-ready JSON {Event:[group,...]} for claude-code
   jq --arg base "$LINK" '[.hooks[] | select(.["runtime-hook"]["claude-code"]) ] | group_by(.["runtime-hook"]["claude-code"])
     | map({key: .[0]["runtime-hook"]["claude-code"],
-           value: map({hooks:[{type:"command", command:($base+"/"+.run), timeout:(.timeout // 30)}]})}) | from_entries' "$CFG/hooks/hooks.json"
+           value: map((if .matcher then {matcher} else {} end)
+             + {hooks:[{type:"command", command:($base+"/"+.run), timeout:(.timeout // 30)}]})}) | from_entries' "$CFG/hooks/hooks.json"
 }
 # managed groups are identified by their command prefix "$LINK/hooks/" (Claude's settings schema has no room for markers)
 settings_strip='.hooks |= ((. // {}) | with_entries(.value |= map(select(([.hooks[]?.command // ""] | any(startswith($pfx))) | not))) | with_entries(select(.value|length>0)))'
