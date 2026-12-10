@@ -138,6 +138,7 @@ for every stage. Below is what you do in each stage you own (`inline`) or delega
    (`logs/epic-<hook-id>.log`). You are the **single logger** of `hook` events: one
    `orch-state event {run} hook --task {T} --data '{"id","exit","blocking","log"}'` per hook
    (only `setup` is logged by `orch-worktree`). Any blocking non-zero ⇒ `fail`.
+   For a `run-project-check.sh` hook the allowed time is its `timeout` plus `docker-lock.wait-min` (effective `orchiestra.json`); when that exceeds the Bash cap, run it in the background and poll its log. Exit 75 is a docker lock timeout: it fails the hook like any non-zero exit, and the log-analyzer owns it as `flaky`.
 6. **diagnose / final-diagnose** — spawn `log-analyzer` (tier per `.routing.judgement`: judged when on, none when off; cwd =
    task worktree, resp. `final`) once with all failing logs → `analysis/{T}-<hook-id>.json` (`analysis/epic-<hook-id>.json`).
 7. **triage** (inline) — `pass` iff result `status: ok` and every blocking hook exit 0 (no
