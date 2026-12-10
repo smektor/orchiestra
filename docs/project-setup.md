@@ -320,6 +320,54 @@ orch-config set orchiestra.json checks '{"lint": "pnpm lint", "typecheck": "pnpm
 
 (`checks` is an object, so this merges with keys you don't mention, such as `checks.setup`.)
 
+### Docker-using checks
+
+A check listed in `docker-lock.checks` (default `test` and `test-epic`) takes a machine-wide lock when it runs in a worktree
+that has a compose file (`docker-lock.compose-files`). Its keys are in [config-reference](config-reference.md#2-file-kinds).
+
+- **When a check waits.** Only one locked check runs at a time. A second one prints `waiting for docker lock (up to <N> min,
+  lock: <path>)` and waits. If it gets no lock within `docker-lock.wait-min` minutes it exits 75 and prints
+  `docker lock wait timed out after <N> min (lock: <path>)` on stderr. The orchestrator treats exit 75 as a failed hook, and
+  the log-analyzer classifies it as `flaky`, not as a code failure. The wait prints nothing after its first line, so the
+  parent sees it as silence and counts it against its report timeout; agents are told to give such checks a long timeout or run them in the background.
+- **Project name.** The check runs with `COMPOSE_PROJECT_NAME=orch-<run>-<task>` (lowercased; characters other than
+  `a-z0-9_-` become `-`). Only the check process gets this variable; the target project's files are not changed.
+- **Teardown.** When the check command returns, with any exit code, the script runs
+  `docker compose -p orch-<run>-<task> down --remove-orphans` in the worktree and only then releases the lock. This removes
+  that project's containers and networks. It never removes volumes, and it never touches other projects. The check's exit code is kept;
+  a failed teardown prints `docker-teardown: warning: ...` on stderr.
+- **Interrupts.** A signal to the script is acted on only after the check command returns. Ctrl-C in a terminal also reaches
+  the check, so it returns and the teardown runs. A hung check that is signalled alone keeps the lock until it ends.
+- **Killed check.** A SIGKILL to the script, or a crash, skips the teardown. The lock is released, but containers may remain;
+  use the third cleanup command below.
+
+**Cleanup.** Volumes stay after a run. A re-run of the same task reuses its volumes (same project name), so they accumulate until
+you remove them:
+
+```bash
+# 1. volumes of orch-i-<date>-<time>- projects (implementation runs) only; run without the last pipe first to see the list
+docker volume ls --filter label=com.docker.compose.project --format '{{.Name}} {{.Labels}}' \
+  | grep -E 'com.docker.compose.project=orch-i-[0-9]{8}-[0-9]{4}-' | awk '{print $1}' | xargs -r docker volume rm
+
+# 2. WARNING: removes ALL unused volumes on this machine, not only orchiestra's
+docker volume prune
+
+# 3. after a killed check: containers and networks of one task (run in its worktree; no -v)
+docker compose -p orch-<run>-<task> down
+```
+
+**Limits.**
+
+- A project script that passes its own `-p`, a service with `container_name:`, or a volume with an explicit `name:` is not
+  scoped to `orch-<run>-<task>`; teardown and the cleanup commands may miss those resources.
+- Volumes accumulate, and a re-run of the same task reuses them (see Cleanup).
+- Indirect Docker use is not detected: the lock applies only to names in `docker-lock.checks` in a worktree with a compose file,
+  and `docker-guard` does not see Docker started by `make`, a script, an alias or `sh -c`.
+- Gemini and pi agents get prompt instructions only; the `docker-guard` hook is Claude Code only.
+- `checks.setup` must not start containers: it runs before the lock and gets no teardown.
+- The lock assumes one OS user per machine (see `docker-lock.file`).
+- A silent wait counts against the parent's report timeout (see above).
+
 ### Step 3 — setup: make every worktree runnable
 
 | key | default |
@@ -563,6 +611,9 @@ git add .gitignore .orchiestra
 | `orch-config set` warns the key is not in the system file | Probably a typo. Compare with `orch-config get orchiestra.json`. |
 | `doctor.sh` warns about stale renders | Run `apply-system.sh --project .`. Spawned agents use your patches anyway; the render is only for using the agents directly in Claude Code. |
 | `project-override.sh` says `exists:` | It never overwrites a file. Edit the existing one. |
+| Log has `docker lock wait timed out after N min`, exit 75 | Another Docker-using check held the lock for the whole wait. It is `flaky`, not a code failure. Raise `docker-lock.wait-min` in your user layer, or run fewer locked checks at once. |
+| Leftover containers, networks or volumes of a task | Teardown did not run (killed check) or failed (`docker-teardown: warning`). Use the cleanup commands in [Docker-using checks](#docker-using-checks). |
+| An agent's `docker stop` or `docker compose up` is refused | Intended: `docker-guard` refuses container start/stop in agent sessions. The agent should run the check through `run-project-check.sh`. Read-only Docker commands still pass. |
 
 ---
 
