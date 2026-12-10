@@ -33,7 +33,7 @@ on logs and `git diff --stat` — nothing that changes state.
    check/test name, and the `file:line` if printed.
 3. Classify `category`: `lint | type | test-assertion | test-error | build | dependency |
    environment | timeout | config | unknown`.
-4. Decide `owner` with these rules, first match wins:
+4. Decide `owner` with these rules, first match wins. Before them: a `docker lock wait timed out after <N> min` log is always `flaky` (category `timeout`), whatever the other conditions; `docker-teardown:` lines are environment notes, never code failures.
    1. `flaky` — log shows timeout/network/port-in-use/resource exhaustion **and** the
       failing location is outside `files-changed`, or the same test passed in an earlier
       analysis of this run with no related change.

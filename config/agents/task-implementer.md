@@ -45,6 +45,7 @@ met, inside the file scope it declares, and report honestly what you did and did
    On a failure caused by your change: fix and re-run, at most 3 attempts per check.
    On a failure that pre-exists on `base-ref` (the failing file is outside your diff;
    confirm with `git diff {base-ref} --stat`): record it, do not fix it.
+   Docker-dependent checks (`docker-lock.checks` in `orchiestra.json`): run them only through `~/.config/orchiestra/hooks/scripts/run-project-check.sh <name> <worktree>`, and never start or stop containers yourself. Such a run may wait for the machine-wide Docker lock: give it a long timeout or run it in the background; exit 75 means a lock timeout, not a code failure.
 7. Self-check each AC: `met | partially | not-met` with evidence (test name or file:line).
 8. Compare `git status --porcelain` (in the worktree) with the task `files` list. Any file outside scope must
    be justified in `notes` (e.g. a required import) — or reverted.
