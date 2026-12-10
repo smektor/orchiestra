@@ -65,6 +65,10 @@ Agents read config **only** through `orch-config get`. The project is the neares
 | `hooks.pre-task` / `post-task` / `post-epic` | `[]` / lint,typecheck,test / build,test-epic | check ids run at that event |
 | `checks` | `{}` | check name → shell command, run **in the task worktree** (post-task) or the `final` worktree (post-epic). `test-epic` falls back to `checks.test` when unset |
 | `checks.setup` | `null` | command run once in every **new** worktree (task and `final`) before anything else, e.g. `pnpm install --frozen-lockfile --prefer-offline`. `project-init.sh` detects it: pnpm-lock → that, package-lock → `npm ci --prefer-offline`, uv.lock → `uv sync --frozen`, else unset. Logged as `hook` id `setup` by `orch-worktree`; failure exits 4 → ask-user `setup-failed` |
+| `docker-lock.checks` | `["test", "test-epic"]` | check names that take the machine-wide Docker lock when they run in a worktree with a compose file; `[]` disables the lock. Behaviour and cleanup: [project-setup, Docker-using checks](project-setup.md#docker-using-checks) |
+| `docker-lock.wait-min` | `30` | minutes a locked check waits for the lock (fractions allowed); after that it exits 75 |
+| `docker-lock.file` | `~/.cache/orchiestra/docker.lock` | the lock file (`~` expanded). It lives in each OS user's home, so two OS users on one machine do not wait for each other |
+| `docker-lock.compose-files` | `compose.yaml`, `compose.yml`, `docker-compose.yaml`, `docker-compose.yml` | a worktree containing any of these is Docker-using; its locked check runs with `COMPOSE_PROJECT_NAME=orch-<run>-<task>` |
 | `worktree.dir` | `${XDG_CACHE_HOME:-~/.cache}/orchiestra/worktrees` | where worktrees live: `<dir>/<project-name>/<run>/<T>` (also `_integration`, `final`) — outside the project tree. `${XDG_CACHE_HOME:-~/.cache}`, `$HOME` and `~` are expanded; absent key = this default |
 | `worktree.link` | `[]` | paths (e.g. `node_modules`, `.env`) symlinked from the main tree into each new worktree after setup. JSON arrays are replaced, not merged, across layers |
 | `herdr.enabled`, `herdr.label-prefix` | true, `orch` | herdr integration |
@@ -148,7 +152,14 @@ exits 0 with "not configured, skipping", and `test-epic` falls back to `checks.t
 of `hook` results (exception: `setup`, logged by `orch-worktree`). Runtime hooks (`runtime-hook`) are merged by `apply-system.sh` into `~/.claude/settings.json` as managed
 hook groups identified by the command prefix `~/.config/orchiestra/hooks/` (no marker key): `SessionStart` (label +
 log), `SessionEnd` (logged as type `hook`), `PostToolUse` (`context-limit.sh`: measures real context tokens from the transcript, injects the handoff procedure (path + commands) at `ORCH_CONTEXT_LIMIT`, then every +10k; silent outside orchiestra sessions) and `PreCompact` (`log-compaction.sh`: logs a `cli-compaction` event, only for auto-compactions). Shipped scripts: `herdr-label-session.sh`, `log-event.sh`,
-`context-limit.sh`, `log-compaction.sh`, `run-project-check.sh`.
+`context-limit.sh`, `log-compaction.sh`, `run-project-check.sh`, `docker-guard.sh`.
+
+`matcher` (optional, runtime hooks only) is copied by `apply-system.sh` into the settings group as Claude's `matcher`, so the
+hook runs only for matching tool names. `docker-guard` uses `"event": "pre-tool-use"` (Claude `PreToolUse`) with `"matcher": "Bash"`:
+in an agent session (`ORCH_ROLE` set) it denies a Bash command that starts or stops containers (`docker` or `docker compose`
+with `up, start, restart, run, create, stop, down, kill, rm, pause, unpause`); read-only Docker commands and all sessions
+outside agents pass. It is live only after `apply-system.sh` has merged it into `~/.claude/settings.json`. Its limits are in
+[project-setup, Docker-using checks](project-setup.md#docker-using-checks).
 
 ### `templates/`
 

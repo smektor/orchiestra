@@ -15,6 +15,7 @@ if [[ -n "$PRJ" ]]; then
   [[ "${sp%/}" == .orchiestra/runs ]] || wn "paths.state is '$sp': agents hardcode .orchiestra/runs"
 fi
 for t in jq hc; do command -v $t >/dev/null && ok "tool $t" || bad "missing tool $t"; done
+command -v flock >/dev/null && ok "tool flock" || wn "flock not found (Docker-using checks will fail; see docker-lock in orchiestra.json)"
 command -v mcptoon >/dev/null && ok "tool mcptoon" || wn "mcptoon not found (skills can't be registered)"
 MP="$(jq -r '.project."memory-project" // empty' <<<"$EFF_CFG")"
 if [[ -z "$MP" ]]; then ok "memory-project not set (memory steps skipped)"

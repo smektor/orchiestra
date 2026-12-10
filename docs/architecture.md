@@ -151,6 +151,11 @@ and in the `spawn` event. Label keys are fixed; empty values are omitted.
 Names: lowercase `a-z0-9-_`, max 32 chars; the run id is shortened to `HHMM-slug`; a name that is
 already live gets `-2`, `-3`… (or `--attempt N`).
 
+Docker in agent sessions: agents never start or stop containers. The `docker-guard` runtime hook (§9) refuses such commands,
+and Docker-using checks (`docker-lock.checks`) run only through `run-project-check.sh`, which takes a machine-wide lock
+(`docker-lock.file`) and tears down its own `orch-<run>-<task>` compose project afterwards (volumes are kept). Details, exit 75
+and cleanup: [project-setup, Docker-using checks](project-setup.md#docker-using-checks).
+
 ---
 
 ## 5. Runtime map (`config/runtimes/<runtime>.json`)
@@ -277,6 +282,12 @@ pre-spawn, post-spawn`) executed by the orchestrator via `orch-state`/scripts, a
 `apply-system.sh` as managed hook groups, identified by their command prefix
 `~/.config/orchiestra/hooks/` (no marker key). Session end maps to Claude `SessionEnd`. Project commands
 come from `.orchiestra/orchiestra.json` → `"checks": {"lint": "pnpm lint", ...}`.
+
+Two system-wide hooks touch Docker. `run-project-check.sh` takes the `docker-lock` flock for checks listed in `docker-lock.checks` and tears
+down `orch-<run>-<task>` afterwards (never volumes). `docker-guard` is a runtime hook (`pre-tool-use` → Claude `PreToolUse`,
+`"matcher": "Bash"`, the optional `matcher` field copied into the settings group) that refuses container start/stop commands in agent sessions.
+It is live only after `apply-system.sh` has merged it. Details: [project-setup](project-setup.md#docker-using-checks) and
+[config-reference §2](config-reference.md#2-file-kinds).
 
 ---
 

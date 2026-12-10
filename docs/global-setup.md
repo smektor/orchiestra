@@ -375,6 +375,17 @@ command for is skipped, not failed; `test-epic` falls back to the repo's `test` 
 ORCH_PROJECT=/ orch-config set orchiestra.json hooks.post-task '["lint", "typecheck"]' --layer user
 ```
 
+**Docker lock.** `docker-lock.wait-min` and `docker-lock.file` apply to every project on this machine, so set them in the user
+layer (`--layer user`). The lock serializes Docker-using checks; the default wait is 30 min. Raise it if your checks queue
+behind long runs, for example:
+
+```bash
+ORCH_PROJECT=/ orch-config set orchiestra.json docker-lock.wait-min 60 --layer user
+```
+
+Keep `docker-lock.file` at its default unless you have a reason to move it. Exit 75, teardown and cleanup are in
+[project-setup, Docker-using checks](project-setup.md#docker-using-checks).
+
 ### Step 8 — worktree.dir: where task checkouts live
 
 | key | default |

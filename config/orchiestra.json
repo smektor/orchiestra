@@ -44,6 +44,20 @@
   "checks": {
     "setup": null
   },
+  "docker-lock": {
+    "checks": [
+      "test",
+      "test-epic"
+    ],
+    "wait-min": 30,
+    "file": "~/.cache/orchiestra/docker.lock",
+    "compose-files": [
+      "compose.yaml",
+      "compose.yml",
+      "docker-compose.yaml",
+      "docker-compose.yml"
+    ]
+  },
   "worktree": {
     "dir": "${XDG_CACHE_HOME:-~/.cache}/orchiestra/worktrees",
     "link": []
@@ -60,6 +74,7 @@
     "checks": "Map of check name -> shell command run in the task worktree (post-task) or the final worktree (post-epic), e.g. {\"lint\": \"pnpm lint\", \"typecheck\": \"pnpm tsc --noEmit\", \"test\": \"pnpm test\", \"build\": \"pnpm build\", \"test-epic\": \"pnpm test:e2e\"}. Filled per project by project-init.sh. What a hook id runs is decided ONLY by hooks/hooks.json `run` (authoritative): e.g. hook `test-epic` runs `run-project-check.sh <name>` and uses checks.<name>. A check name with no entry here makes run-project-check.sh exit 0 (\"not configured, skipping\") and is logged with that output.",
     "runtime.per-agent": "Map of agent id -> runtime id, e.g. {\"code-researcher\": \"gemini\"}.",
     "context": "handoff-at-tokens: tokens in an agent's session at which it hands off; default for every agent. per-agent: agent id -> token limit, e.g. {\"task-implementer\": 150000}. Resolved per-agent -> handoff-at-tokens -> 120000; orch-spawn exports it as ORCH_CONTEXT_LIMIT. max-handoffs: how many times one worker may hand off and be respawned (default 2); the next handoff is context-exhausted (`orch-state handoff` decides). Override per project in .orchiestra/orchiestra.json (or .orchiestra/local/).",
+    "docker-lock": "A check whose name is in checks, run in a worktree that has one of compose-files, takes a machine-wide flock on file, so only one Docker-using check runs at a time; it waits at most wait-min minutes (fractions allowed), then exits 75. The command gets COMPOSE_PROJECT_NAME=orch-<run>-<task>; afterwards that project's containers and networks are removed (docker compose down --remove-orphans), never volumes. checks: [] disables the lock.",
     "routing": "judgement: on | off. on = the orchestrator judges every spawn's tier from policies/routing.yaml (task and agent frontmatter tier are not consulted; only an explicit user --tier wins) and logs a routing event. off (default) = no judgement: --tier > task tier > agent frontmatter tier > standard.",
     "null": "In a project/local layer a null value deletes the key from the merged result (architecture section 1).",
     "review": "Ordered skill-review steps per phase: task (after each task is implemented) and final (after all tasks merged, after the built-in final-reviewer). Step: {skill (required), args? (string passed to the skill), rechecks? (int, default 0 = review once, fix once; n = up to n extra re-check rounds of the previous blocker/major findings), tier? (fast|standard|deep, else routing rules)}. A project's list REPLACES the global one wholesale (jq `*` replaces arrays). [] = no skill review. Example: {\"task\": [{\"skill\": \"code-review\", \"args\": \"high\"}], \"final\": [{\"skill\": \"ponytail-review\", \"rechecks\": 1, \"tier\": \"deep\"}]}.",

@@ -124,7 +124,8 @@ Runtime hooks (SessionStart / SessionEnd) are only merged for runtimes that have
 script under `hooks/scripts/` (executable), then `apply-system.sh --yes` merges it into `~/.claude/settings.json`
 as managed hook groups identified by their command prefix `~/.config/orchiestra/hooks/` (there is no marker key;
 session end maps to Claude `SessionEnd`); `--uninstall` removes exactly those groups and keeps a single rolling backup of
-`settings.json`.
+`settings.json`. To limit it to some tools, add `"matcher": "Bash"` (or another tool name) to the entry; `apply-system.sh` copies
+it into the group's `matcher` field. `docker-guard` is an example: `"event": "pre-tool-use"`, `"matcher": "Bash"`.
 
 ## Add or change a policy rule
 

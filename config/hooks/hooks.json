@@ -13,6 +13,8 @@
       "run": "hooks/scripts/log-event.sh hook session-end", "timeout": 10 },
     { "id": "context-limit", "event": "post-tool-use", "runtime-hook": { "claude-code": "PostToolUse" },
       "run": "hooks/scripts/context-limit.sh", "timeout": 10 },
+    { "id": "docker-guard", "event": "pre-tool-use", "runtime-hook": { "claude-code": "PreToolUse" }, "matcher": "Bash",
+      "run": "hooks/scripts/docker-guard.sh", "timeout": 10 },
     { "id": "log-compaction", "event": "pre-compact", "runtime-hook": { "claude-code": "PreCompact" },
       "run": "hooks/scripts/log-compaction.sh", "timeout": 10 }
   ]

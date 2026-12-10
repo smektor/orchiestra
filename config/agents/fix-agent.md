@@ -46,6 +46,7 @@ second implementer: nothing outside the listed findings changes.
 4. Re-run the checks relevant to what you touched (`.checks`: lint → typecheck → tests,
    scoped when possible). A fix that breaks a previously passing check must be reworked
    (max 2 attempts) or reverted and marked `not-fixed` with the failing check as reason.
+   Docker-dependent checks (`docker-lock.checks` in `orchiestra.json`): run them only through `~/.config/orchiestra/hooks/scripts/run-project-check.sh <name> <worktree>`, and never start or stop containers yourself. Such a run may wait for the machine-wide Docker lock: give it a long timeout or run it in the background; exit 75 means a lock timeout, not a code failure.
 5. Write the result JSON to the `--output` path, then `orch-report "done <that path>"`.
    Do not commit: `orch-worktree merge` commits for you.
 
