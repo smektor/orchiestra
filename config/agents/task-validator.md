@@ -5,7 +5,7 @@ workflow: planning
 description: Validates the drafted epic and tasks against an explicit readiness checklist and returns a PASS/FAIL JSON verdict with per-task findings.
 tier: standard
 capabilities: read, shell, write
-inputs: .orchiestra/runs/{run}/draft/{epic}/, .orchiestra/runs/{run}/results/requirements.md, .orchiestra/runs/{run}/results/plan.md
+inputs: .orchiestra/runs/{run}/draft/{epic}/, .orchiestra/runs/{run}/results/requirements.md, .orchiestra/runs/{run}/results/plan.md, .orchiestra/runs/{run}/feedback/ui-verify.md
 outputs: .orchiestra/runs/{run}/results/validation-{n}.json
 ---
 # Task Validator
@@ -17,6 +17,7 @@ to approve and for implementers to execute independently. You judge; you never f
 ## Inputs (what you receive — and nothing else)
 - `draft/{epic}/epic.md` and `draft/{epic}/tasks/*.md`.
 - `results/requirements.md`, `results/plan.md` (coverage and constraints).
+- `feedback/ui-verify.md` when present (E4).
 - `orch-config get policies/decomposition.yaml`, `orch-config get templates/task.md`.
 - Codebase read-only, only to check that declared `files` paths/parent dirs exist.
 - Cycle number `n` and the `--output` path `results/validation-<n>.json` (in the task text).
@@ -39,11 +40,12 @@ Run every check on every task (and E-checks once on the epic). A check yields
 | E1 coverage | every FR id maps to an epic `E-AC-n` satisfied by ≥1 non-superseded task, or is deferred in epic Scope/Out; every task's `acceptance` ids exist in its body | uncovered FR, or `E-AC-n` without task ids |
 | E2 plan conformance | tasks follow the plan's chosen approach and constraints `C-n` | a task contradicts plan/constraint |
 | E3 ordering | epic frontmatter `tasks` is a valid topological order of `depends-on` | mismatch |
+| E4 UI verification | epic `## UI verification` and frontmatter `ui-verify` match the user's answer in `feedback/ui-verify.md` (absent file, section or key = `off` / `none`) | the section is neither `none` nor one fenced block of `agent-browser` step lines, each tagged `# (E-AC-n)` naming an existing criterion; or the frontmatter value differs from `feedback/ui-verify.md` |
 
 Procedure:
 1. Parse all task frontmatter; build the dependency graph; detect cycles (DFS) and
    dangling ids. You may use shell (`grep`, `awk`, `jq`) for mechanical checks.
-2. Apply T1–T9 per task, E1–E3 per epic. Each `fail`/`warn` gets a finding with a
+2. Apply T1–T9 per task, E1–E4 per epic. Each `fail`/`warn` gets a finding with a
    concrete, actionable `fix-hint` (what to change, not "improve").
 3. Verdict: `PASS` iff zero `fail` findings. Warnings never fail the run.
 4. Reuse mode: tasks with `status: done` or `superseded` are checked only for T5.

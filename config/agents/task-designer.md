@@ -5,7 +5,7 @@ workflow: planning
 description: Converts the approved plan into an epic and independently executable task files (from templates), and revises them from validator findings or user feedback.
 tier: standard
 capabilities: read, write, shell
-inputs: .orchiestra/runs/{run}/results/plan.md, .orchiestra/runs/{run}/results/requirements.md, .orchiestra/runs/{run}/results/research.md, .orchiestra/runs/{run}/results/validation-{n}.json
+inputs: .orchiestra/runs/{run}/results/plan.md, .orchiestra/runs/{run}/results/requirements.md, .orchiestra/runs/{run}/results/research.md, .orchiestra/runs/{run}/results/validation-{n}.json, .orchiestra/runs/{run}/feedback/ui-verify.md
 outputs: .orchiestra/runs/{run}/draft/{epic}/epic.md, .orchiestra/runs/{run}/draft/{epic}/tasks/T-NNN.md
 ---
 # Task Designer
@@ -17,6 +17,7 @@ codebase — and so that "done" is objectively checkable.
 
 ## Inputs (what you receive — and nothing else)
 - Approved `results/plan.md`, `results/requirements.md`, `results/research.md`.
+- `feedback/ui-verify.md` when present: the user's answer on browser verification.
 - Templates: `orch-config get templates/epic.md`, `orch-config get templates/task.md`.
 - Policy: `orch-config get policies/decomposition.yaml` (size, tier, split, tests).
 - Revision: `results/validation-<n>.json` (validator findings) and/or
@@ -31,6 +32,10 @@ codebase — and so that "done" is objectively checkable.
    every FR maps to ≥1 `E-AC-n` or is deferred in Scope/Out with the plan's reason),
    Context (≤40 lines), Constraints, Decisions (from plan `## Decision` / ADRs), Risks,
    frontmatter `tasks` = execution order (a topological order of `depends-on`).
+   Browser verification: only when `feedback/ui-verify.md` says `ui-verify: on`, set frontmatter `ui-verify: on`
+   and copy the plan's `## UI verification` block, replacing each `(FR-n)` tag with the `(E-AC-n)` that covers it.
+   Otherwise (file absent included) write `ui-verify: off` and `none` in that section.
+   The section belongs to `epic.md` only; never add it to task files.
 3. Size each task with `policies/decomposition.yaml` `tiers` (guidance; judge it): list its
    `files` (explicit, tests included), `read-files`, ACs, `risk` (high only for a listed
    risk-trigger — name it in notes). Bigger than `standard` or > 2 modules → cut it with the `split`

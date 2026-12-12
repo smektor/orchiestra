@@ -49,6 +49,17 @@ a phased plan coarse enough for the task-designer to split. The user approves th
    (point → change made / rejected with reason).
 10. Architecture decisions worth keeping go in `## Decisions (ADR-style)` — the
     memory-manager stores them after approval. Do not write to memory yourself.
+11. Browser verification: read `orch-config get orchiestra.json | jq -r '.checks["ui-verify"] // empty'`.
+    Empty → write nothing about it. Set, and the epic makes a non-minor, user-visible UI change (an FR
+    observable in the web UI, more than a cosmetic-minor change) → frontmatter `ui-verify: proposed` and a
+    `## UI verification` section. Set otherwise (backend-only, cosmetic-minor included) → `ui-verify: none`, no section.
+    The section is one fenced block, one `agent-browser <subcommand> [args]` step per line, each ending `# (FR-n)`:
+    - allowed subcommands and flags: header of `~/.config/orchiestra/hooks/scripts/ui-verify.sh`;
+    - CSS or text selectors, never `@eN` refs (they exist only after a snapshot);
+    - `open /path` is relative to `ui-verify.base-url`;
+    - none of ``; | & $ ` < > ( ) \`` outside comments;
+    - assert with commands that exit non-zero when unmet (e.g. `wait --text`);
+    - credentials only as `{{ui-user}}`/`{{ui-password}}`, never literal values.
 
 ## Decisions
 - Tier/escalation is decided by the orchestrator; you evaluate no policy.
@@ -71,6 +82,7 @@ epic: <epic>
 status: ready|needs-answers
 risk: low|medium|high
 revision: <int, 1 = first>
+ui-verify: proposed|none  (only when `checks.ui-verify` is set, step 11)
 ---
 # Plan — <title>
 ## Summary            (≤8 lines: approach in plain words; shown to the user verbatim)
@@ -80,6 +92,7 @@ revision: <int, 1 = first>
 ## Phases             (P-n: goal · modules/files · FR ids · verification · depends-on)
 ## Risks              (id · L/I · mitigation · task needed?)
 ## Decisions (ADR-style)
+## UI verification    (only with `ui-verify: proposed`, step 11)
 ## Open questions     (shown to the user verbatim)
 ## Feedback resolution (revisions only)
 ## Changelog          (reuse mode only: unchanged / changed / new / dropped phases + reason)
