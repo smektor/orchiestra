@@ -33,6 +33,13 @@ elif [[ -f "$DIR/package-lock.json" ]]; then add setup "npm ci --prefer-offline"
 elif [[ -f "$DIR/uv.lock" ]]; then add setup "uv sync --frozen"; fi
 cfg="$(jq -n --arg n "$name" --argjson c "$checks" --argjson v "$(jq '.version // 1' "$ORCH_REPO/config/orchiestra.json")" '{version:$v, project:{name:$n, "memory-project":null}, checks:$c}')"
 echo "project: $name  checks: $checks"
+# ui-verify is opt-in: a web UI signal only prints a hint, checks.ui-verify is never written here
+ui=""
+for f in compose.yaml compose.yml docker-compose.yaml docker-compose.yml; do
+  if grep -qE '^([^#]*[[:space:]{,])?ports:' "$DIR/$f" 2>/dev/null; then ui="$f has ports:"; break; fi
+done
+[[ -n "$ui" ]] || ! jq -e '.scripts.dev // .scripts.start' "$DIR/package.json" >/dev/null 2>&1 || ui="package.json has a dev/start script"
+[[ -z "$ui" ]] || echo "optional ui-verify: None (recommended) / agent-browser — detected: $ui; enable with /orch-project-setup checks"
 if (( DRY )); then echo "would create $O/{orchiestra.json,local/,README.md} and add .orchiestra/{local/,runs} to $DIR/.gitignore and the run store to .claude/settings.local.json"; exit 0; fi
 mkdir -p "$O/local" "$O/plans" "$O/agents"
 if [[ ! -f "$O/orchiestra.json" ]]; then echo "$cfg" > "$O/orchiestra.json"; echo "wrote $O/orchiestra.json"
