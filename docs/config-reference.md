@@ -62,13 +62,20 @@ Agents read config **only** through `orch-config get`. The project is the neares
 | `approval.plan` / `tasks` / `final` | true | human gates (`false` skips that gate) |
 | `review.task` | `[]` | ordered skill-review steps run after each task is implemented: `{skill (required), args?, rechecks? (default 0 = review once, fix once; n = up to n extra re-check rounds of the previous blocker/major findings), tier?}`. A higher layer's list **replaces** the lower one; `[]` = no skill review |
 | `review.final` | `[]` | same step shape, run after the built-in `final-reviewer` on the epic diff in the `final` worktree |
-| `hooks.pre-task` / `post-task` / `post-epic` | `[]` / lint,typecheck,test / build,test-epic | check ids run at that event |
+| `hooks.pre-task` / `post-task` / `post-epic` | `[]` / lint,typecheck,test / build,test-epic,ui-verify | check ids run at that event. `ui-verify` is skipped unless `checks.ui-verify` is set (below) |
 | `checks` | `{}` | check name → shell command, run **in the task worktree** (post-task) or the `final` worktree (post-epic). `test-epic` falls back to `checks.test` when unset |
+| `checks.ui-verify` | `null` | the browser check, set to `~/.config/orchiestra/hooks/scripts/ui-verify.sh` to enable it; unset = `not configured, skipping`. Runs once, after the epic. Setup and behaviour: [project-setup, ui-verify](project-setup.md#ui-verify-browser-check-of-the-app) |
 | `checks.setup` | `null` | command run once in every **new** worktree (task and `final`) before anything else, e.g. `pnpm install --frozen-lockfile --prefer-offline`. `project-init.sh` detects it: pnpm-lock → that, package-lock → `npm ci --prefer-offline`, uv.lock → `uv sync --frozen`, else unset. Logged as `hook` id `setup` by `orch-worktree`; failure exits 4 → ask-user `setup-failed` |
-| `docker-lock.checks` | `["test", "test-epic"]` | check names that take the machine-wide Docker lock when they run in a worktree with a compose file; `[]` disables the lock. Behaviour and cleanup: [project-setup, Docker-using checks](project-setup.md#docker-using-checks) |
+| `docker-lock.checks` | `["test", "test-epic", "ui-verify"]` | check names that take the machine-wide Docker lock when they run in a worktree with a compose file; `[]` disables the lock. A layer that replaces this list must keep `ui-verify`. Behaviour and cleanup: [project-setup, Docker-using checks](project-setup.md#docker-using-checks) |
 | `docker-lock.wait-min` | `30` | minutes a locked check waits for the lock (fractions allowed); after that it exits 75 |
 | `docker-lock.file` | `~/.cache/orchiestra/docker.lock` | the lock file (`~` expanded). It lives in each OS user's home, so two OS users on one machine do not wait for each other |
 | `docker-lock.compose-files` | `compose.yaml`, `compose.yml`, `docker-compose.yaml`, `docker-compose.yml` | a worktree containing any of these is Docker-using; its locked check runs with `COMPOSE_PROJECT_NAME=orch-<run>-<task>` |
+| `ui-verify.base-url` | `null` | address the UI steps run against: `open /path` is prefixed with it. Without it, `open` needs an absolute `http(s)` URL |
+| `ui-verify.health-url` | `null` | required. Polled until the app answers; the check refuses to run if it already answers before the start |
+| `ui-verify.start.compose-service` | `null` | compose service that serves the app (`docker compose up -d <service>` in the `final` worktree). Set this or `start.command`, not both |
+| `ui-verify.start.command` | `null` | shell command that starts the app in its own process group, stopped when the check ends. Set this or `compose-service`, not both |
+| `ui-verify.health-timeout-s` | `120` | seconds to wait for `health-url`; a positive whole number |
+| `ui-verify.credentials` | `null` | `{"user": ..., "password": ...}` for the `{{ui-user}}` / `{{ui-password}}` placeholders. Set ONLY in the local layer (`.orchiestra/local/`), never in a committed file |
 | `worktree.dir` | `${XDG_CACHE_HOME:-~/.cache}/orchiestra/worktrees` | where worktrees live: `<dir>/<project-name>/<run>/<T>` (also `_integration`, `final`) — outside the project tree. `${XDG_CACHE_HOME:-~/.cache}`, `$HOME` and `~` are expanded; absent key = this default |
 | `worktree.link` | `[]` | paths (e.g. `node_modules`, `.env`) symlinked from the main tree into each new worktree after setup. JSON arrays are replaced, not merged, across layers |
 | `herdr.enabled`, `herdr.label-prefix` | true, `orch` | herdr integration |
@@ -146,6 +153,7 @@ See [decision-algorithm.md](decision-algorithm.md).
 ```
 
 Workflow hooks (`pre-task, post-task, post-review, post-epic, pre-spawn, post-spawn`) are run by the orchestrator;
+`post-epic` runs `build`, `test-epic`, then `ui-verify` in the `final` worktree (see [decision-algorithm](decision-algorithm.md));
 what a hook id runs is decided **only** by `hooks.json` `run` (authoritative): `run-project-check.sh <name> [WORKDIR]`
 executes `checks.<name>` from the effective `orchiestra.json` in WORKDIR (the task / final worktree); an unconfigured check
 exits 0 with "not configured, skipping", and `test-epic` falls back to `checks.test`. The orchestrator is the single logger

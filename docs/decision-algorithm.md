@@ -50,6 +50,10 @@ flowchart TD
     AU -->|"retry / extra-fix / edited / skip / replan / abort"| V
 ```
 
+**Post-epic checks** run once, after every task is merged and the final review has passed, in the `final` worktree:
+`build`, `test-epic`, then `ui-verify`. `ui-verify` is skipped (exit 0) unless the epic's `epic.md` says `ui-verify: on` and its
+`## UI verification` section has steps; setup and the rest of the behaviour are in [project-setup, ui-verify](project-setup.md#ui-verify-browser-check-of-the-app).
+
 ## 1. Routing tiers (`routing.yaml`)
 
 Routing is a **recommendation**, not a rule engine. `routing.yaml` says what each tier is for (`fast`: mechanical or
