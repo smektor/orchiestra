@@ -307,6 +307,7 @@ cleanup() { # closes the browser, then stops only what this run started; keeps t
     stop_group || echo "ui-verify: warning: could not stop the app (process group $app_pid)" >&2
   fi
   if [[ -n "$cproj" ]]; then # never -v: volumes stay
+    [[ -z "${ev:-}" || ! -d "$ev" ]] || docker compose -p "$cproj" logs --no-color >"$ev/app.log" 2>&1 || true
     docker compose -p "$cproj" down --remove-orphans ||
       echo "ui-verify: warning: 'docker compose -p $cproj down' failed" >&2
   fi
