@@ -16,6 +16,9 @@
 # Allowed subcommands: open click fill press wait snapshot get is console errors (`get cdp-url` is refused).
 # Allowed flags (any other word starting with `-` is refused, e.g. --session, --config, -p):
 # -i -c -d -s --json --clear --text --timeout, and --state only as `wait <sel> --state visible|hidden|attached|detached`.
+# {{ui-user}} and {{ui-password}} inside a word are replaced with ui-verify.credentials.user/.password when that step runs,
+# one argument each; a step that uses one with no value configured fails before anything starts. Every such value is
+# written as *** in the runner's output and in the evidence text files.
 set -euo pipefail
 
 # subcommands from agent-browser-cli.md (`## Allow-list`), which is not installed with this script; flags are an
@@ -109,6 +112,7 @@ tokenise() {
 
 setting() { jq -r ".\"ui-verify\"$1 // empty" <<<"$cfg"; }
 base_url="$(setting '."base-url"')"
+cred_user="$(setting '.credentials.user')"; cred_pass="$(setting '.credentials.password')"
 
 meta='[;|&$`<>()\]'
 steps=(); step_nrs=()
@@ -117,6 +121,12 @@ for entry in "${lines[@]}"; do
   [[ -n "$line" && "$line" != '#'* ]] || continue # blank or comment line
   line="${line%%[[:space:]]#[[:space:]]*}"; line="${line%[[:space:]]#}"
   [[ ! "$line" =~ $meta ]] || bad "$nr" "shell metacharacter in step"
+  if [[ "$line" == *"{{ui-user}}"* && -z "$cred_user" ]]; then
+    bad "$nr" "uses {{ui-user}}, but ui-verify.credentials.user is not set"
+  fi
+  if [[ "$line" == *"{{ui-password}}"* && -z "$cred_pass" ]]; then
+    bad "$nr" "uses {{ui-password}}, but ui-verify.credentials.password is not set"
+  fi
   tokenise "$line" || bad "$nr" "unmatched quote"
   [[ "${words[0]:-}" == agent-browser ]] || bad "$nr" "a step must start with 'agent-browser'"
   sub="${words[1]:-}"
@@ -149,7 +159,42 @@ ab() { # ab <output file> <args>...: one agent-browser call in this run's sessio
   ab_pid=$!
   wait "$ab_pid" || rc=$?
   ab_pid=""
+  redact_file "$out"
   return "$rc"
+}
+# one word with its placeholders replaced, in one pass so a value is never scanned again; result in $sw_out
+subst_word() {
+  local rest="$1" before
+  sw_out=""
+  while [[ "$rest" == *"{{ui-"* ]]; do
+    before="${rest%%"{{ui-"*}"
+    sw_out+="$before"; rest="${rest:${#before}}"
+    if [[ "$rest" == "{{ui-user}}"* ]]; then sw_out+="$cred_user"; rest="${rest:11}"
+    elif [[ "$rest" == "{{ui-password}}"* ]]; then sw_out+="$cred_pass"; rest="${rest:15}"
+    else sw_out+="{{ui-"; rest="${rest:5}"
+    fi
+  done
+  sw_out+="$rest"
+}
+# rewrites a text file with each credential value replaced by ***; literal match (awk index), binary files are skipped
+redact_file() {
+  local f="$1" tmp="$1.redact"
+  [[ -f "$f" ]] || return 0
+  grep -qI . "$f" 2>/dev/null || return 0
+  R_USER="$cred_user" R_PASS="$cred_pass" awk '
+    function hide(s, v,   out, i) {
+      if (v == "") return s
+      out = ""
+      while ((i = index(s, v)) > 0) { out = out substr(s, 1, i - 1) "***"; s = substr(s, i + length(v)) }
+      return out s
+    }
+    { print hide(hide($0, ENVIRON["R_PASS"]), ENVIRON["R_USER"]) }' "$f" >"$tmp" && cat -- "$tmp" >"$f"
+  rm -f -- "$tmp"
+  return 0
+}
+redact_evidence() { # every text file the run left under the evidence folder
+  local f
+  while IFS= read -r -d '' f; do redact_file "$f"; done < <(find "$ev" -type f -print0)
 }
 close_browser() { timeout 30 agent-browser --session "$session" close </dev/null >/dev/null 2>&1 9>&-; }
 # the daemon serves one command at a time, so `close` would wait behind an interrupted one. It leads its own process session,
@@ -169,26 +214,32 @@ collect() { # collect <console|errors> <jq filter on .data>
   jq -Rrn "first(inputs | fromjson? | select(.success == true)) // error(\"no result\") | .data | $2" \
     "$raw" >"$ev/$1.txt" || rc=1
   rm -f -- "$raw"
+  redact_file "$ev/$1.txt"
   return "$rc"
 }
 
 run_steps() {
-  local i j n rc args failed=0
+  local i j n rc w failed=0
+  local -a args call
   for i in "${!steps[@]}"; do
     n=$(( i + 1 ))
     tokenise "${steps[i]}"
-    args=("${words[@]:1}")
+    args=("${words[@]:1}") # placeholder form: this is what is logged and shown
     if [[ "${args[0]}" == open ]]; then
       for (( j = 1; j < ${#args[@]}; j++ )); do
         [[ "${args[j]}" != /* ]] || args[j]="${base_url%/}${args[j]}"
       done
     fi
+    call=()
+    for w in "${args[@]}"; do subst_word "$w"; call+=("$sw_out"); done
     printf '== step %d: agent-browser %s\n' "$n" "${args[*]@Q}" >>"$log"
-    rc=0; ab "$log" "${args[@]}" || rc=$?
+    rc=0; ab "$log" "${call[@]}" || rc=$?
     printf 'exit=%d\n' "$rc" >>"$log"
     shot "$(printf '%02d' "$n")-${args[0]}"
     if (( rc )); then
       echo "ui-verify: step $n failed (exit $rc), $file line ${step_nrs[i]}: ${steps[i]}" >&2
+      # this step's redacted output, for diagnosis
+      awk -v h="== step $n:" 'index($0, h) == 1 { p = 1 } p { print } p && /^exit=/ { exit }' "$log" >&2
       failed=1; break
     fi
   done
@@ -258,6 +309,10 @@ cleanup() { # closes the browser, then stops only what this run started; keeps t
   if [[ -n "$cproj" ]]; then # never -v: volumes stay
     docker compose -p "$cproj" down --remove-orphans ||
       echo "ui-verify: warning: 'docker compose -p $cproj down' failed" >&2
+  fi
+  if [[ -n "${ev:-}" && -d "$ev" ]]; then # last, so the app's log is final: raw JSON may hold escaped values
+    rm -f -- "$ev/.console.json" "$ev/.errors.json"
+    redact_evidence || true
   fi
   exit "$rc"
 }
