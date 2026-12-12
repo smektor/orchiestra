@@ -96,7 +96,8 @@ Three merge rules matter:
 1. **Objects merge key by key.** If your user layer only sets `limits.fix-cycles-per-task`, every other key still comes
    from the system layer.
 2. **Arrays are replaced whole.** If the system says `"post-task": ["lint","typecheck","test"]` and you set
-   `["lint","test"]`, the result is `["lint","test"]`; nothing is appended. Always write the full list.
+   `["lint","test"]`, the result is `["lint","test"]`; nothing is appended. Always write the full list. An override of
+   `hooks.post-epic` or `docker-lock.checks` that leaves out the optional `ui-verify` drops it too.
 3. **`null` deletes, `unset` falls back.** `orch-config set … null` writes a `null`: the key disappears from the result
    whatever lower layers say. `orch-config unset …` removes the key from your layer: the value goes back to the layer
    below.
@@ -352,19 +353,20 @@ ORCH_PROJECT=/ orch-config set orchiestra.json review '{
 | key | default |
 |---|---|
 | `hooks.post-task` | `["lint", "typecheck", "test"]` |
-| `hooks.post-epic` | `["build", "test-epic"]` |
+| `hooks.post-epic` | `["build", "test-epic", "ui-verify"]` |
 
 ```
 task done   ─▶ post-task:  lint ▸ typecheck ▸ test       (in the task's worktree)
-epic merged ─▶ post-epic:  build ▸ test-epic             (in the final worktree)
+epic merged ─▶ post-epic:  build ▸ test-epic ▸ ui-verify (in the final worktree)
                               │
                               └─ runs checks.<id> from the PROJECT config, e.g. "pnpm lint"
 ```
 
 **What it does.** These lists name *which* checks run at each event, in order. Valid ids are the ones in
-`config/hooks/hooks.json`: `lint`, `typecheck`, `test` (post-task) and `build`, `test-epic` (post-epic). The actual
+`config/hooks/hooks.json`: `lint`, `typecheck`, `test` (post-task) and `build`, `test-epic`, `ui-verify` (post-epic). The actual
 commands are set per repository (`checks.lint = "pnpm lint"` etc., by `/orch-project-setup`). A check a repo has no
-command for is skipped, not failed; `test-epic` falls back to the repo's `test` command.
+command for is skipped, not failed; `test-epic` falls back to the repo's `test` command. `ui-verify` is optional: it is
+skipped unless `checks.ui-verify` is set, see [project-setup, ui-verify](project-setup.md#ui-verify-browser-check-of-the-app).
 
 **When to change.** Remove a slow check you don't want after every task (e.g. drop `test` from `post-task` and rely on
 `post-epic`). Ids not in `hooks.json` are rejected.
