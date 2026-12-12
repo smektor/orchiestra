@@ -152,7 +152,8 @@ Names: lowercase `a-z0-9-_`, max 32 chars; the run id is shortened to `HHMM-slug
 already live gets `-2`, `-3`… (or `--attempt N`).
 
 Docker in agent sessions: agents never start or stop containers. The `docker-guard` runtime hook (§9) refuses such commands,
-and Docker-using checks (`docker-lock.checks`) run only through `run-project-check.sh`, which takes a machine-wide lock
+and Docker-using checks (`docker-lock.checks`: `test`, `test-epic` and the optional
+`ui-verify`) run only through `run-project-check.sh`, which takes a machine-wide lock
 (`docker-lock.file`) and tears down its own `orch-<run>-<task>` compose project afterwards (volumes are kept). Details, exit 75
 and cleanup: [project-setup, Docker-using checks](project-setup.md#docker-using-checks).
 
@@ -197,7 +198,7 @@ in the run store, §10; Claude Code denies writes through the `.orchiestra/runs`
   "limits": { "fix-cycles-per-task": 1, "final-review-cycles": 1 },
   "approval": { "plan": true, "tasks": true, "final": true },
   "review": { "task": [], "final": [] },   // ordered steps {skill, args?, rechecks?, tier?}; a list replaces, never merges
-  "hooks": { "pre-task": [], "post-task": ["lint", "typecheck", "test"], "post-epic": ["build", "test-epic"] },
+  "hooks": { "pre-task": [], "post-task": ["lint", "typecheck", "test"], "post-epic": ["build", "test-epic", "ui-verify"] },   // ui-verify is optional: skipped unless checks.ui-verify is set
   "herdr": { "enabled": true, "label-prefix": "orch" },
   "paths": { "state": ".orchiestra/runs", "plans": ".orchiestra/plans" }
 }
@@ -281,9 +282,10 @@ pre-spawn, post-spawn`) executed by the orchestrator via `orch-state`/scripts, a
 **runtime hooks** (with `runtime-hook`) merged into the runtime's settings by
 `apply-system.sh` as managed hook groups, identified by their command prefix
 `~/.config/orchiestra/hooks/` (no marker key). Session end maps to Claude `SessionEnd`. Project commands
-come from `.orchiestra/orchiestra.json` → `"checks": {"lint": "pnpm lint", ...}`.
+come from `.orchiestra/orchiestra.json` → `"checks": {"lint": "pnpm lint", ...}`. The post-epic `ui-verify` hook is optional:
+skipped unless `checks.ui-verify` is set ([project-setup, ui-verify](project-setup.md#ui-verify-browser-check-of-the-app)).
 
-Two system-wide hooks touch Docker. `run-project-check.sh` takes the `docker-lock` flock for checks listed in `docker-lock.checks` and tears
+Two system-wide hooks touch Docker. `run-project-check.sh` takes the `docker-lock` flock for checks listed in `docker-lock.checks` (`ui-verify` included, when set) and tears
 down `orch-<run>-<task>` afterwards (never volumes). `docker-guard` is a runtime hook (`pre-tool-use` → Claude `PreToolUse`,
 `"matcher": "Bash"`, the optional `matcher` field copied into the settings group) that refuses container start/stop commands in agent sessions.
 It is live only after `apply-system.sh` has merged it. Details: [project-setup](project-setup.md#docker-using-checks) and

@@ -106,6 +106,12 @@ fi
 # hooks
 if [[ -f "$C/hooks/hooks.json" ]]; then
   while read -r s; do [[ -x "$C/${s%% *}" ]] || bad "hook script missing/not executable: ${s%% *}"; done < <(jq -r '.hooks[].run' "$C/hooks/hooks.json"); fi
+# ui-verify prerequisites: only when checks.ui-verify is set (other projects see no new output)
+if jq -e '.checks["ui-verify"]' <<<"$EFF_CFG" >/dev/null 2>&1; then
+  command -v agent-browser >/dev/null || wn "ui-verify: agent-browser not found on PATH (install: npm install -g agent-browser && agent-browser install)"
+  jq -e '(.hooks["post-epic"] // []) | any(. == "ui-verify")' <<<"$EFF_CFG" >/dev/null 2>&1 || wn "ui-verify: hooks.post-epic has no ui-verify, so the check is silently dropped (a settings layer replaced the list; add ui-verify back)"
+  jq -e '(.["docker-lock"].checks // []) | any(. == "ui-verify")' <<<"$EFF_CFG" >/dev/null 2>&1 || wn "ui-verify: docker-lock.checks has no ui-verify, so the check would not take the Docker lock (a settings layer replaced the list; add ui-verify back)"
+fi
 # skills: every config/skills/*/SKILL.md (same discovery as apply-system.sh) must be synced by mcptoon into ~/.claude/skills
 # (checked on disk: 'mcptoon skills list' reads an index that lags behind sync)
 for f in "$C"/skills/*/SKILL.md; do [[ -f "$f" ]] || continue; s="$(basename "$(dirname "$f")")"

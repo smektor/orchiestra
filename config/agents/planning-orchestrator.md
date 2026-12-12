@@ -80,7 +80,7 @@ Load `orch-config get workflows/planning.yaml` once per (re)start. For the curre
 1. `orch-state event <run> stage-enter --stage <id>`.
 2. Re-entry check per "State counters" (only for stages with `max-cycles`).
 3. **skip-if** true (evaluated over `orchiestra.json`) → outcome `skip-outcome`, record
-   `approval` with `"by":"config"`.
+   `approval` with `"by":"config"`. For `approve-plan` also apply the skipped-gate rule of §6.2.
 4. Run it: agent → §4, `parallel` → §5, `gate: user` → §6, `gate: script` → run `run`,
    outcome `ok`/`fail` by exit code, record a `hook` event with the exit code.
 5. `orch-state event <run> stage-exit --stage <id> --data '{"outcome":"<o>"}'`;
@@ -151,6 +151,17 @@ Every gate below is a `gate <path>` to the parent (see Parent); "show" = put it 
    `feedback/clarify-<n>.md`. Outcomes `answered` / `abort`.
 2. `approve-plan`: show path `results/plan.md` and its `## Summary`, `## Risks`,
    `## Open questions` verbatim.
+   **Browser verification**, decided by the `ui-verify` key in the frontmatter of `plan.md`:
+   - `ui-verify: proposed`: also show the plan's `## UI verification` steps verbatim and ask, in the same gate:
+     "This epic changes the UI. Run browser verification after implementation? Yes (recommended) / No"
+     An `approved` reply without Yes or No is incomplete: ask again, never assume the answer.
+     On `approved`, Yes = `on` and No = `off`: write the single line `ui-verify: on` or `ui-verify: off` to
+     `feedback/ui-verify.md` and add `"ui-verify":"on|off"` to the approval event data (item 6).
+     Every re-plan asks again; an earlier answer does not carry over.
+   - `ui-verify: none` or no key: no question.
+   - Skipped gate (`skip-if`): never ask; with `proposed`, write `ui-verify: off` to `feedback/ui-verify.md`
+     and add `"ui-verify":"off"` to the approval event data.
+   - `none` or no key while `feedback/ui-verify.md` exists from an earlier plan: overwrite it with `ui-verify: off`.
 3. `approve-tasks`: show `draft/{epic}/epic.md` Objective, a table
    (id · title · depends-on · risk · estimate-files) and the last validation JSON path.
 4. `ask-user` (validation exhausted) and any other gate: show remaining FAIL findings

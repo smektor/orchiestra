@@ -320,6 +320,100 @@ orch-config set orchiestra.json checks '{"lint": "pnpm lint", "typecheck": "pnpm
 
 (`checks` is an object, so this merges with keys you don't mention, such as `checks.setup`.)
 
+### ui-verify: browser check of the app
+
+`ui-verify` is an optional check that opens the running app in a browser and runs the steps the epic's plan wrote for it.
+It runs once, after all tasks are merged and the final review has passed, and only for epics that were accepted with it
+at plan approval. It is off unless `checks.ui-verify` is set.
+
+**Enable.** `/orch-project-setup`, step 2 (checks), asks about it when a web UI is detected and offers **agent-browser**
+(recommended: **None**). By hand, with the same keys:
+
+```bash
+orch-config set orchiestra.json checks.ui-verify '"~/.config/orchiestra/hooks/scripts/ui-verify.sh"' --layer project
+orch-config set orchiestra.json ui-verify.health-url '"http://localhost:3000/health"' --layer project
+orch-config set orchiestra.json ui-verify.base-url '"http://localhost:3000"' --layer project
+orch-config set orchiestra.json ui-verify.start.command '"pnpm start"' --layer project   # or ui-verify.start.compose-service
+```
+
+The keys and their defaults are in [config-reference](config-reference.md#2-file-kinds).
+
+**Install the tool.** Once per machine, as your OS user (no sudo):
+
+```bash
+npm install -g agent-browser
+agent-browser install
+```
+
+`agent-browser install` downloads Chrome for Testing. If it reports missing shared libraries on Linux, `agent-browser install --with-deps`
+installs system packages through `sudo`; orchiestra never runs it, so run it yourself if you need it. `doctor.sh` warns when
+`checks.ui-verify` is set and `agent-browser` is not on PATH.
+
+**Per epic: the question.** The planner proposes browser verification only when `checks.ui-verify` is set and the change is
+visible in the web UI. The plan approval gate then shows the proposed steps and asks Yes or No. The answer becomes the `ui-verify` key in the
+epic's `epic.md` (No, or a skipped gate, = off). To turn it off for one epic later, edit the frontmatter of that epic's `epic.md`:
+
+```markdown
+---
+ui-verify: off
+---
+```
+
+A missing key also means off. The runner reads the live `epic.md` first, so an edit made during the run is honoured.
+
+**Steps.** The `## UI verification` section of `epic.md` is `none`, or one fenced block with one step per line. A step is
+`agent-browser <subcommand> [args]`, with a `# (E-AC-n)` comment that names the epic acceptance criterion it checks:
+
+````markdown
+## UI verification
+```
+agent-browser open /login                        # (E-AC-1)
+agent-browser fill "#email" {{ui-user}}          # (E-AC-1)
+agent-browser fill "#password" {{ui-password}}   # (E-AC-1)
+agent-browser click "button[type=submit]"        # (E-AC-1)
+agent-browser wait "#dashboard" --state visible  # (E-AC-2)
+```
+````
+
+- Allowed subcommands: `open click fill press wait snapshot get is console errors`. Allowed flags: `-i -c -d -s --json --clear --text --timeout`,
+  plus `--state` after `wait` only. Anything else is refused, and so is `get cdp-url`.
+- Steps are data, not shell: the characters `;`, `|`, `&`, `$`, backtick, `<`, `>`, `(`, `)` and backslash are refused outside
+  comments. Nothing is passed to a shell.
+- `{{ui-user}}` and `{{ui-password}}` are replaced with the credentials when the step runs, one argument each. The values
+  are written as `***` in output and evidence.
+
+**Skipped (exit 0, `ui-verify: skipped: …`)**: `ui-verify: off` or no key in `epic.md`; no `## UI verification` section; the
+section is empty or `none`. Skips are not failures.
+
+**Failed (exit 1)**: a step fails; an error-level browser console message or a page error appears; `health-url` does not
+answer within `health-timeout-s`; the configuration is wrong (missing `health-url`, neither or both of `start.*`, a bad step
+or a placeholder with no value set). The failure goes to the final fix cycle described below.
+
+**Environment failure (exit 69)**: the first line is `ui-verify: environment failure: <reason>`. Causes: `agent-browser` is not on
+PATH; `health-url` already answers before the start, so another stack would be verified by mistake; the browser cannot launch.
+If the host forbids the Chrome sandbox, set `AGENT_BROWSER_ARGS=--no-sandbox` in your environment; the runner never sets it.
+
+**Evidence.** `.orchiestra/runs/<run>/evidence/ui-verify/epic/` (the run store, linked from the project): `NN-<subcommand>.png`
+after each step, `final.png`, `console.txt`, `errors.txt`, `steps.log` and `app.log`. Each run clears the folder. Text files
+are redacted; screenshots are **not**, and can show data that was on screen.
+
+**Credentials: local layer only.** Put `ui-verify.credentials` in `.orchiestra/local/orchiestra.json`, which is gitignored.
+`/orch-project-setup` writes it with `--layer local` and refuses unless the file is ignored. Never put it in `epic.md`,
+a committed file or a task file.
+
+**Docker.** The check is in `docker-lock.checks`, so it waits for the machine-wide Docker lock, and the lock may wait once per
+pass even when there is nothing to verify. When the check ends, its compose project (`orch-<run>-epic`) is taken down; see
+[Docker-using checks](#docker-using-checks). If the app runs in compose, publish its web port to the host (`ports:`):
+the browser runs on the host, not in a container, and reaches the app through the published port.
+A layer that replaces `hooks.post-epic` or `docker-lock.checks` must keep `ui-verify`; `doctor.sh` warns when it does not.
+
+**Limits.**
+
+- Runs once, after the epic. There are no per-task browser runs.
+- Final review runs before final checks, so the reviewer does not see the screenshots on the first pass.
+- The one final fix cycle is shared with `build` and `test-epic`.
+- The `health-url` refusal and screenshot redaction are described above (Environment failure, Evidence).
+
 ### Docker-using checks
 
 A check listed in `docker-lock.checks` (default `test` and `test-epic`) takes a machine-wide lock when it runs in a worktree
@@ -612,6 +706,9 @@ git add .gitignore .orchiestra
 | `doctor.sh` warns about stale renders | Run `apply-system.sh --project .`. Spawned agents use your patches anyway; the render is only for using the agents directly in Claude Code. |
 | `project-override.sh` says `exists:` | It never overwrites a file. Edit the existing one. |
 | Log has `docker lock wait timed out after N min`, exit 75 | Another Docker-using check held the lock for the whole wait. It is `flaky`, not a code failure. Raise `docker-lock.wait-min` in your user layer, or run fewer locked checks at once. |
+| Log says `ui-verify: environment failure: agent-browser not found on PATH` (exit 69) | Install it: see [ui-verify](#ui-verify-browser-check-of-the-app). |
+| Log says `ui-verify: environment failure: … already answers before start` (exit 69) | Another app or stack is on `health-url`. Stop it, or change `health-url`; the check refuses to verify it. |
+| Log says `ui-verify: skipped` | Intended when `epic.md` has `ui-verify: off` or no key, or no steps. Set the key and steps in the plan to verify. |
 | Leftover containers, networks or volumes of a task | Teardown did not run (killed check) or failed (`docker-teardown: warning`). Use the cleanup commands in [Docker-using checks](#docker-using-checks). |
 | An agent's `docker stop` or `docker compose up` is refused | Intended: `docker-guard` refuses container start/stop in agent sessions. The agent should run the check through `run-project-check.sh`. Read-only Docker commands still pass. |
 

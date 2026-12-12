@@ -64,11 +64,54 @@ override only when a detected fact argues for one, and say which fact.
 |---|---|---|---|
 | 1 | name | `project.name`, `project.memory-project` | Ask the user for the project name, suggesting the repo name (git origin remote, else main worktree folder); if one is already set, recommend keeping it. It is required to start a run, names the run-store folder, and checkouts with the same name share run history. Non-empty, no `/`, not `.` or `..`. memory-project = the Basic Memory project agents read and write; must be set explicitly (offer the `--layer local` layer). AskUserQuestion with the existing projects from `basic-memory tool project list --json` (`.projects[].name`) as options, plus **Create new** (name prefilled with `project.name`; after confirming, run `basic-memory tool project create --name <n> --path ~/basic-memory-<n>`), plus **None** (`false` = opt out); CLI missing → explain and offer None. (A configured project that is missing is also created by the memory-update step.) Default `null` = no memory, memory-update step skipped, and runs end with a hint to set it. |
 | 2 | checks | `checks.lint`, `.typecheck`, `.test`, `.build`, `.test-epic` | `$comment.checks` + config-reference: they run in the task worktree (post-task) or the final worktree (post-epic). Which ids fire is decided by the global `hooks.*`. An unset check is skipped (exit 0). `test-epic` falls back to `checks.test`. For **each** proposed command: AskUserQuestion **Run once now** / **Skip run**. On yes: `cd "$ROOT" && time (<cmd>)` (timeout 10 min), then show PASS/FAIL, the seconds and, on fail, the last ~15 lines. A failing command can still be kept; note it. Never run a command without a yes. |
+| 2 | checks: ui-verify | `checks.ui-verify`, `ui-verify.base-url`, `.health-url`, `.start.compose-service`, `.start.command`, `.health-timeout-s`, `.credentials` | `$comment."ui-verify"`: optional browser check of the running app, once, after the epic. Web UI detected = the init dry-run (`"$REPO/scripts/project-init.sh" "$ROOT" --dry-run`) prints an `optional ui-verify:` line. Recommendation: **None**. Follow "Step 2: ui-verify" below. |
 | 3 | setup | `checks.setup`, `worktree.link` | `$comment."checks.setup"` + `$comment.worktree`: a fresh worktree has no gitignored files (no `node_modules`, `.venv`, `.env`). setup runs in every new worktree; a failure → ask-user `setup-failed`. Use **either** setup (an install from the lockfile) **or** link `node_modules`. Link `.env*` files that exist in `$ROOT` (`ls -a "$ROOT" \| grep '^\.env'`). link is a full array. Offer to run setup once now, as for checks. |
 | 4 | review | `review.task`, `review.final` | `$comment.review`. **Warn: a project list REPLACES the global one** (no merging). Show the global list. Options include "global + additions" (prefilled with the global steps). Candidates: `mcptoon skills list`. Step shape `{skill, args?, rechecks?, tier?}` as in orch-setup step 6. Build the full array. |
 | 5 | limits | `limits.fix-cycles-per-task`, `limits.final-review-cycles`, `approval.plan`, `approval.tasks`, `approval.final` | config-reference §2. The table's global column is what applies with no override. Recommend **Keep** (no key), and override only where the user wants this repo to differ. A value equal to global → no override (`unset` if the layer has it). |
 | 6 | runtime | `runtime.per-agent` | `$comment."runtime.per-agent"`. Agent ids: `orch-config list --project "$ROOT"`. Offer only runtimes whose binary is found (`$SYS/runtimes/*.json`, `command -v $(jq -r .detect f)`). Map merge: list only the agents that differ. |
 | 7 | agents | `agents/<id>.patch.md` | `orch-config list --project "$ROOT"`, then AskUserQuestion (multiSelect) for the agents to tweak. For each: show `orch-config get agents/<id>.md --project "$ROOT" \| sed -n '1,/^---$/p;q'` (frontmatter). Explain that patch frontmatter keys override and the body is appended as "Project-specific instructions". Help draft the body (repo conventions: package manager, forbidden paths, test command; example in config-reference §3). If a patch exists, show it and offer an edit. Add the patch to the change list as a file. |
+
+### Step 2: ui-verify
+Ask after the other checks, when a web UI is detected or `checks.ui-verify` is already set; otherwise skip silently. Use the
+fixed step format, but with these options (AskUserQuestion, header `ui-verify`): **None** (recommended) / **agent-browser**,
+plus **Keep current** if already set. **None** while set → record `checks.ui-verify` = `null` in layer `$L`.
+"Run once now" does not apply: the check runs once after the epic and skips at other times.
+
+On **agent-browser**:
+1. `command -v agent-browser` fails → warn that it is missing and print the install command, without running it:
+   `npm install -g agent-browser && agent-browser install` (on Linux `agent-browser install --with-deps` for the system
+   libraries; it needs root). Carry on with the questions.
+2. Ask for:
+   - **base URL**: the app the UI steps run against, e.g. `http://127.0.0.1:5173`;
+   - **health URL**: polled until the app is up;
+   - **start method**, exactly one: a **compose service** or a **command**. If the other key is set in the effective config,
+     record it as `null`. The browser runs on the host, so a compose service must publish its web port to the host (`ports:`);
+   - **credentials** (optional): user and password of a UI login. Say first that what is typed here stays in the session
+     transcript, so use a test account.
+3. `ui-verify.health-timeout-s` stays at its default (120) unless the user asks for another value.
+4. Record these in the change list (each `--dry-run` first, as for any change):
+   ```
+   orch-config set orchiestra.json checks.ui-verify '"~/.config/orchiestra/hooks/scripts/ui-verify.sh"' --layer $L --project "$ROOT"
+   orch-config set orchiestra.json ui-verify.base-url '"<url>"' --layer $L --project "$ROOT"
+   orch-config set orchiestra.json ui-verify.health-url '"<url>"' --layer $L --project "$ROOT"
+   orch-config set orchiestra.json ui-verify.start.compose-service '"<service>"' --layer $L --project "$ROOT"   # either this
+   orch-config set orchiestra.json ui-verify.start.command '"<command>"' --layer $L --project "$ROOT"           # or this
+   ```
+5. Credentials are one value, always in the local layer, even when `$L` is `project`; `set` prints values, so discard its output:
+   ```
+   orch-config set orchiestra.json ui-verify.credentials '<{"user": …, "password": …}>' --layer local --project "$ROOT" >/dev/null
+   ```
+   No `--dry-run` and not in the temp preview of Finish step 3; the change list shows `local | ui-verify.credentials | *** | set`.
+   Build the JSON with `jq -cn --arg` so it is valid (an invalid value is printed in the error message). At apply time, first
+   require `git -C "$ROOT" check-ignore -q .orchiestra/local/orchiestra.json`; if it fails, run `"$REPO/scripts/project-init.sh"
+   "$ROOT"` and check again; still failing (e.g. the file is tracked) → do not write the credentials and say why.
+
+**Masking.** Stored credentials show up in any output of effective or local settings, also as diff context of other keys.
+Pipe every `orch-config get|set|unset|diff` on `orchiestra.json`, and every display of `local/orchiestra.json` (Step 0, the
+tables, previews, Finish), through:
+```
+sed -E 's/("(user|password)": *)"([^"\\]|\\.)*"/\1"***"/g'
+```
 
 Example diagrams (adapt per step, keep them small):
 ```
@@ -104,6 +147,8 @@ setup:   orch-worktree create ─▶ checks.setup (install) ─▶ worktree.link
 ## Never
 - Write anything before the final confirmation (only project-init, after its own Initialise answer), or in `--show` mode.
 - Run a check or setup command without an explicit yes for that command.
+- Print a `ui-verify.credentials` value (show `***`), write it with any layer other than `--layer local`, or put it in a
+  committed file. Install `agent-browser` or anything else for the user.
 - Edit source code, commit, push, or write outside `$ROOT/.orchiestra/` (exceptions: project-init's `.gitignore` lines and `.claude/settings.local.json` run-store entry, and the
   `$ROOT/.claude/agents/orch-*.md` renders that `apply-system.sh --project` writes).
 - Use `--layer user`, edit the repo's `config/`, or edit `~/.claude/settings.json`. Run `orch-plan`, `orch-implement` or `orch-spawn`.

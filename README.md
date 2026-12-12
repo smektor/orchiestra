@@ -148,7 +148,7 @@ Undo the install with `scripts/install.sh --uninstall --yes`.
    `orch-task/<run>/<T>`, created under `~/.cache/orchiestra/worktrees/<project>/<run>/`, outside your project; `checks.setup`
    installs dependencies in each new worktree and `worktree.link` symlinks e.g. `node_modules`). Per task: implement → skill review (the `review.task` steps; each failing step gets one fix) → checks (lint/typecheck/test) →
    triage → fix (default 1 cycle) → `orch-worktree merge` into the integration branch `orch/<run>` → done;
-   then epic checks, final review (built-in final-reviewer, then the `review.final` steps) and fixes in one `final` worktree, *your approval*, integrate, memory update.
+   then epic checks (`build`, `test-epic`, `ui-verify`; the [`ui-verify`](docs/project-setup.md#ui-verify-browser-check-of-the-app) browser check is optional: skipped unless `checks.ui-verify` is set), final review (built-in final-reviewer, then the `review.final` steps) and fixes in one `final` worktree, *your approval*, integrate, memory update.
    Agents never commit — the
    script does — and **you merge `orch/<run>`** into your branch at the end.
    See [docs/flows/implementation.md](docs/flows/implementation.md).

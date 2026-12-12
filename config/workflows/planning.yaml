@@ -118,6 +118,8 @@ stages:
     skip-if: "not approval.plan"
     skip-outcome: approved
     # Show plan.md Summary + Risks + Open questions verbatim.
+    # plan.md `ui-verify: proposed`: the gate also shows the proposed steps and asks Yes/No on browser
+    # verification; the answer goes to feedback/ui-verify.md (skipped gate: off). Same gate options.
     resume: ask
     next: { approved: design-tasks, rejected: architect, abort: end }
     end-status: { abort: aborted }

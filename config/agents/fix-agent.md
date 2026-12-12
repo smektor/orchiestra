@@ -29,6 +29,10 @@ second implementer: nothing outside the listed findings changes.
 - `analysis/{task}-<hook>.json` — root-cause JSON from log-analyzer for failing checks.
 - Task file `.orchiestra/plans/{epic}/tasks/{task}.md` (for acceptance criteria and scope).
 - `results/{task}.json` (files-changed) and `orch-config get orchiestra.json` `.checks`.
+- Stage `final-fix` replaces the two lines above: acceptance is `.orchiestra/plans/{epic}/epic.md` (its
+  criteria and `## UI verification`, read-only); changed files are the union of `files-changed` in
+  `results/T-*.json`; "task `files`" below means the union of the epic tasks' `files`, plus files the
+  analyses cite. Read `.orchiestra/runs/{run}/evidence/ui-verify/epic/` when present.
 
 ## Procedure (numbered, deterministic)
 1. Build the work list: every listed `F-n` with severity `blocker` or `major`, plus every

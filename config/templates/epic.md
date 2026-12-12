@@ -7,6 +7,7 @@ source-run: p-YYYYMMDD-HHMM-slug
 supersedes: none
 risk: medium
 tasks: T-001, T-002
+ui-verify: off
 ---
 # <Epic title>
 
@@ -21,6 +22,13 @@ tasks: T-001, T-002
 <!-- Verified by final-reviewer. Each is testable and references the tasks that satisfy it. -->
 - [ ] E-AC-1: <observable behaviour> — tasks: T-001, T-002
 - [ ] E-AC-2: <…>
+
+## UI verification
+<!-- Optional. Used only when the project configures `checks.ui-verify`. The frontmatter key
+     `ui-verify: on|off` decides whether the check runs (`ui-verify: off` or a missing key = skip).
+     Body: `none`, or one fenced block with one `agent-browser <subcommand> [args]` line per step,
+     each with a `# (E-AC-n)` trailing comment. Credentials only as `{{ui-user}}`/`{{ui-password}}`. -->
+none
 
 ## Context
 <!-- Given to every task-implementer (context.yaml pack). Facts only: relevant modules,

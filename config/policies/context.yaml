@@ -46,11 +46,11 @@ packs:
     memory: { query: "decisions + conventions for touched modules", max: 8 }
     never: ["raw source files beyond excerpts cited by research.md"]
   task-designer:
-    include: ["results/plan.md", "templates/epic.md", "templates/task.md", "policies/decomposition.yaml", "latest validation-{n}.json / feedback/tasks-*.md (revision)"]
+    include: ["results/plan.md", "templates/epic.md", "templates/task.md", "policies/decomposition.yaml", "latest validation-{n}.json / feedback/tasks-*.md (revision)", "feedback/ui-verify.md (when present)"]
     memory: { query: "conventions (testing, layout)", max: 5 }
     never: ["requirements.md", "research.md (already distilled into plan.md)"]
   task-validator:
-    include: ["draft/{epic}/epic.md", "draft/{epic}/tasks/*.md", "policies/decomposition.yaml"]
+    include: ["draft/{epic}/epic.md", "draft/{epic}/tasks/*.md", "policies/decomposition.yaml", "feedback/ui-verify.md (when present)"]
     memory: none
     never: ["plan.md reasoning", "designer revisions.md"]
   task-implementer:
@@ -62,15 +62,15 @@ packs:
     memory: none
     never: ["implementer reasoning", "other steps' reports (independence)"]
   fix-agent:
-    include: ["one review report (reviews/{task}-s<i>-<skill>[-r<n>].md): blocker+major findings only", "analysis/{task}-*.json with owner fix|implementer", "task file", "task diff in the worktree: git diff <base-ref> + untracked files"]
+    include: ["one review report (reviews/{task}-s<i>-<skill>[-r<n>].md): blocker+major findings only", "analysis/{task}-*.json with owner fix|implementer", "task file", "task diff in the worktree: git diff <base-ref> + untracked files", "final-fix: epic.md instead of the task file, epic diff, evidence/ui-verify/epic/ (when present)"]
     memory: none
     never: ["minor/nit findings", "other steps' reports"]
   log-analyzer:
-    include: ["per failing log: first error block + last 200 lines", "results/{task}.json files changed", "orchiestra.json .checks command for that hook"]
+    include: ["per failing log: first error block + last 200 lines", "results/{task}.json files changed (epic: union over results/T-*.json)", "orchiestra.json .checks command for that hook", "ui-verify: evidence/ui-verify/epic/ (when present)"]
     memory: none
     never: ["passing logs", "source beyond files named in the error"]
   final-reviewer:
-    include: ["plans/{epic}/epic.md", "all results/*.json", "git diff --stat <run-base>..orch/<run> (after a final-fix: git -C <final worktree> diff --stat <run-base>)", "reviews/*.md frontmatter verdict/counts", "analysis/epic-*.json"]
+    include: ["plans/{epic}/epic.md", "all results/*.json", "git diff --stat <run-base>..orch/<run> (after a final-fix: git -C <final worktree> diff --stat <run-base>)", "reviews/*.md frontmatter verdict/counts", "analysis/epic-*.json", "evidence/ui-verify/epic/ (when present)"]
     memory: { query: "architecture decisions for the epic's modules", max: 5 }
     never: ["per-task handoffs"]
   memory-manager:
