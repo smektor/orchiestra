@@ -2,6 +2,8 @@
 # ui-verify.sh (no arguments; cwd = the worktree to verify)
 # Runs the `## UI verification` steps of the epic's epic.md, once per epic. Skips unless ORCH_RUN is set, ORCH_TASK=epic,
 # the frontmatter says `ui-verify: on` and the section has steps.
+# The app is started here (ui-verify.start.compose-service or .command), polled at ui-verify.health-url and stopped on every
+# exit; a health URL that answers before the start is refused, so another stack is never verified.
 # Exit: 0 pass or skip, 1 verification or config failure, 2 usage or internal, 69 environment failure.
 #
 # Section: empty, `none`, or exactly one fenced block. In the block, one step per line:
@@ -130,4 +132,68 @@ run_steps() {
   echo "ui-verify: step execution not implemented"
   return 2
 }
+
+setting() { jq -r ".\"ui-verify\"$1 // empty" <<<"$cfg"; }
+health_url="$(setting '."health-url"')"
+service="$(setting '.start."compose-service"')"
+start_cmd="$(setting '.start.command')"
+timeout_s="$(setting '."health-timeout-s"')"; timeout_s="${timeout_s:-120}"
+[[ -n "$health_url" ]] || fail "ui-verify.health-url is not set"
+[[ -n "$service" || -n "$start_cmd" ]] || fail "ui-verify.start is not set: give compose-service or command"
+[[ -z "$service" || -z "$start_cmd" ]] || fail "ui-verify.start has both compose-service and command: give only one"
+[[ "$timeout_s" =~ ^[1-9][0-9]*$ ]] || fail "ui-verify.health-timeout-s must be a positive whole number of seconds"
+command -v curl >/dev/null || die "curl not found"
+
+# any HTTP response counts: whatever answers now was not started by this run
+if curl -s -g -o /dev/null --max-time 5 --url "$health_url"; then
+  echo "ui-verify: environment failure: $health_url already answers before start" >&2
+  exit 69
+fi
+
+app_pid=""; cproj=""
+stop_group() { # TERM the command's process group, KILL what is left after 10 s
+  # the plain pid covers a signal that arrives before setsid has made the group
+  kill -TERM -- "-$app_pid" 2>/dev/null || kill -TERM "$app_pid" 2>/dev/null || return 0
+  for (( i = 0; i < 100; i++ )); do
+    kill -0 -- "-$app_pid" 2>/dev/null || return 0
+    sleep 0.1
+  done
+  kill -KILL -- "-$app_pid" 2>/dev/null || ! kill -0 -- "-$app_pid" 2>/dev/null
+}
+stop_app() { # stops only what this run started; keeps the exit code
+  local rc=$?
+  trap - EXIT; trap '' INT TERM HUP PIPE
+  if [[ -n "$app_pid" ]]; then
+    stop_group || echo "ui-verify: warning: could not stop the app (process group $app_pid)" >&2
+  fi
+  if [[ -n "$cproj" ]]; then # never -v: volumes stay
+    docker compose -p "$cproj" down --remove-orphans ||
+      echo "ui-verify: warning: 'docker compose -p $cproj down' failed" >&2
+  fi
+  exit "$rc"
+}
+# fixed codes: $? in a signal trap is the last command's status, often 0
+trap stop_app EXIT; trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
+
+if [[ -n "$service" ]]; then
+  command -v docker >/dev/null || die "docker not found"
+  # under the docker lock the caller names the project; else the same name run-project-check.sh would give it
+  name="orch-${ORCH_RUN,,}-${ORCH_TASK,,}"; name="${name//[^a-z0-9_-]/-}"
+  [[ -z "${ORCH_DOCKER_LOCK_HELD:-}" ]] || name="${COMPOSE_PROJECT_NAME:-$name}"
+  cproj="$name" # set before `up`, so a failed or interrupted start is taken down too
+  docker compose -p "$cproj" up -d "$service" || fail "ui-verify.start.compose-service: 'docker compose up' failed for '$service'"
+else
+  command -v setsid >/dev/null || die "setsid not found"
+  app_log="$(mktemp "${TMPDIR:-/tmp}/ui-verify-app.XXXXXX")" || die "cannot create the app log file"
+  setsid bash -c "$start_cmd" </dev/null >"$app_log" 2>&1 9>&- &
+  app_pid=$!
+  echo "ui-verify: app log: $app_log"
+fi
+
+deadline=$(( SECONDS + timeout_s ))
+until curl -fsS -g -o /dev/null --max-time 5 --url "$health_url" 2>/dev/null; do
+  (( SECONDS < deadline )) || fail "health check timed out after $timeout_s s: $health_url"
+  sleep 1
+done
+
 run_steps
