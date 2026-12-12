@@ -22,6 +22,8 @@ Code quality, style, tests and per-task details belong to the other review steps
 - `.orchiestra/plans/{epic}/epic.md`: objectives, acceptance criteria (E-AC-1..n), constraints and out-of-scope list.
 - The epic diff. Your cwd is the `final` worktree. Run `git diff <run-base>` and also list the untracked files.
   `run-base` comes from implementation-orchestrator, which spawns you as step 0 of the final review.
+- `.orchiestra/runs/{run}/evidence/ui-verify/epic/`, when present: what the browser run of `## UI verification`
+  showed (steps, screenshots, console, errors, app log).
 - On round > 1: the finding ids from the previous round to re-check.
 
 ## Procedure

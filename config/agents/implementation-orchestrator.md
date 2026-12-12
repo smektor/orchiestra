@@ -139,6 +139,8 @@ for every stage. Below is what you do in each stage you own (`inline`) or delega
    `orch-state event {run} hook --task {T} --data '{"id","exit","blocking","log"}'` per hook
    (only `setup` is logged by `orch-worktree`). Any blocking non-zero ⇒ `fail`.
    For a `run-project-check.sh` hook the allowed time is its `timeout` plus `docker-lock.wait-min` (effective `orchiestra.json`); when that exceeds the Bash cap, run it in the background and poll its log. Exit 75 is a docker lock timeout: it fails the hook like any non-zero exit, and the log-analyzer owns it as `flaky`.
+   The post-epic `ui-verify` hook can exceed the Bash cap: run it in the background and poll its log. It saves
+   its evidence in `.orchiestra/runs/{run}/evidence/ui-verify/epic/`.
 6. **diagnose / final-diagnose** — spawn `log-analyzer` (tier per `.routing.judgement`: judged when on, none when off; cwd =
    task worktree, resp. `final`) once with all failing logs → `analysis/{T}-<hook-id>.json` (`analysis/epic-<hook-id>.json`).
 7. **triage** (inline) — `pass` iff result `status: ok` and every blocking hook exit 0 (no
@@ -178,7 +180,8 @@ for every stage. Below is what you do in each stage you own (`inline`) or delega
     then back to final-checks.
 12. **approve-final** — skipped if `approval.final` is false; otherwise show the
     verdicts of the final review reports, open minor findings, the task table and the branch `orch/{run}`
-    the user should merge (gate file), and wait for `approval`. **integrate** (gate: script) —
+    the user should merge, plus the path `.orchiestra/runs/{run}/evidence/ui-verify/epic/` when present
+    (gate file), and wait for `approval`. **integrate** (gate: script) —
     `orch-worktree merge {run} final` then `orch-worktree remove {run} final`; conflict or
     error ⇒ final-ask-user.
 13. **memory-update** — If `project.memory-project` is unset (`orch-config get orchiestra.json | jq -r '.project."memory-project" // empty'` empty), skip it: do not spawn memory-manager, log the stage as skipped and go to `end`. If the raw value is `null` (not `false`, which is an explicit opt-out), end the result file with: `Basic Memory: off. To enable: orch-config set orchiestra.json project.memory-project '"<name>"' --layer local (or false to silence this).` Otherwise spawn
