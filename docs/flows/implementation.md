@@ -217,7 +217,7 @@ Paths relative to `.orchiestra/runs/<run>/` unless starting with `.orchiestra/`.
 | `merge` (per task) | script gate `orch-worktree merge {run} {task}` | task worktree | commit `<T>: <title>`, merge into `orch/<run>` | ok→task-done · conflict/fail→ask-user |
 | `task-done` (per task) | orchestrator (inline); hook `post-review` (non-blocking) | — | `orch-worktree remove`, status `done` | ok→dispatch |
 | `ask-user` | gate: user | `escalation`, task id, evidence | decision | see options table (`continue`→review) |
-| `final-checks` | script gate, hooks `post-epic` (default build, test-epic) in the `final` worktree | `.checks` | `logs/epic-<hook-id>.log` | ok→final-triage · fail→final-diagnose |
+| `final-checks` | script gate, hooks `post-epic` (default build, test-epic, ui-verify; [`ui-verify`](../project-setup.md#ui-verify-browser-check-of-the-app) is optional: skipped unless `checks.ui-verify` is set) in the `final` worktree | `.checks` | `logs/epic-<hook-id>.log` | ok→final-triage · fail→final-diagnose |
 | `final-diagnose` | log-analyzer | `logs/epic-*.log` | `analysis/epic-<hook-id>.json` | ok→final-triage |
 | `final-review` | inline loop, cwd `final` (created on first entry): step 0 = built-in final-reviewer (epic acceptance criteria met, nothing unexpected), then one skill-reviewer spawn per `review.final` step and round | plan, all results, `git diff <run-base>` in the final worktree, `.final.review` pointer | `reviews/epic-final-reviewer.md`, `reviews/epic-s<i>-<skill>[-r<n>].md` | fail→final-review-fix · next→final-review · done→final-checks · setup-failed→final-ask-user |
 | `final-review-fix` | fix-agent, one spawn per failing step, edits the `final` worktree directly | the failing report | `results/epic-review-s<i>-r<n>.json` | ok→final-review · unresolved/fail→final-ask-user `review-unresolved` |
@@ -285,7 +285,7 @@ sequenceDiagram
     IO->>H: orch-spawn final-reviewer (step 0, epic acceptance criteria met, nothing unexpected)
     IO->>H: orch-spawn skill-reviewer scope epic per review.final step
     RV-->>IO: done reviews/epic-s1-ponytail-review.md, verdict pass
-    IO->>HK: post-epic hooks build, test-epic in the final worktree
+    IO->>HK: post-epic hooks build, test-epic, ui-verify (optional) in the final worktree
     IO->>U: gate approve-final (review verdicts, open minors, branch orch/run)
     U-->>IO: approved
     IO->>G: integrate: orch-worktree merge run final, then remove
