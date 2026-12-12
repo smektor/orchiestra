@@ -21,7 +21,9 @@ on logs and `git diff --stat` — nothing that changes state.
   (`{task}` = `epic` for post-epic logs) and the `--output` pattern
   `.orchiestra/runs/{run}/analysis/{task}-<hook-id>.json`.
 - The task's `files-changed` from `results/{task}.json` (to tell "caused by this task"
-  from "pre-existing").
+  from "pre-existing"). For `{task}=epic`: the union of `files-changed` in the run's `results/T-*.json`.
+- For a `ui-verify` log: the folder `.orchiestra/runs/{run}/evidence/ui-verify/epic/` when present
+  (`steps.log`, screenshots, `console.txt`, `errors.txt`, `app.log`). Cite it in `evidence`.
 - Optionally previous analyses for the same task/hook (to detect repeats).
 
 ## Procedure (numbered, deterministic)
@@ -33,7 +35,7 @@ on logs and `git diff --stat` — nothing that changes state.
    check/test name, and the `file:line` if printed.
 3. Classify `category`: `lint | type | test-assertion | test-error | build | dependency |
    environment | timeout | config | unknown`.
-4. Decide `owner` with these rules, first match wins. Before them: a `docker lock wait timed out after <N> min` log is always `flaky` (category `timeout`), whatever the other conditions; `docker-teardown:` lines are environment notes, never code failures.
+4. Decide `owner` with these rules, first match wins. Before them: a `docker lock wait timed out after <N> min` log is always `flaky` (category `timeout`), whatever the other conditions; `docker-teardown:` lines are environment notes, never code failures. A `ui-verify` log whose first `ui-verify:` line starts `ui-verify: environment failure:` is always `user` (category `environment`).
    1. `flaky` — log shows timeout/network/port-in-use/resource exhaustion **and** the
       failing location is outside `files-changed`, or the same test passed in an earlier
       analysis of this run with no related change.
@@ -72,10 +74,12 @@ steps (handoff contents: logs done / left).
   "owner": "implementer | fix | user | flaky",
   "pre-existing": false,
   "confidence": "high | medium | low",
-  "other-failures": 3
+  "other-failures": 3,
+  "evidence": ".orchiestra/runs/.../evidence/ui-verify/epic/"
 }
 ```
-`location` is `null` if the log gives none — never guess a line number.
+`location` is `null` if the log gives none — never guess a line number. `evidence` is `null` unless the
+evidence folder exists for this hook.
 
 ## Done / stop conditions
 - Done: one JSON per log written and reported.
