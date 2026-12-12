@@ -20,7 +20,7 @@ echo "check '$name': $cmd"
 
 # ORCH_DOCKER_LOCK_HELD: a check calling another check already holds the lock; the outer call also does the teardown
 locked=0
-if [[ -z "${ORCH_DOCKER_LOCK_HELD:-}" ]] && jq -e --arg a "$req" --arg b "$name" '."docker-lock".checks // ["test","test-epic"] | any(. == $a or . == $b)' <<<"$cfg" >/dev/null; then
+if [[ -z "${ORCH_DOCKER_LOCK_HELD:-}" ]] && jq -e --arg a "$req" --arg b "$name" '."docker-lock".checks // ["test","test-epic","ui-verify"] | any(. == $a or . == $b)' <<<"$cfg" >/dev/null; then
   while IFS= read -r f; do [[ ! -f "$work/$f" ]] || locked=1; done < <(jq -r '(."docker-lock"."compose-files" // ["compose.yaml","compose.yml","docker-compose.yaml","docker-compose.yml"])[]' <<<"$cfg")
 fi
 envs=()
