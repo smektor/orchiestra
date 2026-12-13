@@ -4,7 +4,8 @@ set -euo pipefail
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
 usage() { cat <<U
 usage:
-  orch-state new <planning|implementation> <slug> [--epic E] [--tasks T-001,T-002]   -> prints run id
+  orch-state new <planning|implementation|quick> <slug> [--epic E] [--tasks T-001,T-002]   -> prints run id
+                                              (quick: epic = run id, tasks default to T-001)
   orch-state show <run> [--events N]
   orch-state event <run> <type> [--stage S] [--task T] [--agent A] [--terminal ID] [--data JSON|text]
   orch-state set <run> <jq-path> <value>      e.g. set r tasks.T-001.status '"done"'  (value is JSON; bare words become strings)
@@ -57,7 +58,7 @@ finalize() {
   [[ -f "$d/run.json" ]] || return 0
   upd "$d/run.json" --arg ts "$(now)" '.end=$ts' || echo "warning: cannot set end in $d/run.json" >&2
   copy_plans "$d" "$(jq -r '.epic // ""' "$d/state.json")" || echo "warning: cannot copy plans into $d" >&2
-  [[ "$run" == i-* ]] || return 0
+  [[ "$run" == i-* || "$run" == q-* ]] || return 0
   n="$(jq '.repos|length' "$d/run.json")" || n=0
   while IFS=$'\t' read -r commit repo; do
     git -C "$repo" rev-parse --git-dir >/dev/null || { echo "warning: no patch for $repo" >&2; continue; }
@@ -73,15 +74,17 @@ case "$cmd" in
     wf="${1:-}"; slug="${2:-}"; [[ -n "$wf" && -n "$slug" ]] || { usage; exit 2; }; shift 2
     epic=""; tasks=""
     while (( $# )); do case "$1" in --epic) epic="$2"; shift;; --tasks) tasks="$2"; shift;; *) die "unknown arg $1";; esac; shift; done
-    case "$wf" in planning|implementation) ;; *) die "workflow must be planning|implementation";; esac
+    case "$wf" in planning|implementation|quick) ;; *) die "workflow must be planning|implementation|quick";; esac
     slug="$(tr 'A-Z' 'a-z' <<<"$slug" | tr -c 'a-z0-9\n' '-' | sed 's/--*/-/g;s/^-//;s/-$//' | cut -c1-20)"
     run="${wf:0:1}-$(date +%Y%m%d-%H%M)-$slug"
     ensure_run_link "$proj" "$sdir"
     d="$(rdir "$run")"; [[ ! -e "$d" ]] || die "run exists: $run"
     mkdir -p "$d"/{results,reviews,handoffs}
-    entry="$(ORCH_PROJECT="$proj" "$ORCH_REPO/scripts/orch-config" get "workflows/$wf.yaml" 2>/dev/null | awk '/^entry:/{print $2; exit}')"
+    if [[ "$wf" == quick ]]; then mkdir -p "$d"/{plan,input,logs}; epic="$run"; tasks="${tasks:-T-001}"; fi
+    entry="$(ORCH_PROJECT="$proj" "$ORCH_REPO/scripts/orch-config" get "workflows/$wf.yaml" 2>/dev/null | awk '/^entry:/{print $2; exit}')" || { [[ "$wf" == quick ]] || die "cannot read workflows/$wf.yaml"; entry=""; }
+    [[ "$wf" != quick ]] || entry="${entry:-start}"
     base=""; branch=""
-    if [[ "$wf" == implementation ]]; then
+    if [[ "$wf" == implementation || "$wf" == quick ]]; then
       if git -C "$proj" rev-parse --git-dir >/dev/null 2>&1 && base="$(git -C "$proj" rev-parse HEAD 2>/dev/null)"; then
         branch="orch/$run"; git -C "$proj" branch "$branch" "$base" || die "cannot create branch $branch"
       else echo "warning: $proj is not a git repo with commits; no integration branch / worktrees" >&2; base=""; fi
@@ -92,7 +95,8 @@ case "$cmd" in
        "run-base":(if $base=="" then null else $base end), branch:(if $branch=="" then null else $branch end),
        tasks:(($tasks|split(",")|map(select(length>0))) | map({key:., value:{status:"pending",cycles:0,failures:0,"fix-limit":($lim["fix-cycles-per-task"] // 1),tier:null,"agent-terminal":null,"base-ref":null,worktree:null,result:null}}) | from_entries),
        cycles:(if $wf=="implementation" then {validation:0,"final-fix":0,"final-limit":($lim["final-review-cycles"] // 1)} else {} end), failures:{}, escalation:null,
-       approvals:{}, updated:$ts}' > "$d/state.json"
+       approvals:{}, updated:$ts}
+      + (if $wf=="quick" then {baseline:null} else {} end)' > "$d/state.json"
     repos="$(repos_info)"
     jq -n --arg p "$proj" --arg ts "$(now)" --argjson repos "$repos" '{"project-path":$p,start:$ts,end:null,repos:$repos}' > "$d/run.json"
     copy_plans "$d" "$epic"

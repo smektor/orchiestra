@@ -157,6 +157,8 @@ ask-user:
         setup-failed: [retry, skip, abort]            # checks.setup failed in a new worktree (exit 4); fix env/lockfile, then retry
         start-failed: [replan, abort]
         review-unresolved: [continue, edited, skip, abort]   # fix-agent left a review finding not-fixed (needs-user); continue = accept it and advance to the next review step
+      baseline-failing:
+        default: [continue, fix-first, abort]   # the baseline stage failed on the clean tree; see workflows/implementation.yaml baseline-failing
       final-ask-user:
         environment: [edited, accept, abort]
         cycles-exhausted: [extra-fix, edited, accept, replan, abort]
@@ -167,6 +169,25 @@ ask-user:
         review-unresolved: [continue, edited, abort]  # as above, final phase
       approve-final:
         default: [approved, rejected]
+    quick:
+      plan-approval:
+        default: [approved, edited, abort]
+      too-big:
+        default: [orch-plan, abort]
+      scout-invalid:
+        default: [edited, orch-plan, abort]
+      baseline-failing:
+        default: [continue, fix-first, abort]
+      fix-limit:
+        default: [extra-fix, edited, accept, abort]
+      merge-conflict:
+        default: [retry-merge, abort]
+      merge-failed:
+        default: [retry-merge, abort]
+      setup-failed:
+        default: [retry, abort]
+      agent-failed:
+        default: [retry, abort]
   semantics:
     - "Never infer an answer from silence or ambiguity — ask again."
     - "`retry` resets nothing: failures stay; the orchestrator may step up the tier."
@@ -174,3 +195,4 @@ ask-user:
     - "`continue` at ask `review-unresolved` accepts the unresolved findings, advances review.step (round 1) and re-enters `review` / `final-review`; otherwise `continue` sets cycles.<escalation.stage>-limit = cycles.<escalation.stage> + 1 and re-enters that stage."
     - "`skip` marks the task and every dependant `skipped` and removes their worktrees; approve-final lists skipped tasks."
     - "`edited` means the user changed files in the named worktree (or the draft); nothing is re-spawned, validation runs again."
+    - "In quick runs `accept` at `fix-limit` merges T-001 with the open findings; they are listed in the result file."

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# orch-worktree create|merge|remove|path <run> <task>   — one git worktree per task; <task> may be the pseudo-task `final`
-#   location: <worktree.dir>/<project-name>/<run>/<T>  (default dir ${XDG_CACHE_HOME:-~/.cache}/orchiestra/worktrees; also _integration, final)
+# orch-worktree create|merge|remove|path <run> <task>   — one git worktree per task; <task> may be the pseudo-task `final` or `baseline`
+#   location: <worktree.dir>/<project-name>/<run>/<T>  (default dir ${XDG_CACHE_HOME:-~/.cache}/orchiestra/worktrees; also _integration, final, baseline)
 #   create : worktree on branch orch-task/<run>/<task> from the tip of orch/<run>; idempotent. Records <K>.base-ref and <K>.worktree
-#            (K = tasks.<T>, or `final`). base-ref = merge-base(orch/<run>, branch) so a REUSED branch (retry after a merge conflict)
+#            (K = tasks.<T>, or `final` / `baseline` for the pseudo-tasks). base-ref = merge-base(orch/<run>, branch) so a REUSED branch (retry after a merge conflict)
 #            keeps its true fork point. Then runs checks.setup in the new worktree (logged as `hook` event id `setup`;
 #            failure => exit 4, worktree kept) and symlinks each worktree.link path from the main tree. Prints the worktree path.
 #   merge  : THE SCRIPT commits ("<T>: <title>") in the task worktree, then merges it (--no-ff) into orch/<run>.
@@ -18,9 +18,10 @@ cmd="$1"; run="$2"; task="$3"
 proj="$(find_project)"; [[ -n "$proj" ]] || die "no .orchiestra/ above $PWD"
 ST="$ORCH_REPO/scripts/orch-state"; export ORCH_PROJECT="$proj"
 git -C "$proj" rev-parse --git-dir >/dev/null 2>&1 || die "$proj is not a git repository"
-K="tasks.$task"; [[ "$task" == final ]] && K="final"   # pseudo-task `final` (epic-level fixes) is recorded under .final, not .tasks
+K="tasks.$task"; case "$task" in final|baseline) K="$task";; esac   # pseudo-tasks: `final` (epic-level fixes) and `baseline` (clean-tree check of a run) are recorded under .final / .baseline, not .tasks
 integ="orch/$run"; tbranch="orch-task/$run/$task"
 cfg="$(ORCH_PROJECT="$proj" "$ORCH_REPO/scripts/orch-config" get orchiestra.json)"
+sdir="$(jq -r '.paths.state // ".orchiestra/runs"' <<<"$cfg")"
 wtdir="$(jq -r '.worktree.dir // "${XDG_CACHE_HOME:-~/.cache}/orchiestra/worktrees"' <<<"$cfg")"
 wtdir="${wtdir//\$\{XDG_CACHE_HOME:-~\/.cache\}/${XDG_CACHE_HOME:-$HOME/.cache}}"; wtdir="${wtdir//\$HOME/$HOME}"; wtdir="${wtdir/#\~/$HOME}"
 pname="$(jq -r '.project.name // empty' <<<"$cfg")"; [[ -n "$pname" ]] || pname="$(basename "$proj")"
@@ -63,12 +64,13 @@ case "$cmd" in
       echo "$(git -C "$proj" rev-parse "$integ")"; echo "already merged / nothing to merge" >&2; exit 0   # idempotent + no-change merge
     fi
     if [[ ! -d "$wt" ]] && ! git -C "$proj" rev-parse --verify -q "refs/heads/$tbranch" >/dev/null; then   # removed after a successful merge
-      mc="$("$ST" show "$run" | jq -r --arg k "${K#tasks.}" '(if $k=="final" then .final else .tasks[$k] end)["merge-commit"] // empty')"
+      mc="$("$ST" show "$run" | jq -r --arg k "$K" 'getpath($k|split("."))["merge-commit"] // empty')"
       [[ -n "$mc" ]] && { echo "$mc"; echo "already merged (worktree removed)" >&2; exit 0; }
     fi
     [[ -d "$wt" ]] || die "no worktree $wt (and branch $tbranch is not merged)"
     title=""; epic="$("$ST" show "$run" | jq -r .epic)"
     tf="$proj/.orchiestra/plans/$epic/tasks/$task.md"; [[ "$task" == final ]] && title="final fixes"
+    [[ -f "$tf" ]] || tf="$proj/${sdir%/}/$run/plan/$task.md"   # quick runs keep their task file in the run dir
     [[ -f "$tf" ]] && title="$(sed -n 's/^# *//p' "$tf" | head -1 | sed -E "s/^$task[: -]+//")"
     excl=()   # never commit worktree.link symlinks or symlinks pointing outside the worktree
     while IFS= read -r l; do [[ -n "$l" ]] && excl+=("$l"); done < <(jq -r '.worktree.link[]? // empty' <<<"$cfg")
