@@ -148,7 +148,8 @@ for every stage. Below is what you do in each stage you own (`inline`) or delega
    (re-check round), otherwise advance to step `i+1`, round 1; outcome `ok` ⇒ back to `review`.
    `continue` at the ask-user gate accepts the unresolved findings and advances to step `i+1`.
 5. **checks** (per task) / **final-checks** (epic) — gate: script. Hook ids from `orchiestra.json` `.hooks.<event>`; the `run` command of
-   that id in `hooks/hooks.json` is authoritative. Run it with cwd = the task worktree
+   that id in `hooks/hooks.json` is authoritative (its script path is relative to the config layers: resolve it
+   with `orch-config path <script>`, then append the arguments). Run it with cwd = the task worktree
    (final-checks: the `final` worktree), env `ORCH_RUN={run} ORCH_TASK={T|epic}` and its
    `timeout`, teeing to `.orchiestra/runs/{run}/logs/{T}-<hook-id>.log`
    (`logs/epic-<hook-id>.log`). You are the **single logger** of `hook` events: one

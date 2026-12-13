@@ -15,7 +15,8 @@ usage:
   orch-baseline new-failures <run> --task <T|epic> <id>...
                                        print, one per line, the given hook ids that are NOT ignored. A baseline failing id
                                        is ignored after continue, or after fix-first for every other asker than the fix
-                                       task until that task is done. exit: 0 none new | 3 some new
+                                       task until that task is done. An ignored test also ignores test-epic while
+                                       checks.test-epic is unset (same command). exit: 0 none new | 3 some new
   orch-baseline note <run>             markdown: each failing id with the last 40 lines of its log; empty if not failing
 exit: 1 error | 2 usage (all commands)
 logs: <run dir>/logs/baseline-<hook-id>.log
@@ -53,11 +54,13 @@ case "$cmd" in
     set_key decision "\"$decision\""
     exit 0;;
   new-failures)
-    new="$(jq -r --arg t "$task" '. as $s | (.baseline // {}) as $b | $b["fix-task"] as $f
+    new="$(jq -r --arg t "$task" --argjson c "$cfg" '. as $s | (.baseline // {}) as $b | $b["fix-task"] as $f
       | (if $b.enabled == false then []
          elif $b.decision == "continue" then $b.failing
          elif $b.decision == "fix-first" and $t != $f and $s.tasks[$f].status != "done" then $b.failing
-         else [] end // []) as $ignored
+         else [] end // []) as $ig
+      # an unset test-epic runs checks.test (run-project-check.sh): the same command fails the same way
+      | (if ($c.checks."test-epic" // "") == "" and ($ig|index("test")) then $ig + ["test-epic"] else $ig end) as $ignored
       | $ARGS.positional[] | select(IN($ignored[]) | not)' --args "$@" <<<"$state")"
     [[ -n "$new" ]] || exit 0
     printf '%s\n' "$new"; exit 3;;
