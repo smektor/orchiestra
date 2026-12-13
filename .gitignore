@@ -1,3 +1,5 @@
 .orchiestra/local/
 .orchiestra/runs
 .orchiestra/worktrees/
+.claude/settings.local.json
+.claude/agents/orch-*.md
