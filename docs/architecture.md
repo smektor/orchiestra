@@ -17,7 +17,7 @@ small bash scripts (deps: `bash`, `jq`, `hc`; nothing else) that apply them.
       │                           → ~/.claude/agents/orch-*.md          (rendered)
       │                           → ~/.config/herdr-core/templates/orch-*.md (rendered)
       │                           → ~/.claude/settings.json hooks        (managed merge)
-      │                           → mcptoon skills orch-plan, orch-implement
+      │                           → mcptoon skills orch-plan, orch-implement, orch-qimpl
       ▼
  ~/.config/orchiestra-user/   (user layer, your global defaults across projects;
       │                        ORCH_USER_HOME, default ${XDG_CONFIG_HOME:-~/.config}/orchiestra-user)
@@ -57,14 +57,15 @@ config/
   orchiestra.json            global settings (see §6)
   runtimes/<runtime>.json    claude-code.json, gemini.json, pi.json (see §5)
   agents/<id>.md             runtime-neutral agents (see §3)
-  workflows/planning.yaml, implementation.yaml     stage graphs (see §7)
+  workflows/planning.yaml, implementation.yaml, quick.yaml   stage graphs (see §7)
   policies/routing.yaml, decomposition.yaml, context.yaml, retries.yaml (see §8)
   hooks/hooks.json           hook definitions (see §9)
   hooks/scripts/*.sh         hook implementations
   templates/epic.md, task.md, review-report.md, handoff.md, state.example.json
-  skills/orch-plan/SKILL.md, skills/orch-implement/SKILL.md   entry points
+  skills/orch-plan/, orch-implement/, orch-qimpl/ (SKILL.md)   entry points
 scripts/                     apply-system.sh, project-init.sh, project-override.sh,
-                             orch-config, orch-spawn, orch-state, orch-migrate-runs, render-agents.sh, doctor.sh
+                             orch-config, orch-spawn, orch-state, orch-baseline, orch-migrate-runs, render-agents.sh,
+                             doctor.sh
 ```
 
 ---
@@ -78,7 +79,7 @@ adapters derive them from `tier` and `capabilities`.
 ---
 id: task-implementer                 # kebab-case, == filename
 role: task-implementer               # see role list below
-workflow: implementation             # planning | implementation | shared
+workflow: implementation             # planning | implementation | quick | shared
 description: One sentence; used as the runtime "description" (when to use this agent).
 tier: standard                       # fast | standard | deep  (default; the orchestrator may choose another)
 capabilities: read, write, shell     # subset of: read, write, shell, web, memory, delegate
@@ -102,7 +103,8 @@ Frontmatter is **flat `key: value`** (one line each, comma lists) so bash/awk ca
 Roles (ids): planning — `planning-orchestrator, requirements-analyst, code-researcher,
 planning-architect, task-designer, task-validator`; implementation — `implementation-orchestrator,
 task-implementer, skill-reviewer, fix-agent, log-analyzer, final-reviewer`;
-shared — `memory-manager`. Reviews are not agents per concern: `skill-reviewer` runs one
+quick — `quick-orchestrator, quick-scout, quick-reviewer` (quick runs also reuse `task-implementer, fix-agent,
+log-analyzer`); shared — `memory-manager`. Reviews are not agents per concern: `skill-reviewer` runs one
 configured review skill per step (`review.task` / `review.final`, §6).
 
 Rendered name in any runtime: `orch-<id>` (e.g. `orch-task-implementer`).
@@ -130,7 +132,7 @@ It resolves tier (explicit `--tier`, from the orchestrator's judgement (`on`) or
 builds the command, and runs:
 ```bash
 hc run --bg --outlive-parent --name orch-<HHMM-slug>-<agent>[-<task>][-<n>] --cwd <worktree|project> \
-  --label orch=1 --label orch.project=<name> --label orch.workflow=<planning|implementation> \
+  --label orch=1 --label orch.project=<name> --label orch.workflow=<planning|implementation|quick> \
   --label orch.run=<run-id> --label orch.stage=<stage> --label orch.role=<agent-id> \
   --label orch.epic=<E> --label orch.task=<T> --label orch.model=<model> \
   --label orch.tier=<tier> --label orch.parent=$HC_TERMINAL_ID \
@@ -141,7 +143,8 @@ The task text always ends with: *write your result to `<output path>`, then
 messages exist: `"question <qa-path>"` (route to code-researcher, see its Q&A protocol) and
 `"handoff <path>"` (context exhausted: parent re-spawns the same agent with that handoff as pack).
 Spawned sessions also receive `ORCH_RUN, ORCH_STAGE, ORCH_ROLE, ORCH_WORKFLOW, ORCH_MODEL,
-ORCH_TIER, ORCH_EPIC, ORCH_TASK, ORCH_PROJECT_NAME` (env prefix) so runtime hooks can see them. Parents collect with
+ORCH_TIER, ORCH_EPIC, ORCH_TASK, ORCH_PROJECT_NAME` (env prefix) so runtime hooks can see them. In a `q-` run the
+workflow label and `ORCH_WORKFLOW` are `quick`, also for agents reused from other workflows. Parents collect with
 `hc wait --children any|all`, then reap each collected child with `orch-reap <run> --terminal <addr>` (or
 `--task T [--role R]`, or `--sweep` at the end of a run; a bare `orch-reap <run>` is refused; `--terminal` kills a
 child still `working` after 30 s, `--task` skips it; never orchestrators without `--all`).
@@ -198,6 +201,7 @@ in the run store, §10; Claude Code denies writes through the `.orchiestra/runs`
   "limits": { "fix-cycles-per-task": 1, "final-review-cycles": 1 },
   "approval": { "plan": true, "tasks": true, "final": true },
   "review": { "task": [], "final": [] },   // ordered steps {skill, args?, rechecks?, tier?}; a list replaces, never merges
+  "checks": { "setup": null, "baseline": true },   // baseline: reserved boolean, not a command
   "hooks": { "pre-task": [], "post-task": ["lint", "typecheck", "test"], "post-epic": ["build", "test-epic", "ui-verify"] },   // ui-verify is optional: skipped unless checks.ui-verify is set
   "herdr": { "enabled": true, "label-prefix": "orch" },
   "paths": { "state": ".orchiestra/runs", "plans": ".orchiestra/plans" }
@@ -232,6 +236,28 @@ Extended keys: `parallel: [stage ids]` on a join stage whose children carry `joi
 with `next.exhausted` taken when exceeded (`max-cycles` = maximum number of re-entries); `cwd: worktree|final`;
 `counter`, `resets` (loop counters); `run:` (script gates, e.g. `orch-worktree merge {run} {task}`); `end-status`
 (`{outcome: status}` for edges into `end`); `next` targets may be `end` or `@return` (re-enter `escalation.stage`).
+
+Three workflows: `planning.yaml`, `implementation.yaml` and `quick.yaml`. The **quick** workflow takes one request
+(prompt or markdown file) to a commit on `orch/<run>` without an epic: one task `T-001`, one worktree, nothing
+written to `.orchiestra/plans/`. Main path: `start → scout → validate → plan-approval → baseline → implement →
+checks → triage → review → merge → memory → done`, with `diagnose`, `fix` and `review-fix` for failures. User gates:
+`too-big`, `scout-invalid`, `plan-approval`, `baseline-failing`, `fix-limit`, `merge-conflict`, `merge-failed`,
+`setup-failed`, `agent-failed` (options: retries.yaml `ask-user.options.quick`).
+
+**Baseline stage** (implementation and quick): the `post-task` hooks run once on a clean tree (`orch-baseline run`)
+so failures that exist before any change are known. Implementation runs it before the first `dispatch`, in the
+pseudo-task worktree `baseline`, removed afterwards; quick runs it in the new `T-001` worktree before `implement`.
+A failing result stops at the `baseline-failing` gate (`continue | fix-first | abort`); `checks.baseline: false`
+disables the stage.
+
+`scripts/orch-baseline`:
+
+```text
+orch-baseline run <run> <worktree>                      0 clean or disabled | 3 failing; a recorded result is reused
+orch-baseline decide <run> continue|fix-first|abort [--task T]     record the gate answer (fix-first needs --task)
+orch-baseline new-failures <run> --task <T|epic> <id>...           print hook ids not ignored: 0 none new | 3 some new
+orch-baseline note <run>                                markdown: failing ids with the last 40 log lines
+```
 
 ---
 
@@ -284,6 +310,7 @@ pre-spawn, post-spawn`) executed by the orchestrator via `orch-state`/scripts, a
 `~/.config/orchiestra/hooks/` (no marker key). Session end maps to Claude `SessionEnd`. Project commands
 come from `.orchiestra/orchiestra.json` → `"checks": {"lint": "pnpm lint", ...}`. The post-epic `ui-verify` hook is optional:
 skipped unless `checks.ui-verify` is set ([project-setup, ui-verify](project-setup.md#ui-verify-browser-check-of-the-app)).
+`orch-baseline run` executes the `post-task` hooks itself (baseline stage, §7) and logs their `hook` events.
 
 Two system-wide hooks touch Docker. `run-project-check.sh` takes the `docker-lock` flock for checks listed in `docker-lock.checks` (`ui-verify` included, when set) and tears
 down `orch-<run>-<task>` afterwards (never volumes). `docker-guard` is a runtime hook (`pre-tool-use` → Claude `PreToolUse`,
@@ -309,19 +336,20 @@ same `project.name` share one run history.
 - `plans/` — copy of the epic's `.orchiestra/plans/<epic-id>/` (the originals stay), taken at `new` and refreshed at a
   final status.
 - Final statuses — `orch-state set <run> status done|aborted|replan|failed` sets `run.json` `end`, refreshes `plans/`
-  and, for implementation runs, writes `diff.patch` (start commit..`orch/<run>`), or `diff-<repo>.patch` when the run
+  and, for implementation and quick runs, writes `diff.patch` (start commit..`orch/<run>`), or `diff-<repo>.patch` when the run
   recorded several repos. A repo without the `orch/<run>` branch gets no patch; a patch failure only warns.
 - `state.json` — current snapshot: `{run, workflow, stage, epic, status (may be `blocked`, with a `blocked` reason, after an exhausted handoff chain), tasks: {T-001: {status, cycles, tier, agent-terminal, result}}, approvals, updated}`.
 - `events.jsonl` — append-only: `{ts, run, type, stage, task, agent, terminal, data}`;
   types: `stage-enter, stage-exit, spawn, report, reap, reap-skipped, decision, hook, approval, error, subagent, handoff, cli-compaction`.
 - state.json also carries `run-base`, `branch`, `escalation`, per task
-  `{cycles, failures, fix-limit, base-ref, worktree, agent-terminal}`, and maps
+  `{cycles, failures, fix-limit, base-ref, worktree, agent-terminal}`, `baseline` (`ref, failing, logs, status:
+  clean|failing`, `decision`, `fix-task`, or `enabled: false`; written by `orch-baseline`), and maps
   `cycles.<stage>` (incl. `final-fix`, `final-limit`), `failures.<stage>`.
   All counters start at 0 and move only via `orch-state incr` on a real re-entry (never on
   resume). `max-cycles` = maximum number of re-entries. See `templates/state.example.json`.
-- **Task isolation:** `orch-state new implementation` creates the integration branch `orch/<run>`.
+- **Task isolation:** `orch-state new implementation` (or `new quick`) creates the integration branch `orch/<run>`.
   `orch-worktree create <run> <T>` → `<worktree.dir>/<project>/<run>/<T>` (default
-  `${XDG_CACHE_HOME:-~/.cache}/orchiestra/worktrees`, outside the project; also `_integration`, `final`) on
+  `${XDG_CACHE_HOME:-~/.cache}/orchiestra/worktrees`, outside the project; also `_integration`, `final`, `baseline`) on
   `orch-task/<run>/<T>`; it then runs `checks.setup` there (logged as `hook` id `setup`, exit 4 on failure → ask-user)
   and symlinks the `worktree.link` paths from the main tree;
   `merge` (the script commits `<T>: <title>`, `--no-ff` into `orch/<run>`, idempotent, exit 3 on
@@ -329,12 +357,16 @@ same `project.name` share one run history.
   The final phase uses one pseudo-task worktree `final` (state `.final`, created at the first `final-checks`):
   final-review / final-checks / final-fix run in it, fixes edit it directly, `orch-worktree merge <run> final` integrates it;
   the only counter is `cycles.final-fix` (limit `cycles.final-limit`). The user merges `orch/<run>` after final approval.
-  The orchestrator is the single logger of `hook` events (except `setup`).
+  The pseudo-task worktree `baseline` (state `.baseline`) is the clean tree of the baseline stage (§7).
+  The orchestrator is the single logger of `hook` events (except `setup` and the baseline hooks).
 - Run subdirs: `input/` (request), `draft/` (planning drafts until publish), `results/`, `reviews/`,
   `packs/` (`<role>-<task>.md` or `<role>.md`; Q&A `code-researcher-qa-<n>.md`), `handoffs/` (`<role>[-<task>]-<n>.md`), `qa/` (`<n>.q.md`/`<n>.a.md`),
   `feedback/` (gate feedback), `logs/` (hook output), `analysis/` (log-analyzer), `prompts/` (effective agent prompts).
 Source of truth for resume: `orch-state resume <run>` prints the next stage + pending tasks.
-Run id: `<workflow-initial>-<YYYYMMDD>-<HHMM>-<slug>`, e.g. `i-20261126-1810-auth`.
+Run id: `<workflow-initial>-<YYYYMMDD>-<HHMM>-<slug>`, e.g. `i-20261126-1810-auth`; quick runs start with `q-`.
+Quick runs: state `epic` = the run id and the only task is `T-001`; the task file is `plan/T-001.md` in the run dir
+(not under `.orchiestra/plans/`), gate messages go to `gates/<gate id>-<n>.md`, the final report is
+`results/quick-result.md`, AC reviews are `reviews/T-001-ac[-r<n>].md`.
 
 Planning artifacts: `.orchiestra/plans/<epic-id>/epic.md`, `tasks/T-NNN.md` (from templates).
 
@@ -343,7 +375,8 @@ Planning artifacts: `.orchiestra/plans/<epic-id>/epic.md`, `tasks/T-NNN.md` (fro
 ## 11. Entry points
 
 Skills (registered through mcptoon by `apply-system.sh`): `orch-plan` (starts/continues the
-planning workflow; takes user input + optional existing epic) and `orch-implement <epic>`.
+planning workflow; takes user input + optional existing epic), `orch-implement <epic>` and
+`orch-qimpl <prompt | plan file> [--gate]` (starts/resumes a quick run; `--gate` forces the plan approval).
 Each skill is a thin **launcher**: it locates the project, creates/resumes the run via `orch-state`, spawns the
 respective orchestrator agent with `orch-spawn` and relays its `gate` / `question` / `handoff` / `done` / `blocked`
 messages (see herdr.md). It never runs the flow itself.
