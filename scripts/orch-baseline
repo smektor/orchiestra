@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# orch-baseline run <run> <worktree> — which post-task hooks already fail on the clean tree of a run
+# orch-baseline run|decide|new-failures|note — which post-task hooks already fail on the clean tree of a run
 set -euo pipefail
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
 usage() { cat <<U
@@ -8,19 +8,67 @@ usage:
                                        under state.json .baseline: ref, failing (blocking hook ids), logs, status
                                        (clean|failing), or enabled=false when orchiestra.json checks.baseline is false.
                                        A recorded status is reused: no hook runs again and <worktree> is not needed.
-exit: 0 clean or disabled | 3 failing | 1 error | 2 usage
+                                       exit: 0 clean or disabled | 3 failing
+  orch-baseline decide <run> continue|fix-first|abort [--task T]
+                                       record the gate answer as .baseline.decision; fix-first needs --task, the task
+                                       that fixes the failures (.baseline."fix-task")
+  orch-baseline new-failures <run> --task <T|epic> <id>...
+                                       print, one per line, the given hook ids that are NOT ignored. A baseline failing id
+                                       is ignored after continue, or after fix-first for every other asker than the fix
+                                       task until that task is done. exit: 0 none new | 3 some new
+  orch-baseline note <run>             markdown: each failing id with the last 40 lines of its log; empty if not failing
+exit: 1 error | 2 usage (all commands)
 logs: <run dir>/logs/baseline-<hook-id>.log
 U
 }
 [[ $# -ge 1 ]] || { usage; exit 2; }
 case "$1" in -h|--help) usage; exit 0;; esac
-[[ "$1" == run && $# -eq 3 ]] || { usage; exit 2; }
-run="$2"; work="$3"
+cmd="$1"; shift
+task=""; decision=""; work=""
+case "$cmd" in
+  run) [[ $# -eq 2 ]] || { usage; exit 2; }; run="$1"; work="$2";;
+  decide)
+    [[ $# -eq 2 || ( $# -eq 4 && "$3" == --task && -n "$4" ) ]] || { usage; exit 2; }
+    run="$1"; decision="$2"; task="${4:-}"
+    case "$decision" in continue|abort) ;; fix-first) [[ -n "$task" ]] || { usage; exit 2; };; *) usage; exit 2;; esac;;
+  new-failures)
+    [[ $# -ge 4 && "$2" == --task && -n "$3" ]] || { usage; exit 2; }
+    run="$1"; task="$3"; shift 3;;
+  note) [[ $# -eq 1 ]] || { usage; exit 2; }; run="$1";;
+  *) usage; exit 2;;
+esac
 proj="$(find_project)"; [[ -n "$proj" ]] || die "no .orchiestra/ above $PWD"
 ST="$ORCH_REPO/scripts/orch-state"; OC="$ORCH_REPO/scripts/orch-config"; export ORCH_PROJECT="$proj"
 cfg="$("$OC" get orchiestra.json)"
 state="$("$ST" show "$run")"
 set_key() { "$ST" set "$run" "baseline.$1" "$2"; }
+
+case "$cmd" in
+  decide)
+    if [[ "$decision" == fix-first ]]; then
+      # an unknown fix task would never be done, so its failures would stay ignored
+      jq -e --arg t "$task" '.tasks|has($t)' <<<"$state" >/dev/null || die "unknown task: $task"
+      set_key fix-task "$(jq -nc --arg t "$task" '$t')"
+    fi
+    set_key decision "\"$decision\""
+    exit 0;;
+  new-failures)
+    new="$(jq -r --arg t "$task" '. as $s | (.baseline // {}) as $b | $b["fix-task"] as $f
+      | (if $b.enabled == false then []
+         elif $b.decision == "continue" then $b.failing
+         elif $b.decision == "fix-first" and $t != $f and $s.tasks[$f].status != "done" then $b.failing
+         else [] end // []) as $ignored
+      | $ARGS.positional[] | select(IN($ignored[]) | not)' --args "$@" <<<"$state")"
+    [[ -n "$new" ]] || exit 0
+    printf '%s\n' "$new"; exit 3;;
+  note)
+    jq -e '.baseline.enabled != false and .baseline.status == "failing"' <<<"$state" >/dev/null || exit 0
+    printf '## Baseline: checks already failing on the clean tree (%s)\n' "$(jq -r .baseline.ref <<<"$state")"
+    while IFS=$'\t' read -r id log; do
+      printf '\n### %s\n\n````\n%s\n````\n' "$id" "$(tail -n 40 "$log" 2>/dev/null || echo "(no log: $log)")"
+    done < <(jq -r '.baseline as $b | $b.failing[] | [., $b.logs[.]] | @tsv' <<<"$state")
+    exit 0;;
+esac
 
 # `== false`, not `//`: jq treats false as missing
 if jq -e '.checks.baseline == false' <<<"$cfg" >/dev/null; then
@@ -30,7 +78,7 @@ case "$(jq -r '.baseline.status // empty' <<<"$state")" in
   clean) echo "baseline: clean (recorded)"; exit 0;;
   failing) echo "baseline: failing (recorded): $(jq -r '.baseline.failing|join(" ")' <<<"$state")"; exit 3;;
 esac
-work="$(cd "$work" 2>/dev/null && pwd)" || die "no worktree: $3"
+work="$(cd "$work" 2>/dev/null && pwd)" || die "no worktree: $work"
 ref="$(git -C "$work" rev-parse HEAD)" || die "no commit in $work"
 
 sdir="$(jq -r '.paths.state // ".orchiestra/runs"' <<<"$cfg")"
