@@ -25,7 +25,7 @@ Resolution is implemented once, in `scripts/orch-config`. For a relative path `P
 orch-config path    policies/routing.yaml   # winning file
 orch-config get     orchiestra.json         # effective content (merged JSON / resolved file)
 orch-config explain agents/task-implementer.md   # which layers contribute, and how
-orch-config list [--workflow planning]          # effective agents grouped by flow
+orch-config list [--workflow planning|implementation|quick]   # effective agents grouped by flow
 orch-config set   orchiestra.json limits.fix-cycles-per-task 2 --layer project [--dry-run]
 orch-config unset orchiestra.json limits.fix-cycles-per-task   --layer project [--dry-run]
 orch-config diff  orchiestra.json                              --layer user     # effective without vs with the layer
@@ -57,13 +57,14 @@ Agents read config **only** through `orch-config get`. The project is the neares
 | `runtime.default`, `runtime.per-agent` | `claude-code`, `{}` | runtime id; per-agent map `{"code-researcher": "gemini"}` |
 | `context.handoff-at-tokens`, `context.per-agent` | `120000`, `{}` | session size (tokens) at which an agent hands off; per-agent map `{"task-implementer": 150000}`. Resolved per-agent → `handoff-at-tokens` → 120000; `orch-spawn` exports it as `ORCH_CONTEXT_LIMIT` |
 | `context.max-handoffs` | 2 | how many times one worker may hand off and be respawned (per worker chain; a fresh spawn resets it); the next handoff is `exhausted`: the run is set `blocked` and stops (decided by `orch-state handoff`) |
-| `limits.fix-cycles-per-task` | 1 | initial `tasks.<T>.fix-limit` (`extra-fix` adds 1 per task) |
+| `limits.fix-cycles-per-task` | 1 | initial `tasks.<T>.fix-limit` (`extra-fix` adds 1 per task); in quick runs check fixes and review fixes share it |
 | `limits.final-review-cycles` | 1 | initial `cycles.final-limit` (epic-level fix rounds) |
-| `approval.plan` / `tasks` / `final` | true | human gates (`false` skips that gate) |
+| `approval.plan` / `tasks` / `final` | true | human gates (`false` skips that gate). Quick runs do not read them: their `plan-approval` gate is skipped only when `T-001` risk is `low` and `--gate` was not given |
 | `review.task` | `[]` | ordered skill-review steps run after each task is implemented: `{skill (required), args?, rechecks? (default 0 = review once, fix once; n = up to n extra re-check rounds of the previous blocker/major findings), tier?}`. A higher layer's list **replaces** the lower one; `[]` = no skill review |
 | `review.final` | `[]` | same step shape, run after the built-in `final-reviewer` on the epic diff in the `final` worktree |
 | `hooks.pre-task` / `post-task` / `post-epic` | `[]` / lint,typecheck,test / build,test-epic,ui-verify | check ids run at that event. `ui-verify` is skipped unless `checks.ui-verify` is set (below) |
 | `checks` | `{}` | check name → shell command, run **in the task worktree** (post-task) or the `final` worktree (post-epic). `test-epic` falls back to `checks.test` when unset |
+| `checks.baseline` | `true` | reserved boolean, not a command. `true` = `orch-baseline run` runs the `post-task` hooks once on a clean tree and records which blocking ones already fail (implementation and quick runs); a failing result stops at the `baseline-failing` gate. `false` = no baseline run |
 | `checks.ui-verify` | `null` | the browser check, set to `~/.config/orchiestra/hooks/scripts/ui-verify.sh` to enable it; unset = `not configured, skipping`. Runs once, after the epic. Setup and behaviour: [project-setup, ui-verify](project-setup.md#ui-verify-browser-check-of-the-app) |
 | `checks.setup` | `null` | command run once in every **new** worktree (task and `final`) before anything else, e.g. `pnpm install --frozen-lockfile --prefer-offline`. `project-init.sh` detects it: pnpm-lock → that, package-lock → `npm ci --prefer-offline`, uv.lock → `uv sync --frozen`, else unset. Logged as `hook` id `setup` by `orch-worktree`; failure exits 4 → ask-user `setup-failed` |
 | `docker-lock.checks` | `["test", "test-epic", "ui-verify"]` | check names that take the machine-wide Docker lock when they run in a worktree with a compose file; `[]` disables the lock. A layer that replaces this list must keep `ui-verify`. Behaviour and cleanup: [project-setup, Docker-using checks](project-setup.md#docker-using-checks) |
@@ -85,7 +86,7 @@ Agents read config **only** through `orch-config get`. The project is the neares
 
 Flat frontmatter (`key: value`, comma lists) + a body with fixed sections (Mission, Inputs, Procedure, Decisions,
 Output contract, Done / stop conditions, Never). Keys: `id` (= filename), `role`, `workflow`
-(planning|implementation|shared), `description`, `tier` (fast|standard|deep), `capabilities` (subset of
+(planning|implementation|quick|shared), `description`, `tier` (fast|standard|deep), `capabilities` (subset of
 read, write, shell, web, memory, delegate), `delegates-to`, `inputs`, `outputs`, optional
 `permission-mode` (overrides the runtime's mode for this agent; patchable per project). `outputs` has no inline `#`
 comments; when it has placeholders other than `{run}/{task}/{epic}` or several paths, `orch-spawn --output` is required.
@@ -95,16 +96,24 @@ Claude Code runs them with `claude --agent orch-<id>`.
 `workflow` is the single source of flow membership. Files stay flat (`agents/<id>.md`): the path is the override
 contract for project layers, so moving an agent between flows changes one key, never a path. `orch-config list`
 shows the grouping. `doctor.sh` fails if a stage in `workflows/<name>.yaml` uses an agent whose `workflow` is
-neither `<name>` nor `shared`.
+neither `<name>` nor `shared`; the one exception is that `quick` stages may use `implementation` agents.
 
-Flow map for the rest of `config/`. Most of it serves both flows, which is why `config/` is not split by flow:
+Quick-flow agents (`workflow: quick`, all `tier: standard`):
 
-| Dir | planning | implementation | shared |
-|---|---|---|---|
-| `workflows/`, `skills/` | `planning.yaml`, `orch-plan` | `implementation.yaml`, `orch-implement` | — |
-| `templates/` | writes `epic.md`, `task.md` | reads `epic.md`, `task.md`; `review-report.md` | `handoff.md`, `state.example.json` |
-| `policies/` | — | — | `decomposition`, `retries`, `routing`, `context` |
-| `hooks/`, `runtimes/`, `orchiestra.json` | — | — | all |
+| Agent | Job |
+|---|---|
+| `quick-orchestrator` | drives one quick run: dispatch, checks, gates, resume |
+| `quick-scout` | investigates once, writes `results/research.md` (verdict `quick` or `too-big`) and the one task file `plan/T-001.md` |
+| `quick-reviewer` | checks only that the acceptance criteria are met and nothing unexpected changed |
+
+Flow map for the rest of `config/`. Most of it serves several flows, which is why `config/` is not split by flow:
+
+| Dir | planning | implementation | quick | shared |
+|---|---|---|---|---|
+| `workflows/`, `skills/` | `planning.yaml`, `orch-plan` | `implementation.yaml`, `orch-implement` | `quick.yaml`, `orch-qimpl` | — |
+| `templates/` | writes `epic.md`, `task.md` | reads `epic.md`, `task.md`; `review-report.md` | writes and reads `task.md`; `review-report.md` | `handoff.md`, `state.example.json` |
+| `policies/` | — | — | — | `decomposition`, `retries`, `routing`, `context` |
+| `hooks/`, `runtimes/`, `orchiestra.json` | — | — | — | all |
 
 ### `runtimes/<runtime>.json` — runtime adapters
 
@@ -126,7 +135,7 @@ renders agents, `install: true`), `pi` (file), `gemini` (EXPERIMENTAL, unverifie
 
 ### `workflows/<name>.yaml` — stage graphs
 
-`id`, `entry`, optional `services`, `stages[]` with `id`, `agent` | `gate: user|script` (+ `run:` for script gates such as
+`planning.yaml`, `implementation.yaml`, `quick.yaml`. Keys: `id`, `entry`, optional `services`, `stages[]` with `id`, `agent` | `gate: user|script` (+ `run:` for script gates such as
 `orch-worktree merge {run} {task}`), `per`, `parallel`/`join`, `cwd` (`worktree` = the task worktree, `final` = the epic
 worktree), `max-cycles` (number, `limits.<key>` or `retries:<id>`; = max **re**-entries, `next.exhausted` when exceeded),
 `counter` (loop counter bounded by retries.yaml), `resets` (counters zeroed on entry), `skip-if`/`skip-outcome`, `hooks`,
@@ -144,6 +153,21 @@ holds `ask-user.options.<workflow>.<gate>.<ask>` — the single table of what ea
 mechanically. Orchestrators read it only when `orchiestra.json` `routing.judgement` is `on` (default `off`: task tier > agent tier).
 See [decision-algorithm.md](decision-algorithm.md).
 
+Gate options for `quick` runs (`ask-user.options.quick.<gate>.default`), and the baseline gate of implementation runs:
+
+| Gate | Opens when | Options |
+|---|---|---|
+| `quick.plan-approval` | before the baseline; skipped when `T-001` risk is `low` and `--gate` was not given | `approved, edited, abort` |
+| `quick.too-big` | the scout verdict is `too-big` | `orch-plan, abort` |
+| `quick.scout-invalid` | the task file is still invalid after one scout re-spawn | `edited, orch-plan, abort` |
+| `quick.baseline-failing` | checks already fail on the clean tree | `continue, fix-first, abort` |
+| `quick.fix-limit` | no fix cycle left, the fix is ineffective, the user must act, or a review finding stays unresolved | `extra-fix, edited, accept, abort` |
+| `quick.merge-conflict` | `orch-worktree merge` hit a conflict | `retry-merge, abort` |
+| `quick.merge-failed` | the merge failed otherwise | `retry-merge, abort` |
+| `quick.setup-failed` | the worktree could not be created or set up | `retry, abort` |
+| `quick.agent-failed` | an agent failed and is not retried | `retry, abort` |
+| `implementation.baseline-failing` | checks already fail on the clean tree | `continue, fix-first, abort` |
+
 ### `hooks/hooks.json` and `hooks/scripts/`
 
 ```json
@@ -157,7 +181,7 @@ Workflow hooks (`pre-task, post-task, post-review, post-epic, pre-spawn, post-sp
 what a hook id runs is decided **only** by `hooks.json` `run` (authoritative): `run-project-check.sh <name> [WORKDIR]`
 executes `checks.<name>` from the effective `orchiestra.json` in WORKDIR (the task / final worktree); an unconfigured check
 exits 0 with "not configured, skipping", and `test-epic` falls back to `checks.test`. The orchestrator is the single logger
-of `hook` results (exception: `setup`, logged by `orch-worktree`). Runtime hooks (`runtime-hook`) are merged by `apply-system.sh` into `~/.claude/settings.json` as managed
+of `hook` results (exceptions: `setup`, logged by `orch-worktree`; the baseline hooks, logged by `orch-baseline`). Runtime hooks (`runtime-hook`) are merged by `apply-system.sh` into `~/.claude/settings.json` as managed
 hook groups identified by the command prefix `~/.config/orchiestra/hooks/` (no marker key): `SessionStart` (label +
 log), `SessionEnd` (logged as type `hook`), `PostToolUse` (`context-limit.sh`: measures real context tokens from the transcript, injects the handoff procedure (path + commands) at `ORCH_CONTEXT_LIMIT`, then every +10k; silent outside orchiestra sessions) and `PreCompact` (`log-compaction.sh`: logs a `cli-compaction` event, only for auto-compactions). Shipped scripts: `herdr-label-session.sh`, `log-event.sh`,
 `context-limit.sh`, `log-compaction.sh`, `run-project-check.sh`, `docker-guard.sh`.
@@ -178,8 +202,8 @@ reports), `handoff.md` (`handoffs/<role>[-<task>]-<n>.md`), `state.example.json`
 ### `skills/<name>/SKILL.md`
 
 Every `config/skills/*/SKILL.md` is registered through mcptoon by `apply-system.sh` (skipped if already registered;
-failures tolerated; `doctor.sh` warns on unregistered ones). `orch-plan`, `orch-implement`: launchers that spawn the
-orchestrator and relay its gates/questions. `orch-findings`: read-only findings table. `orch-setup` (user layer) and
+failures tolerated; `doctor.sh` warns on unregistered ones). `orch-plan`, `orch-implement`, `orch-qimpl`
+(`<prompt | plan file> [--gate]`): launchers that spawn the orchestrator and relay its gates/questions. `orch-findings`: read-only findings table. `orch-setup` (user layer) and
 `orch-project-setup` (`.orchiestra/` or `local/`): guided settings walkthroughs; every write is previewed and confirmed.
 
 ## 3. Overriding per project

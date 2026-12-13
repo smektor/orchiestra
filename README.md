@@ -1,7 +1,8 @@
 # Orchiestra
 
 A configurable multi-agent development environment: **planning** (request → validated epic + tasks, with human
-approval) and **implementation** (tasks → code, reviewed, checked, fixed, finally reviewed). It is *configuration,
+approval) and **implementation** (tasks → code, reviewed, checked, fixed, finally reviewed), plus a **quick** run for
+one small request without an epic. It is *configuration,
 not a program*: agent definitions, review skill steps, workflow stage graphs, decision policies, hooks, runtime maps,
 templates and a few bash scripts (deps: `bash`, `jq`, `hc`) that apply them. Every agent runs as a labelled
 [herdr](docs/herdr.md) session; workflow state is persisted so runs can be resumed. Product intent:
@@ -46,6 +47,13 @@ Implement it: code per task in its own worktree, reviews, checks, final review, 
 
 ```
 /orch-implement <epic-id>
+```
+
+One small change, no epic: give a prompt or a markdown plan file. `--gate` makes you approve the task first (without
+it, only a task above low risk asks):
+
+```
+/orch-qimpl "fix the date format in the export" [--gate]
 ```
 
 **4. Merge.** When the run ends the result is on branch `orch/<run>`; Orchiestra never touches your branch, **you**
@@ -146,20 +154,25 @@ Undo the install with `scripts/install.sh --uninstall --yes`.
    See [docs/flows/planning.md](docs/flows/planning.md).
 2. **Implementation** — every task gets its own **git worktree** (branch
    `orch-task/<run>/<T>`, created under `~/.cache/orchiestra/worktrees/<project>/<run>/`, outside your project; `checks.setup`
-   installs dependencies in each new worktree and `worktree.link` symlinks e.g. `node_modules`). Per task: implement → skill review (the `review.task` steps; each failing step gets one fix) → checks (lint/typecheck/test) →
+   installs dependencies in each new worktree and `worktree.link` symlinks e.g. `node_modules`). Before the first task,
+   a baseline run of the lint/typecheck/test checks on the clean tree finds those that already fail; you decide what to
+   do with them (`checks.baseline: false` turns it off). Per task: implement → skill review (the `review.task` steps; each failing step gets one fix) → checks (lint/typecheck/test) →
    triage → fix (default 1 cycle) → `orch-worktree merge` into the integration branch `orch/<run>` → done;
    then epic checks (`build`, `test-epic`, `ui-verify`; the [`ui-verify`](docs/project-setup.md#ui-verify-browser-check-of-the-app) browser check is optional: skipped unless `checks.ui-verify` is set), final review (built-in final-reviewer, then the `review.final` steps) and fixes in one `final` worktree, *your approval*, integrate, memory update.
    Agents never commit — the
    script does — and **you merge `orch/<run>`** into your branch at the end.
    See [docs/flows/implementation.md](docs/flows/implementation.md).
-3. **Decisions are policies, not improvisation** — splitting, handoff, retries and review-step
+3. **Quick run** — `/orch-qimpl`: a scout researches once and writes one task (a request too big for that is sent to
+   `/orch-plan`) → baseline → implement → checks → review of the acceptance criteria → fixes (default 1 cycle) → merge
+   into `orch/<run>`, which **you** merge. Stage graph: [config/workflows/quick.yaml](config/workflows/quick.yaml).
+4. **Decisions are policies, not improvisation** — splitting, handoff, retries and review-step
    selection come from `config/policies/*.yaml`; model tiers are judged from `routing.yaml` guidance:
    [docs/decision-algorithm.md](docs/decision-algorithm.md).
-4. **Delegation over herdr** — `orch-spawn` starts every agent as a labelled `hc` session (`--output`, `--cwd`,
+5. **Delegation over herdr** — `orch-spawn` starts every agent as a labelled `hc` session (`--output`, `--cwd`,
    `--attempt`, `--outlive-parent`; the effective agent incl. project patches is passed inline with `--agents`), children
    report with `done | blocked | question | handoff` (parent replies `answer`), and `orch-reap <run> --terminal <addr>`
-   frees exactly the terminals the orchestrator collected. The orchestrator is the single logger of hook events. Counters move only via `orch-state incr`. See [docs/herdr.md](docs/herdr.md).
-5. **Layered config** — system `config/` ← user `~/.config/orchiestra-user/` ← project `.orchiestra/` ← local `.orchiestra/local/`:
+   frees exactly the terminals the orchestrator collected. The orchestrator is the single logger of hook events (except `setup` and the baseline hooks). Counters move only via `orch-state incr`. See [docs/herdr.md](docs/herdr.md).
+6. **Layered config** — system `config/` ← user `~/.config/orchiestra-user/` ← project `.orchiestra/` ← local `.orchiestra/local/`:
    [docs/config-reference.md](docs/config-reference.md).
 
 ## Repo map
@@ -176,14 +189,15 @@ docs/briefs/                  bootstrap slice briefs and reports (build history)
 config/
   orchiestra.json             global settings
   agents/                     runtime-neutral agent definitions
-  workflows/                  planning.yaml, implementation.yaml
+  workflows/                  planning.yaml, implementation.yaml, quick.yaml
   policies/                   routing, decomposition, context, retries
   runtimes/                   claude-code, gemini, pi
   hooks/                      hooks.json + scripts/
   templates/                  epic, task, review-report, handoff, state.example.json
-  skills/                     orch-plan, orch-implement, orch-findings, orch-setup, orch-project-setup
+  skills/                     orch-plan, orch-implement, orch-qimpl, orch-findings, orch-setup, orch-project-setup
 scripts/                      install.sh  apply-system.sh  project-init.sh  project-override.sh  doctor.sh
                               orch-config  orch-spawn  orch-reap  orch-report  orch-state  orch-worktree  orch-metrics
+                              orch-baseline
                               orch-migrate-runs
                               render-agents.sh  lib.sh
 ```
