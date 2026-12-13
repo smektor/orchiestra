@@ -117,7 +117,7 @@ fi
 # (checked on disk: 'mcptoon skills list' reads an index that lags behind sync)
 for f in "$C"/skills/*/SKILL.md; do [[ -f "$f" ]] || continue; s="$(basename "$(dirname "$f")")"
   cmp -s "$f" "$HOME/.claude/skills/$s/SKILL.md" && ok "skill $s" || wn "skill $s missing or stale in ~/.claude/skills (run scripts/install.sh)"; done
-for s in orch-plan orch-implement; do [[ -f "$C/skills/$s/SKILL.md" ]] || bad "skill $s missing"; done
+for s in orch-plan orch-implement orch-qimpl; do [[ -f "$C/skills/$s/SKILL.md" ]] || bad "skill $s missing"; done
 # user layer orchiestra.json: valid JSON, keys known to the system file (open maps like runtime.per-agent are {} there)
 UF="$ORCH_USER/orchiestra.json"
 if [[ -f "$UF" ]]; then
