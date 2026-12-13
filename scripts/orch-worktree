@@ -71,9 +71,11 @@ case "$cmd" in
     tf="$proj/.orchiestra/plans/$epic/tasks/$task.md"; [[ "$task" == final ]] && title="final fixes"
     [[ -f "$tf" ]] && title="$(sed -n 's/^# *//p' "$tf" | head -1 | sed -E "s/^$task[: -]+//")"
     excl=()   # never commit worktree.link symlinks or symlinks pointing outside the worktree
-    while IFS= read -r l; do [[ -n "$l" ]] && excl+=(":(exclude)$l"); done < <(jq -r '.worktree.link[]? // empty' <<<"$cfg")
-    while IFS= read -r -d '' s; do r="$(readlink -f "$wt/$s" || true)"; [[ "$r" == "$wt"/* ]] || excl+=(":(exclude)$s"); done < <(cd "$wt" && git ls-files -z --others --exclude-standard | while IFS= read -r -d '' f; do [[ -L "$f" ]] && printf '%s\0' "$f"; done)
-    git -C "$wt" add -A -- . "${excl[@]}"
+    while IFS= read -r l; do [[ -n "$l" ]] && excl+=("$l"); done < <(jq -r '.worktree.link[]? // empty' <<<"$cfg")
+    while IFS= read -r -d '' s; do r="$(readlink -f "$wt/$s" || true)"; [[ "$r" == "$wt"/* ]] || excl+=("$s"); done < <(cd "$wt" && git ls-files -z --others --exclude-standard | while IFS= read -r -d '' f; do [[ -L "$f" ]] && printf '%s\0' "$f"; done)
+    # add everything, then unstage excluded paths: naming a gitignored path in `git add` exits 1 and aborts under set -e
+    git -C "$wt" add -A -- .
+    for p in "${excl[@]}"; do git -C "$wt" reset -q -- "$p" >/dev/null 2>&1 || true; done
     if ! git -C "$wt" diff --cached --quiet; then
       git -C "$wt" -c user.name="${GIT_AUTHOR_NAME:-orchiestra}" -c user.email="${GIT_AUTHOR_EMAIL:-orchiestra@localhost}" commit -q -m "$task: ${title:-task}"
     fi
