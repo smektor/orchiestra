@@ -37,6 +37,7 @@ ctxlimit="$(jq -r --arg a "$agent" '.context."per-agent"[$a] // .context."handof
 model="$(jq -r --arg t "$TIER" '.models[$t] // empty' <<<"$rjson")"; [[ -n "$model" ]] || die "no model for tier $TIER in runtime $RT"
 pmode="$(fm_get "$eff" permission-mode)"; [[ -n "$pmode" ]] || pmode="$(jq -r '."permission-mode" // empty' <<<"$rjson")"
 wf="$(fm_get "$eff" workflow)"
+[[ "$RUN" != q-* ]] || wf=quick   # quick runs reuse agents of other workflows
 if [[ "$wf" == shared || -z "$wf" ]]; then case "$RUN" in p-*) wf=planning;; i-*) wf=implementation;; esac; fi
 pname="$(jq -r '.project.name // empty' <<<"$cfg")"; [[ -n "$pname" ]] || pname="$(basename "$proj")"
 sdir="$(jq -r '.paths.state // ".orchiestra/runs"' <<<"$cfg")"
@@ -108,6 +109,7 @@ args=(hc run --bg --name "$NAME" --cwd "$CWD")
 for l in "${labels[@]}"; do [[ "${l#*=}" == "" ]] || args+=(--label "$l"); done
 envv=(env "PATH=$ORCH_REPO/scripts:$PATH" "ORCH_RUN=$RUN" "ORCH_STAGE=$STAGE" "ORCH_ROLE=$agent" "ORCH_WORKFLOW=$wf" "ORCH_MODEL=$model" "ORCH_TIER=$TIER" "ORCH_CONTEXT_LIMIT=$ctxlimit" "ORCH_PROJECT_NAME=$pname" "ORCH_PROJECT=$proj")
 [[ -z "$EPIC" ]] || envv+=("ORCH_EPIC=$EPIC"); [[ -z "$TASK" ]] || envv+=("ORCH_TASK=$TASK")
+[[ -z "${ORCH_HOME:-}" ]] || envv+=("ORCH_HOME=$ORCH_HOME")   # child reads the same system config as its parent
 # prompt-mode agent: pass the EFFECTIVE agent (patches/overrides applied, any cwd) inline, so project layers always take effect
 iflag="$(jq -r '."inline-agents-flag" // empty' <<<"$rjson")"
 if [[ "$pmode_rt" == agent && -n "$iflag" ]]; then
