@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# orch-baseline run <run> <worktree> — which post-task hooks already fail on the clean tree of a run
+set -euo pipefail
+. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
+usage() { cat <<U
+usage:
+  orch-baseline run <run> <worktree>   run the post-task hooks once in <worktree> (a clean tree) and record the result
+                                       under state.json .baseline: ref, failing (blocking hook ids), logs, status
+                                       (clean|failing), or enabled=false when orchiestra.json checks.baseline is false.
+                                       A recorded status is reused: no hook runs again and <worktree> is not needed.
+exit: 0 clean or disabled | 3 failing | 1 error | 2 usage
+logs: <run dir>/logs/baseline-<hook-id>.log
+U
+}
+[[ $# -ge 1 ]] || { usage; exit 2; }
+case "$1" in -h|--help) usage; exit 0;; esac
+[[ "$1" == run && $# -eq 3 ]] || { usage; exit 2; }
+run="$2"; work="$3"
+proj="$(find_project)"; [[ -n "$proj" ]] || die "no .orchiestra/ above $PWD"
+ST="$ORCH_REPO/scripts/orch-state"; OC="$ORCH_REPO/scripts/orch-config"; export ORCH_PROJECT="$proj"
+cfg="$("$OC" get orchiestra.json)"
+state="$("$ST" show "$run")"
+set_key() { "$ST" set "$run" "baseline.$1" "$2"; }
+
+# `== false`, not `//`: jq treats false as missing
+if jq -e '.checks.baseline == false' <<<"$cfg" >/dev/null; then
+  set_key enabled false; echo "baseline: disabled (checks.baseline is false)"; exit 0
+fi
+case "$(jq -r '.baseline.status // empty' <<<"$state")" in
+  clean) echo "baseline: clean (recorded)"; exit 0;;
+  failing) echo "baseline: failing (recorded): $(jq -r '.baseline.failing|join(" ")' <<<"$state")"; exit 3;;
+esac
+work="$(cd "$work" 2>/dev/null && pwd)" || die "no worktree: $3"
+ref="$(git -C "$work" rev-parse HEAD)" || die "no commit in $work"
+
+sdir="$(jq -r '.paths.state // ".orchiestra/runs"' <<<"$cfg")"
+logdir="$proj/${sdir%/}/$run/logs"; mkdir -p "$logdir"
+hooks="$("$OC" get hooks/hooks.json)"
+mapfile -t ids < <(jq -r '.hooks."post-task"[]?' <<<"$cfg")
+failing='[]'; logs='{}'
+for id in "${ids[@]}"; do
+  hook="$(jq -c --arg id "$id" '.hooks[]|select(.id==$id)' <<<"$hooks")"
+  [[ -n "$hook" ]] || die "hook id '$id' is not in hooks/hooks.json"
+  read -r script args <<<"$(jq -r .run <<<"$hook")"
+  path="$("$OC" path "$script")"
+  # a project check may first wait for the docker lock: that wait is on top of the hook's own timeout
+  secs="$(jq -n --argjson h "$hook" --argjson c "$cfg" '($h.timeout // 600)
+    + (if $h.run|contains("run-project-check.sh") then ($c."docker-lock"."wait-min" // 30) * 60 else 0 end)')"
+  log="$logdir/baseline-$id.log"
+  rc=0; (cd "$work" && ORCH_RUN="$run" ORCH_TASK=baseline timeout -k 60 "$secs" bash -c "$(printf '%q' "$path") $args") >"$log" 2>&1 </dev/null || rc=$?
+  blocking="$(jq '.blocking // false' <<<"$hook")"
+  "$ST" event "$run" hook --task baseline --data "$(jq -nc --arg id "$id" --argjson rc "$rc" --argjson b "$blocking" --arg l "$log" '{id:$id,exit:$rc,blocking:$b,log:$l}')"
+  logs="$(jq -c --arg id "$id" --arg l "$log" '.[$id]=$l' <<<"$logs")"
+  if (( rc != 0 )) && [[ "$blocking" == true ]]; then failing="$(jq -c --arg id "$id" '.+[$id]' <<<"$failing")"; fi
+  echo "baseline: $id exit $rc (log: $log)"
+done
+
+# status goes last: an interrupted run has none and is redone
+[[ "$(jq '.baseline.enabled' <<<"$state")" == null ]] || set_key enabled null
+set_key ref "\"$ref\""
+set_key failing "$failing"
+set_key logs "$logs"
+if [[ "$failing" == '[]' ]]; then set_key status clean; echo "baseline: clean"; exit 0; fi
+set_key status failing; echo "baseline: failing: $(jq -r 'join(" ")' <<<"$failing")"; exit 3

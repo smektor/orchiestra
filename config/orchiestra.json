@@ -43,7 +43,8 @@
     ]
   },
   "checks": {
-    "setup": null
+    "setup": null,
+    "baseline": true
   },
   "docker-lock": {
     "checks": [
@@ -93,6 +94,7 @@
     "review": "Ordered skill-review steps per phase: task (after each task is implemented) and final (after all tasks merged, after the built-in final-reviewer). Step: {skill (required), args? (string passed to the skill), rechecks? (int, default 0 = review once, fix once; n = up to n extra re-check rounds of the previous blocker/major findings), tier? (fast|standard|deep, else routing rules)}. A project's list REPLACES the global one wholesale (jq `*` replaces arrays). [] = no skill review. Example: {\"task\": [{\"skill\": \"code-review\", \"args\": \"high\"}], \"final\": [{\"skill\": \"ponytail-review\", \"rechecks\": 1, \"tier\": \"deep\"}]}.",
     "hooks": "Ordered hook ids per workflow event; each id must exist in hooks/hooks.json.",
     "checks.setup": "Command run by `orch-worktree create` inside every new worktree before any agent works in it (dependencies are gitignored, so a fresh worktree has none). null = no setup. project-init detects it: pnpm-lock.yaml -> `pnpm install --frozen-lockfile --prefer-offline`; package-lock.json -> `npm ci --prefer-offline`; uv.lock -> `uv sync --frozen`; otherwise null. Logged as a `hook` event with id `setup` by orch-worktree. Failure -> orch-worktree exit 4 -> ask-user `setup-failed`.",
+    "checks.baseline": "Reserved boolean key, not a command (default true). true = `orch-baseline run` runs the post-task hooks once on a clean tree and records in state.json which of them already fail; false = no baseline run.",
     "worktree": "dir: root for task worktrees, outside the project tree; a worktree lives at <dir>/<project-name>/<run>/<task> (also `_integration` and `final`). link: paths relative to the project root that orch-worktree symlinks from the main tree into each new worktree after setup (e.g. [\".env.local\"] or, instead of setup, [\"node_modules\"]); links never replace tracked files."
   }
 }
