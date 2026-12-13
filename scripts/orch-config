@@ -4,7 +4,7 @@ set -euo pipefail
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
 usage() { cat <<U
 usage: orch-config path|get|explain <relpath> [--project DIR]
-       orch-config list [--workflow planning|implementation|shared] [--project DIR]
+       orch-config list [--workflow planning|implementation|quick|shared] [--project DIR]
        orch-config set   <rel.json> <dotted.key> <json> --layer user|project|local [--project DIR] [--dry-run]
        orch-config unset <rel.json> <dotted.key>        --layer user|project|local [--project DIR] [--dry-run]
        orch-config diff  <rel.json>                     --layer user|project|local [--project DIR]
@@ -76,8 +76,8 @@ if [[ "$1" == list ]]; then
     [[ -z "$only" || "$wf" == "$only" ]] && rows+=("$(printf '%-15s %-35s %-9s %s' "${wf:-?}" "$sub/$b" "$(fm_get "$tmp" tier)" "$d1")")
     rm -f "$tmp"
   done; done; done
-  for w in planning implementation shared; do printf '%s\n' "${rows[@]}" | grep "^$w " || true; done
-  printf '%s\n' "${rows[@]}" | grep -vE '^(planning|implementation|shared) ' | grep . || true
+  for w in planning implementation quick shared; do printf '%s\n' "${rows[@]}" | grep "^$w " || true; done
+  printf '%s\n' "${rows[@]}" | grep -vE '^(planning|implementation|quick|shared) ' | grep . || true
   exit 0
 fi
 cmd="$1"; rel="${2:-}"; shift $(( $# >= 2 ? 2 : $# ))

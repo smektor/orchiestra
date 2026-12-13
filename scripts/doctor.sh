@@ -7,8 +7,8 @@ set -uo pipefail
 C="$ORCH_REPO/config"; fails=0; warns=0
 PRJ="$(find_project)"; PL="/nonexistent"; [[ -z "$PRJ" ]] || PL="$PRJ/.orchiestra"
 EFF_CFG="$(ORCH_HOME="$C" "$ORCH_REPO/scripts/orch-config" get orchiestra.json 2>/dev/null || cat "$C/orchiestra.json")"
-[[ "$PL" == /nonexistent ]] || { echo "project layer: $PL"; for f in "$PL"/*.json "$PL"/runtimes/*.json; do [[ -f "$f" ]] && { jq -e . "$f" >/dev/null 2>&1 && ok "json project:${f#$PL/}" || bad "invalid json project:${f#$PL/}"; }; done; }
 ok() { echo "ok    $*"; }; bad() { echo "FAIL  $*"; fails=$((fails+1)); }; wn() { echo "warn  $*"; warns=$((warns+1)); }
+[[ "$PL" == /nonexistent ]] || { echo "project layer: $PL"; for f in "$PL"/*.json "$PL"/runtimes/*.json; do [[ -f "$f" ]] && { jq -e . "$f" >/dev/null 2>&1 && ok "json project:${f#$PL/}" || bad "invalid json project:${f#$PL/}"; }; done; }
 if [[ -n "$PRJ" ]]; then
   err="$( (project_name "$PRJ") 2>&1 >/dev/null)" || bad "${err#error: }"
   sp="$(jq -r '.paths.state // empty' <<<"$EFF_CFG")"
@@ -31,7 +31,7 @@ for f in "$C"/runtimes/*.json; do
 # routing switch
 [[ "$(jq -r '.routing.judgement // "off"' <<<"$EFF_CFG")" =~ ^(on|off)$ ]] && ok "routing.judgement" || bad "orchiestra.json: routing.judgement must be on|off"
 # agents
-roles="planning-orchestrator requirements-analyst code-researcher planning-architect task-designer task-validator implementation-orchestrator task-implementer skill-reviewer fix-agent log-analyzer final-reviewer memory-manager"
+roles="planning-orchestrator requirements-analyst code-researcher planning-architect task-designer task-validator implementation-orchestrator task-implementer skill-reviewer fix-agent log-analyzer final-reviewer memory-manager quick-orchestrator quick-scout quick-reviewer"
 caps="read write shell web memory delegate skill"
 declare -A ids wfof
 for sub in agents; do for f in "$C/$sub"/*.md "$PL/$sub"/*.md; do
@@ -42,7 +42,7 @@ for sub in agents; do for f in "$C/$sub"/*.md "$PL/$sub"/*.md; do
   for k in id role workflow description tier capabilities; do [[ -n "$(fm_get "$f" $k)" ]] || { bad "$n: missing '$k'"; e=1; }; done
   [[ "$(fm_get "$f" id)" == "$b" ]] || { bad "$n: id != filename"; e=1; }
   [[ " $roles " == *" $(fm_get "$f" role) "* ]] || { bad "$n: unknown role '$(fm_get "$f" role)'"; e=1; }
-  [[ "$(fm_get "$f" workflow)" =~ ^(planning|implementation|shared)$ ]] || { bad "$n: bad workflow"; e=1; }
+  [[ "$(fm_get "$f" workflow)" =~ ^(planning|implementation|quick|shared)$ ]] || { bad "$n: bad workflow"; e=1; }
   [[ "$(fm_get "$f" tier)" =~ ^(fast|standard|deep)$ ]] || { bad "$n: bad tier"; e=1; }
   for c in $(fm_get "$f" capabilities | tr ',' ' '); do [[ " $caps " == *" $c "* ]] || { bad "$n: unknown capability '$c'"; e=1; }; done
   ids[$b]=1; wfof[$b]="$(fm_get "$f" workflow)"; (( e )) || ok "$n"
@@ -54,7 +54,8 @@ for f in "$C"/workflows/*.yaml; do [[ -e "$f" ]] || continue
   [[ -n "$(awk '/^entry:/{print $2}' "$f")" ]] || bad "workflow ${f#$C/}: no entry"
   wn_="$(basename "$f" .yaml)"
   while read -r a; do [[ -n "${ids[$a]:-}" ]] || { bad "workflow ${f#$C/}: unknown agent '$a'"; continue; }
-    [[ "${wfof[$a]}" == shared || "${wfof[$a]}" == "$wn_" ]] || bad "workflow ${f#$C/}: agent '$a' has workflow: ${wfof[$a]} (expected $wn_ or shared)"
+    # quick may reuse implementation agents (its only cross-workflow exception); no other workflow gets one
+    [[ "${wfof[$a]}" == shared || "${wfof[$a]}" == "$wn_" ]] || { [[ "$wn_" == quick && "${wfof[$a]}" == implementation ]] || bad "workflow ${f#$C/}: agent '$a' has workflow: ${wfof[$a]} (expected $wn_ or shared)"; }
   done < <(grep -E '^\s*(-\s*)?agent:' "$f" | sed -E 's/.*agent:\s*//;s/\s*#.*//;s/["'"'"']//g' | sort -u)
   ok "workflow ${f#$C/} refs checked"; done
 # review steps (orchiestra.json .review.task|final)
