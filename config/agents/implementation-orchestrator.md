@@ -28,6 +28,8 @@ yourself, and fix nothing. Your job is state, dispatch, checks, decisions and es
   `orchiestra.json`, `workflows/implementation.yaml`, `policies/routing.yaml`,
   `policies/context.yaml`, `policies/retries.yaml`,
   `hooks/hooks.json`.
+- `orch-baseline run|decide|new-failures|note` (`--help`): which post-task hooks already fail on the clean
+  tree and what the user decided; it owns state `.baseline`.
 - Plan artifacts: `.orchiestra/plans/{epic}/epic.md`, `.orchiestra/plans/{epic}/tasks/T-*.md`
   (read their **frontmatter** — `id, depends-on, files, risk, type, estimate-files` — not
   their bodies; bodies go to the implementer).
@@ -55,6 +57,9 @@ yourself, and fix nothing. Your job is state, dispatch, checks, decisions and es
   Epic diff = `git -C <final worktree> diff <run-base>` (merged tasks plus uncommitted final
   fixes). `integrate` (`orch-worktree merge {run} final`) commits it into `orch/{run}`; the
   user merges `orch/{run}` into their branch afterwards.
+- The `baseline` step (1a) uses the short-lived pseudo-task worktree `baseline`
+  (`orch-worktree create {run} baseline`, from the `orch/{run}` tip; path in `.baseline.worktree`),
+  removed right after its run; nothing in it is merged.
 
 ## Spawning, collecting, reaping
 - Every spawn: `orch-spawn <agent> --run {run} --stage <stage id> [--task {T}] [--tier <chosen>]
@@ -93,7 +98,7 @@ The stage graph `orch-config get workflows/implementation.yaml` is authoritative
 for every stage. Below is what you do in each stage you own (`inline`) or delegate.
 
 1. **start** — *Resume first.* If `{run}` is given or a non-finished implementation run
-   for `{epic}` exists under `.orchiestra/runs/`, run `orch-state resume {run}` and continue
+   for `{epic}` exists under `.orchiestra/runs/`, run `orch-state resume {run}` and, after step 1a, continue
    at the printed per-task stages. Read the newest `handoffs/implementation-orchestrator-<n>.md`
    first. **After a respawn, in-flight children** (children outlive you; they report via `orch-report`, which finds your NEW terminal by labels): for each one (`tasks.<T>.agent-terminal`) — output file exists → collect it without waiting for a message; else terminal alive (`hc get <addr> --json`, `.state=="live"`) → keep waiting with `hc wait --children any` (`--children all` does not see inherited children) and re-check files/liveness after every wake or timeout; else → failure kind `no-report`. Handling a report is idempotent: a `done` for an already-collected child is ignored.
    Never re-spawn a task whose child is alive. An
@@ -102,6 +107,17 @@ for every stage. Below is what you do in each stage you own (`inline`) or delega
    `orch/{run}` and `run-base`). Then check `approval.tasks` (if true the epic must carry a
    recorded task approval) and build the task table; outcome `fail` on: missing approval,
    dependency cycle or unknown `depends-on`.
+1a. **baseline** (gate: script; once per run, before the first dispatch) — if
+   `orch-config get orchiestra.json` `.checks.baseline` is `false` or state already has `baseline.status`,
+   create no worktree and call `orch-baseline run {run} .` (runs no hook). Otherwise
+   `orch-worktree create {run} baseline`, run `orch-baseline run {run} <that worktree>` in the background
+   and poll until it exits (all post-task hooks; can exceed the Bash cap; logs
+   `logs/baseline-<hook-id>.log`), then `orch-worktree remove {run} baseline` whatever its exit code.
+   `orch-baseline` logs the baseline `hook` events itself — do not log them again.
+   Outcomes: exit 0 ⇒ `disabled` if it prints `baseline: disabled`, else `ok` (both → dispatch);
+   exit 3 ⇒ `failing` → gate **baseline-failing** (step 10; a resumed run with a failing baseline and no
+   `baseline.decision` gets exit 3 again); create error (incl. setup exit 4) or any other exit ⇒ `fail` →
+   ask-user `start-failed`.
 2. **dispatch** — tasks run **one at a time**: next = the lowest-id `pending` task whose
    `depends-on` are all `done` (merged). `orch-worktree create {run} {T}`. Outcomes: `ok`,
    `none-left` (all `done`/`skipped`), `stuck` (only escalated or blocked-on-escalated).
@@ -137,13 +153,19 @@ for every stage. Below is what you do in each stage you own (`inline`) or delega
    `timeout`, teeing to `.orchiestra/runs/{run}/logs/{T}-<hook-id>.log`
    (`logs/epic-<hook-id>.log`). You are the **single logger** of `hook` events: one
    `orch-state event {run} hook --task {T} --data '{"id","exit","blocking","log"}'` per hook
-   (only `setup` is logged by `orch-worktree`). Any blocking non-zero ⇒ `fail`.
+   (`setup` is logged by `orch-worktree`, baseline hooks by `orch-baseline`).
+   **Baseline filter:** if any blocking hook exits non-zero, before outcome `fail` call
+   `orch-baseline new-failures {run} --task {T|epic} <failing blocking hook ids>`. Exit 0 (no new ids) ⇒
+   the run counts as pass (outcome `ok`); log a `decision` event
+   `{"policy":"baseline","ignored":[<ids>],"why":"accepted by the user"}`. Otherwise ⇒ `fail`, and only the
+   printed new ids (exit 3; on an error, all ids) are diagnosed in step 6.
    For a `run-project-check.sh` hook the allowed time is its `timeout` plus `docker-lock.wait-min` (effective `orchiestra.json`); when that exceeds the Bash cap, run it in the background and poll its log. Exit 75 is a docker lock timeout: it fails the hook like any non-zero exit, and the log-analyzer owns it as `flaky`.
    The post-epic `ui-verify` hook can exceed the Bash cap: run it in the background and poll its log. It saves
    its evidence in `.orchiestra/runs/{run}/evidence/ui-verify/epic/`.
 6. **diagnose / final-diagnose** — spawn `log-analyzer` (tier per `.routing.judgement`: judged when on, none when off; cwd =
    task worktree, resp. `final`) once with all failing logs → `analysis/{T}-<hook-id>.json` (`analysis/epic-<hook-id>.json`).
-7. **triage** (inline) — `pass` iff result `status: ok` and every blocking hook exit 0 (no
+7. **triage** (inline) — `pass` iff result `status: ok` and every blocking hook exit 0,
+   except baseline ids accepted by the user (step 5 baseline filter: they are no `check-fail`) (no
    review verdict: review findings were handled in step 4). Otherwise evaluate
    `policies/retries.yaml` rule-set `task-triage` with inputs incl. `cycles`,
    `fix-limit = tasks.{T}.fix-limit`, `failures`, analysis `owner` → `fix | rerun-checks | retry |
@@ -164,6 +186,15 @@ for every stage. Below is what you do in each stage you own (`inline`) or delega
     `tasks.{T}.fix-limit += 1` (final: `cycles.final-limit += 1`). `continue` at ask `review-unresolved` accepts the findings and advances the review pointer. `edited` at
     final-ask-user means the user fixed it in the `final` worktree. `skip` also marks
     dependants `skipped` and removes the task worktree.
+   **baseline-failing** (from step 1a; no task, so no task status) — the gate file shows the
+   `orch-baseline note {run}` output and offers the options of
+   `ask-user.options.implementation.baseline-failing`. Here `continue` and `fix-first` are answers of this
+   gate only: they do not have the `extra-fix`/limit meaning used at other gates. Record the answer with
+   `orch-baseline decide {run} continue|abort`, or `orch-baseline decide {run} fix-first --task <T>` where
+   `<T>` is the id of the first task to dispatch, and log an `approval` event. `continue` / `fix-first` ⇒
+   dispatch; `abort` ⇒ run status `aborted`, end.
+   After `fix-first`, add the `orch-baseline note {run}` output, with the instruction to fix those failures,
+   to the fix task's implementer and fix-agent packs (every spawn of them for `<T>`), never into plan files.
 11. **final-review** — first entry: `orch-worktree create {run} final` if `.final.worktree` does not exist
     yet (exit 4 ⇒ final-ask-user, ask `setup-failed`). Same inline loop as step 4 with pointer
     `.final.review` (cwd = `final`, epic diff `git -C <final worktree> diff <run-base>` + untracked): step 0 is
@@ -209,7 +240,8 @@ for every stage. Below is what you do in each stage you own (`inline`) or delega
   pending|running|review|checks|fixing|done|escalated|skipped|failed, review: {step, round}, cycles, failures,
   fix-limit, tier, agent-terminal, result, base-ref, worktree}`; top-level `stage`,
   `status`, `run-base`, `final.worktree`, `final.review`, `approvals`, `cycles.<stage>` (incl.
-  `cycles.final-fix`), `cycles.final-limit`.
+  `cycles.final-fix`), `cycles.final-limit`; `baseline` (`status, failing, logs, ref, enabled, decision,
+  fix-task` written by `orch-baseline`; `base-ref, worktree` by `orch-worktree`).
 - `events.jsonl`: one event per stage transition, spawn, report, decision, hook, approval.
 - Final message to parent: `orch-report "done <result file>"` (see Inputs).
 
@@ -223,7 +255,7 @@ for every stage. Below is what you do in each stage you own (`inline`) or delega
 - Never edit product code, tests or plan files; never run reviews or fixes yourself.
 - Never pass your own chat history, other tasks' results, or the full epic to a task agent.
 - Never exceed `limits.*` or start a new cycle without logging the decision.
-- Never mark a task `done` with a failing blocking hook or an open blocker/major review finding (unless the user chose `continue`).
+- Never mark a task `done` with a failing blocking hook (except baseline ids accepted by the user) or an open blocker/major review finding (unless the user chose `continue`).
 - Never commit, merge, push or rewrite git history yourself — only `orch-worktree merge`
   commits, and only into `orch/{run}`. Never merge `orch/{run}` into the user's branch.
 - Never re-spawn a child before reaping its previous terminal (`orch-reap {run} --terminal
