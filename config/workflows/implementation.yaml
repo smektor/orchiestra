@@ -19,6 +19,8 @@
 #     orch/<run> and orch/<run>/<T> together) from the current orch/<run> tip; records tasks.<T>.base-ref and
 #     .worktree. create then runs checks.setup in it (logged by orch-worktree as `hook` event id `setup`) and
 #     symlinks every worktree.link path from the main tree. Exit 4 = setup failed -> ask-user `setup-failed`.
+#   - baseline (once per run, before dispatch): pseudo-task worktree `baseline` from orch/<run> runs the post-task
+#     hooks on the clean tree (orch-baseline run); removed after the run. Failing ids -> gate baseline-failing.
 #   - implement, review, review-fix, checks, diagnose, fix run with cwd = that worktree.
 #     Task diff = `git -C <worktree> diff <base-ref>` + untracked (`git ls-files --others --exclude-standard`).
 #   - merge: `orch-worktree merge <run> <T>` commits `<T>: <title>` and merges into orch/<run>; exit 3 = conflict.
@@ -56,7 +58,18 @@ stages:
     inputs: .orchiestra/plans/{epic}/epic.md, .orchiestra/plans/{epic}/tasks/*.md
     # fail = epic not approved, dependency cycle, unknown depends-on, or orch/<run> / run-base missing in state
     resume: rerun
-    next: { ok: dispatch, resumed: dispatch, fail: ask-user }   # ask = start-failed
+    next: { ok: baseline, resumed: baseline, fail: ask-user }   # ask = start-failed
+
+  # Once per run, before the first dispatch. Worktree `baseline` is created from orch/<run> (orch-worktree
+  # create <run> baseline) and removed after the run; it is a clean tree, so the post-task hooks run there once
+  # (orch-baseline run). A recorded result is reused on resume (no hook runs; the worktree is not needed).
+  # A recorded failing result without a decision goes to the gate. disabled = checks.baseline false.
+  # exit 0 clean -> ok; exit 3 failing -> failing; fail = worktree create/setup error (ask = start-failed).
+  - id: baseline
+    gate: script
+    run: orch-worktree create {run} baseline >/dev/null && { orch-baseline run {run} "$(orch-worktree path {run} baseline)" && rc=0 || rc=$?; orch-worktree remove {run} baseline >/dev/null; exit $rc; }
+    resume: rerun
+    next: { ok: dispatch, disabled: dispatch, failing: baseline-failing, fail: ask-user }
 
   - id: dispatch
     agent: implementation-orchestrator     # inline: one task at a time — the lowest-id pending task whose
@@ -151,6 +164,15 @@ stages:
     hooks: post-review
     resume: rerun
     next: { ok: dispatch }
+
+  # The clean tree already fails checks (orch-baseline note <run> lists them). Options = retries.yaml
+  # ask-user.options.implementation.baseline-failing. continue = ignore those hook ids for this run;
+  # fix-first = the task named by --task fixes them (orch-baseline decide); abort = end the run.
+  - id: baseline-failing
+    gate: user
+    resume: ask
+    next: { continue: dispatch, fix-first: dispatch, abort: end }
+    end-status: { abort: aborted }
 
   - id: ask-user
     gate: user
