@@ -139,8 +139,8 @@ td.m { font-family: var(--f-mono); font-size: .78rem; white-space: nowrap; }
   <h2 id="g1">Stage graph</h2>
   <div class="split">
     <figure>
-      <svg id="graph" viewBox="0 0 960 1350" role="img" aria-label="Implementation workflow stage graph: a per-task loop of dispatch, implement, review, review-fix, checks, triage, fix, merge and task-done, then epic completion with final review, final review fix, final checks, final fix, approval, integrate and memory update. ask-user gates sit on the left."></svg>
-      <figcaption>Top band: the per-task loop, repeated until <code>dispatch</code> finds no task left. Bottom band: epic completion in the <code>final</code> worktree. Fix loops sit to the right; user gates sit to the left. Select a stage for its inputs, outputs, working directory and limits.</figcaption>
+      <svg id="graph" viewBox="0 0 960 1430" role="img" aria-label="Implementation workflow stage graph: a one-time baseline with its baseline-failing gate, then a per-task loop of dispatch, implement, review, review-fix, checks, triage, fix, merge and task-done, then epic completion with final review, final review fix, final checks, final fix, approval, integrate and memory update. ask-user gates sit on the left."></svg>
+      <figcaption>Top band: the baseline, run once, then the per-task loop, repeated until <code>dispatch</code> finds no task left. Bottom band: epic completion in the <code>final</code> worktree. Fix loops sit to the right; user gates sit to the left. Select a stage for its inputs, outputs, working directory and limits.</figcaption>
     </figure>
     <aside class="panel" id="detail" aria-live="polite"></aside>
   </div>
@@ -204,11 +204,12 @@ td.m { font-family: var(--f-mono); font-size: .78rem; white-space: nowrap; }
       </table></div>
     </div>
     <div>
-      <h3>What <code>final-ask-user</code> and <code>approve-final</code> offer</h3>
+      <h3>What <code>final-ask-user</code>, <code>approve-final</code> and <code>baseline-failing</code> offer</h3>
       <p class="say">Same mechanism, for the epic as a whole. <code>approve-final</code> is skipped (as <code>approved</code>) when <code>approval.final</code> is false.</p>
       <div class="tablewrap"><table>
         <thead><tr><th>gate / ask</th><th>raised by</th><th>options</th></tr></thead>
         <tbody>
+          <tr><td class="m">baseline-failing</td><td>baseline failing (before the first task)</td><td class="m">continue, fix-first, abort</td></tr>
           <tr><td class="m">environment</td><td>final-triage: owner user</td><td class="m">edited, accept, abort</td></tr>
           <tr><td class="m">cycles-exhausted</td><td>final-triage default</td><td class="m">extra-fix, edited, accept, replan, abort</td></tr>
           <tr><td class="m">agent-failed</td><td>final-fix fail</td><td class="m">extra-fix, edited, accept, abort</td></tr>
@@ -230,7 +231,7 @@ td.m { font-family: var(--f-mono); font-size: .78rem; white-space: nowrap; }
   <p class="lede">This run continues the <a href="planning.html">planning example</a>: epic <code>E-rate-limit</code> with five approved tasks. T-001 is the Redis client. T-002 is the limiter middleware (depends on T-001). T-003 is per-tier config (depends on T-002). T-004 adds 429 responses and <code>Retry-After</code> (depends on T-002). T-005 is the admin endpoint (depends on T-003). Defaults otherwise: one check-fix cycle per task, one final fix round, <code>approval.final</code> on. The run takes these detours: a review fix, a flaky test, a merge conflict and a final-review fix. Review steps come from <code>review.task = [code-review]</code> and <code>review.final = [ponytail-review, rechecks 1]</code>. Step through it with the buttons or the arrow keys.</p>
   <div class="split">
     <figure>
-      <svg id="exgraph" class="ex" viewBox="0 0 960 1350" role="img" aria-label="The same stage graph with the example run's path highlighted step by step."></svg>
+      <svg id="exgraph" class="ex" viewBox="0 0 960 1430" role="img" aria-label="The same stage graph with the example run's path highlighted step by step."></svg>
       <figcaption>Teal edges are the transitions taken so far. The thick ones are the current step; a step can cover several stages when nothing interesting happens.</figcaption>
     </figure>
     <aside class="panel" id="step" aria-live="polite">
@@ -255,99 +256,110 @@ td.m { font-family: var(--f-mono); font-size: .78rem; white-space: nowrap; }
 <script>
 const NS = "http://www.w3.org/2000/svg";
 
-/* ---------- graph data (coordinates on a 960×1350 grid) ---------- */
+/* ---------- graph data (coordinates on a 960×1430 grid) ---------- */
 // k: agent | script | gate | end; pt: runs once per task
 const N = {
   "start":          { x:450, y:40,   k:"agent",  sub:"orchestrator · inline" },
-  "dispatch":       { x:450, y:120,  k:"agent",  sub:"inline · next ready task" },
-  "implement":      { x:450, y:200,  k:"agent",  sub:"task-implementer", pt:1 },
-  "review":         { x:450, y:280,  k:"agent",  sub:"skill-reviewer · per step", pt:1 },
-  "review-fix":     { x:750, y:280,  k:"agent",  sub:"fix-agent", pt:1 },
-  "checks":         { x:450, y:360,  k:"script", sub:"hooks post-task", pt:1 },
-  "diagnose":       { x:750, y:360,  k:"agent",  sub:"log-analyzer", pt:1 },
-  "triage":       { x:450, y:450,  k:"agent",  sub:"inline · task-triage", pt:1 },
-  "fix":            { x:750, y:450,  k:"agent",  sub:"fix-agent", pt:1 },
-  "ask-user":       { x:130, y:450,  k:"gate",   sub:"user gate · escalation" },
-  "merge":          { x:450, y:560,  k:"script", sub:"orch-worktree merge", pt:1 },
-  "task-done":      { x:450, y:650,  k:"agent",  sub:"inline · remove worktree", pt:1 },
-  "final-review":   { x:450, y:780,  k:"agent",  sub:"final-reviewer, skill steps" },
-  "final-review-fix": { x:750, y:780, k:"agent",  sub:"fix-agent" },
-  "final-checks":   { x:450, y:870,  k:"script", sub:"hooks post-epic" },
-  "final-diagnose": { x:750, y:870,  k:"agent",  sub:"log-analyzer" },
-  "final-triage": { x:450, y:960,  k:"agent",  sub:"inline · final-triage" },
-  "final-fix":      { x:750, y:960,  k:"agent",  sub:"fix-agent per task" },
-  "final-ask-user": { x:130, y:1050, k:"gate",   sub:"user gate · escalation" },
-  "approve-final":  { x:450, y:1050, k:"gate",   sub:"user gate" },
-  "integrate":      { x:450, y:1140, k:"script", sub:"orch-worktree merge final" },
-  "memory-update":  { x:450, y:1230, k:"agent",  sub:"memory-manager" },
-  "end":            { x:450, y:1320, k:"end",    sub:"status done", w:110, h:36 },
+  "baseline":       { x:450, y:120,  k:"script", sub:"once · orch-baseline run" },
+  "baseline-failing": { x:750, y:120, k:"gate", sub:"user gate · clean tree fails" },
+  "dispatch":       { x:450, y:200,  k:"agent",  sub:"inline · next ready task" },
+  "implement":      { x:450, y:280,  k:"agent",  sub:"task-implementer", pt:1 },
+  "review":         { x:450, y:360,  k:"agent",  sub:"skill-reviewer · per step", pt:1 },
+  "review-fix":     { x:750, y:360,  k:"agent",  sub:"fix-agent", pt:1 },
+  "checks":         { x:450, y:440,  k:"script", sub:"hooks post-task", pt:1 },
+  "diagnose":       { x:750, y:440,  k:"agent",  sub:"log-analyzer", pt:1 },
+  "triage":       { x:450, y:530,  k:"agent",  sub:"inline · task-triage", pt:1 },
+  "fix":            { x:750, y:530,  k:"agent",  sub:"fix-agent", pt:1 },
+  "ask-user":       { x:130, y:530,  k:"gate",   sub:"user gate · escalation" },
+  "merge":          { x:450, y:640,  k:"script", sub:"orch-worktree merge", pt:1 },
+  "task-done":      { x:450, y:730,  k:"agent",  sub:"inline · remove worktree", pt:1 },
+  "final-review":   { x:450, y:860,  k:"agent",  sub:"final-reviewer, skill steps" },
+  "final-review-fix": { x:750, y:860, k:"agent",  sub:"fix-agent" },
+  "final-checks":   { x:450, y:950,  k:"script", sub:"hooks post-epic" },
+  "final-diagnose": { x:750, y:950,  k:"agent",  sub:"log-analyzer" },
+  "final-triage": { x:450, y:1040,  k:"agent",  sub:"inline · final-triage" },
+  "final-fix":      { x:750, y:1040,  k:"agent",  sub:"fix-agent per task" },
+  "final-ask-user": { x:130, y:1130, k:"gate",   sub:"user gate · escalation" },
+  "approve-final":  { x:450, y:1130, k:"gate",   sub:"user gate" },
+  "integrate":      { x:450, y:1220, k:"script", sub:"orch-worktree merge final" },
+  "memory-update":  { x:450, y:1310, k:"agent",  sub:"memory-manager" },
+  "end":            { x:450, y:1400, k:"end",    sub:"status done", w:110, h:36 },
 };
 // [id, from, to, label, points, labelX, labelY]
 const E = [
-  ["e1","start","dispatch","ok · resumed",[[450,62],[450,98]],450,80],
-  ["e2","start","ask-user","fail",[[365,40],[20,40],[20,450],[43,450]],200,40],
-  ["e4","dispatch","ask-user","stuck · setup-failed · fail",[[365,112],[20,112],[20,450],[43,450]],200,112],
-  ["e3","dispatch","implement","ok",[[450,142],[450,178]],450,160],
-  ["e5","dispatch","final-review","none-left",[[535,112],[930,112],[930,730],[450,730],[450,758]],700,730],
-  ["e8","implement","ask-user","setup-failed",[[365,192],[20,192],[20,450],[43,450]],200,192],
-  ["e6","implement","review","ok",[[450,222],[450,258]],450,240],
-  ["e7","implement","triage","fail",[[365,216],[320,216],[320,436],[365,436]],320,280],
-  ["e9","review","checks","done",[[450,302],[450,338]],450,311],
-  ["e9b","review","review-fix","fail",[[535,272],[665,272]],600,262],
-  ["e9c","review-fix","review","ok",[[665,288],[535,288]],600,299],
-  ["e9d","review-fix","ask-user","unresolved · fail",[[750,302],[750,325],[20,325],[20,450],[43,450]],690,325],
-  ["e29","ask-user","review","continue",[[90,428],[90,280],[365,280]],205,280],
-  ["e10","checks","triage","ok",[[460,382],[460,428]],460,405],
-  ["e11","checks","diagnose","fail",[[535,366],[665,366]],630,366],
-  ["e12","diagnose","triage","ok",[[750,382],[750,410],[520,410],[520,428]],640,410],
-  ["e15","triage","checks","rerun-checks",[[395,428],[395,382]],395,405],
-  ["e16","triage","implement","retry",[[365,448],[290,448],[290,204],[365,204]],290,320],
-  ["e17","triage","ask-user","ask-user",[[365,462],[209,462]],255,462],
-  ["e14","triage","fix","fix",[[535,442],[665,442]],600,442],
-  ["e19","fix","triage","fail",[[665,460],[535,460]],600,460],
-  ["e18","fix","checks","ok",[[835,450],[880,450],[880,395],[600,395],[600,376],[535,376]],880,420],
-  ["e13","triage","merge","pass",[[450,472],[450,538]],450,515],
-  ["e21","merge","task-done","ok",[[450,582],[450,628]],450,595],
-  ["e22","merge","ask-user","conflict · fail",[[365,566],[145,566],[145,472]],265,566],
-  ["e23","task-done","dispatch","ok",[[535,650],[900,650],[900,128],[535,128]],900,560],
-  ["e28","ask-user","dispatch","skip",[[70,428],[70,128],[365,128]],70,260],
-  ["e24","ask-user","implement","retry",[[110,428],[110,204],[365,204]],110,320],
-  ["e26","ask-user","checks","edited",[[150,428],[150,360],[365,360]],150,395],
-  ["e27","ask-user","merge","retry-merge",[[180,472],[180,554],[365,554]],180,515],
-  ["e25","ask-user","fix","extra-fix",[[110,472],[110,615],[650,615],[650,466],[665,466]],300,615],
-  ["f1","final-review","final-checks","done",[[450,802],[450,848]],450,825],
-  ["f2","final-checks","final-diagnose","fail",[[535,870],[665,870]],600,870],
-  ["f2b","final-review","final-review-fix","fail",[[535,772],[665,772]],600,762],
-  ["f2c","final-review-fix","final-review","ok",[[665,788],[535,788]],600,799],
-  ["f2d","final-review-fix","final-ask-user","unresolved · fail",[[750,802],[750,820],[210,820],[210,1028]],480,820],
-  ["f2e","final-ask-user","final-review","continue",[[60,1028],[60,772],[365,772]],200,772],
-  ["f3","final-review","final-ask-user","setup-failed",[[365,790],[90,790],[90,1028]],230,790],
-  ["f4","final-diagnose","final-triage","ok",[[750,892],[750,920],[520,920],[520,938]],640,920],
-  ["f5","final-checks","final-triage","ok",[[450,892],[450,938]],450,915],
-  ["f6","final-triage","approve-final","pass",[[450,982],[450,1028]],450,1012],
-  ["f7","final-triage","final-fix","fix",[[535,952],[665,952]],600,952],
-  ["f8","final-triage","final-ask-user","ask-user",[[365,968],[130,968],[130,1028]],250,968],
-  ["f9","final-fix","final-checks","ok",[[835,960],[880,960],[880,838],[510,838],[510,848]],880,900],
-  ["f10","final-fix","final-ask-user","fail",[[720,982],[720,994],[190,994],[190,1028]],580,994],
-  ["f11","final-ask-user","final-fix","extra-fix",[[170,1072],[170,1100],[790,1100],[790,982]],620,1100],
-  ["f12","final-ask-user","final-checks","edited",[[43,1050],[30,1050],[30,872],[365,872]],200,872],
-  ["f13","final-ask-user","approve-final","accept",[[217,1044],[365,1044]],258,1044],
-  ["f15","approve-final","final-ask-user","rejected",[[365,1058],[217,1058]],322,1058],
-  ["f14","approve-final","integrate","approved",[[450,1072],[450,1118]],450,1086],
-  ["f17","integrate","final-ask-user","conflict · fail",[[365,1140],[130,1140],[130,1072]],255,1140],
-  ["f16","integrate","memory-update","ok",[[450,1162],[450,1208]],450,1185],
-  ["f18","memory-update","end","ok · fail",[[450,1252],[450,1302]],450,1277],
+  ["e1","start","baseline","ok · resumed",[[450,62],[450,98]],450,80],
+  ["b1","baseline","dispatch","ok · disabled",[[450,142],[450,178]],450,160],
+  ["b2","baseline","baseline-failing","failing",[[535,120],[665,120]],600,120],
+  ["b3","baseline-failing","dispatch","continue · fix-first",[[750,142],[750,162],[500,162],[500,178]],640,162],
+  ["b4","baseline","ask-user","fail",[[365,120],[20,120],[20,530],[43,530]],200,120],
+  ["e2","start","ask-user","fail",[[365,40],[20,40],[20,530],[43,530]],200,40],
+  ["e4","dispatch","ask-user","stuck · setup-failed · fail",[[365,192],[20,192],[20,530],[43,530]],200,192],
+  ["e3","dispatch","implement","ok",[[450,222],[450,258]],450,240],
+  ["e5","dispatch","final-review","none-left",[[535,192],[930,192],[930,810],[450,810],[450,838]],700,810],
+  ["e8","implement","ask-user","setup-failed",[[365,272],[20,272],[20,530],[43,530]],200,272],
+  ["e6","implement","review","ok",[[450,302],[450,338]],450,320],
+  ["e7","implement","triage","fail",[[365,296],[320,296],[320,516],[365,516]],320,360],
+  ["e9","review","checks","done",[[450,382],[450,418]],450,391],
+  ["e9b","review","review-fix","fail",[[535,352],[665,352]],600,342],
+  ["e9c","review-fix","review","ok",[[665,368],[535,368]],600,379],
+  ["e9d","review-fix","ask-user","unresolved · fail",[[750,382],[750,405],[20,405],[20,530],[43,530]],690,405],
+  ["e29","ask-user","review","continue",[[90,508],[90,360],[365,360]],205,360],
+  ["e10","checks","triage","ok",[[460,462],[460,508]],460,485],
+  ["e11","checks","diagnose","fail",[[535,446],[665,446]],630,446],
+  ["e12","diagnose","triage","ok",[[750,462],[750,490],[520,490],[520,508]],640,490],
+  ["e15","triage","checks","rerun-checks",[[395,508],[395,462]],395,485],
+  ["e16","triage","implement","retry",[[365,528],[290,528],[290,284],[365,284]],290,400],
+  ["e17","triage","ask-user","ask-user",[[365,542],[209,542]],255,542],
+  ["e14","triage","fix","fix",[[535,522],[665,522]],600,522],
+  ["e19","fix","triage","fail",[[665,540],[535,540]],600,540],
+  ["e18","fix","checks","ok",[[835,530],[880,530],[880,475],[600,475],[600,456],[535,456]],880,500],
+  ["e13","triage","merge","pass",[[450,552],[450,618]],450,595],
+  ["e21","merge","task-done","ok",[[450,662],[450,708]],450,675],
+  ["e22","merge","ask-user","conflict · fail",[[365,646],[145,646],[145,552]],265,646],
+  ["e23","task-done","dispatch","ok",[[535,730],[900,730],[900,208],[535,208]],900,640],
+  ["e28","ask-user","dispatch","skip",[[70,508],[70,208],[365,208]],70,340],
+  ["e24","ask-user","implement","retry",[[110,508],[110,284],[365,284]],110,400],
+  ["e26","ask-user","checks","edited",[[150,508],[150,440],[365,440]],150,475],
+  ["e27","ask-user","merge","retry-merge",[[180,552],[180,634],[365,634]],180,595],
+  ["e25","ask-user","fix","extra-fix",[[110,552],[110,695],[650,695],[650,546],[665,546]],300,695],
+  ["f1","final-review","final-checks","done",[[450,882],[450,928]],450,905],
+  ["f2","final-checks","final-diagnose","fail",[[535,950],[665,950]],600,950],
+  ["f2b","final-review","final-review-fix","fail",[[535,852],[665,852]],600,842],
+  ["f2c","final-review-fix","final-review","ok",[[665,868],[535,868]],600,879],
+  ["f2d","final-review-fix","final-ask-user","unresolved · fail",[[750,882],[750,900],[210,900],[210,1108]],480,900],
+  ["f2e","final-ask-user","final-review","continue",[[60,1108],[60,852],[365,852]],200,852],
+  ["f3","final-review","final-ask-user","setup-failed",[[365,870],[90,870],[90,1108]],230,870],
+  ["f4","final-diagnose","final-triage","ok",[[750,972],[750,1000],[520,1000],[520,1018]],640,1000],
+  ["f5","final-checks","final-triage","ok",[[450,972],[450,1018]],450,995],
+  ["f6","final-triage","approve-final","pass",[[450,1062],[450,1108]],450,1092],
+  ["f7","final-triage","final-fix","fix",[[535,1032],[665,1032]],600,1032],
+  ["f8","final-triage","final-ask-user","ask-user",[[365,1048],[130,1048],[130,1108]],250,1048],
+  ["f9","final-fix","final-checks","ok",[[835,1040],[880,1040],[880,918],[510,918],[510,928]],880,980],
+  ["f10","final-fix","final-ask-user","fail",[[720,1062],[720,1074],[190,1074],[190,1108]],580,1074],
+  ["f11","final-ask-user","final-fix","extra-fix",[[170,1152],[170,1180],[790,1180],[790,1062]],620,1180],
+  ["f12","final-ask-user","final-checks","edited",[[43,1130],[30,1130],[30,952],[365,952]],200,952],
+  ["f13","final-ask-user","approve-final","accept",[[217,1124],[365,1124]],258,1124],
+  ["f15","approve-final","final-ask-user","rejected",[[365,1138],[217,1138]],322,1138],
+  ["f14","approve-final","integrate","approved",[[450,1152],[450,1198]],450,1166],
+  ["f17","integrate","final-ask-user","conflict · fail",[[365,1220],[130,1220],[130,1152]],255,1220],
+  ["f16","integrate","memory-update","ok",[[450,1242],[450,1288]],450,1265],
+  ["f18","memory-update","end","ok · fail",[[450,1332],[450,1382]],450,1357],
 ];
 // stubs to `end` (replan → status replan, abort → status aborted)
 const STUBS = [
-  { pts:[[70,472],[70,655]], c:[70,661], t:[82,665], label:"replan · abort → end" },
-  { pts:[[90,1072],[90,1190]], c:[90,1196], t:[102,1200], label:"replan · abort → end" },
+  { pts:[[835,120],[880,120]], c:[886,120], t:[850,142], label:"abort → end" },
+  { pts:[[70,552],[70,735]], c:[70,741], t:[82,745], label:"replan · abort → end" },
+  { pts:[[90,1152],[90,1270]], c:[90,1276], t:[102,1280], label:"replan · abort → end" },
 ];
 
 /* ---------- stage details (from implementation.yaml) ---------- */
 const D = {
-  "start": { who:"implementation-orchestrator (inline)", cwd:"main tree", in:["plans/{epic}/epic.md","plans/{epic}/tasks/*.md","state.json"], out:["task table in state.json"], next:"ok / resumed → dispatch · fail → ask-user (start-failed)", resume:"rerun",
+  "start": { who:"implementation-orchestrator (inline)", cwd:"main tree", in:["plans/{epic}/epic.md","plans/{epic}/tasks/*.md","state.json"], out:["task table in state.json"], next:"ok / resumed → baseline · fail → ask-user (start-failed)", resume:"rerun",
     note:"Resume comes first: on an existing run, each task resumes at the stage its status implies, and a live agent terminal is collected, never re-spawned. fail means one of these: the epic is not approved, there is a dependency cycle, a depends-on id is unknown, or orch/<run> or run-base is missing." },
+  "baseline": { who:"script gate: orch-baseline run (once per run)", cwd:"worktree baseline (removed after the run)", hooks:"post-task", in:["clean tree of orch/<run>","checks.baseline"], out:["state.json .baseline","logs/baseline-<hook-id>.log"], next:"ok / disabled → dispatch · failing → baseline-failing · fail → ask-user (start-failed)", resume:"rerun (a recorded result is reused)",
+    note:"Runs before the first dispatch, to find the checks that already fail on the clean tree. checks.baseline false gives disabled." },
+  "baseline-failing": { who:"user gate", cwd:"—", in:["orch-baseline note <run>"], out:["baseline.decision (orch-baseline decide)"], next:"continue / fix-first → dispatch · abort → end", resume:"ask",
+    note:"continue ignores the failing hook ids for this run. fix-first has one named task fix them. abort ends the run with status aborted." },
   "dispatch": { who:"implementation-orchestrator (inline)", cwd:"main tree", in:["state.json task table"], out:["worktree <worktree.dir>/<project>/<run>/<T>","tasks.<T>.base-ref, .worktree","hook event setup"], next:"ok → implement · none-left → final-review · stuck / setup-failed / fail → ask-user", resume:"rerun",
     note:"Picks one task at a time: the lowest-id pending task whose depends-on are all done. orch-worktree create branches orch-task/<run>/<T> from the current orch/<run> tip. It then runs checks.setup (exit 4 → setup-failed) and links the worktree.link paths. stuck: nothing is ready and some task is escalated (ask run-paused). fail: any other create error (ask worktree)." },
   "implement": { who:"task-implementer", cwd:"task worktree", hooks:"pre-task (before spawn)", in:["packs/task-implementer-{task}.md"], out:["results/{task}.json"], next:"ok → review · fail → triage · setup-failed → ask-user", resume:"collect",
@@ -406,9 +418,9 @@ function build(svg, prefix, onSelect) {
   }
   // band divider between the per-task loop and epic completion
   const band = el("g", { class: "band" }, svg);
-  el("line", { x1: 0, y1: 712, x2: 960, y2: 712 }, band);
-  el("text", { x: 110, y: 704 }, band).textContent = "▲ per task, one at a time";
-  el("text", { x: 110, y: 726 }, band).textContent = "▼ epic completion";
+  el("line", { x1: 0, y1: 792, x2: 960, y2: 792 }, band);
+  el("text", { x: 110, y: 784 }, band).textContent = "▲ per task, one at a time";
+  el("text", { x: 110, y: 806 }, band).textContent = "▼ epic completion";
 
   const gE = el("g", {}, svg), gL = el("g", {}, svg), gN = el("g", {}, svg);
   const edges = {}, labels = {}, nodes = {};
@@ -491,9 +503,12 @@ showDetail("triage");
 // node: where the step ends; e: edges taken in this step; c: counters after the step
 const C1 = {}, C2 = { "T-003 flaky reruns":1 }, C3 = C2;
 const S = [
-  { task:"—", node:"start", e:["e1"], out:"ok → dispatch", title:"Start",
+  { task:"—", node:"start", e:["e1"], out:"ok → baseline", title:"Start",
     say:"You run /orch-implement E-rate-limit. The launcher checks that the epic is approved and calls orch-state new implementation. This creates branch orch/<run> at your current HEAD (run-base), then the launcher spawns the orchestrator. The orchestrator loads the five tasks and checks that the depends-on graph has no cycles.",
     files:["state.json (task table)"], c:{}, ev:["stage-enter start","stage-exit ok"] },
+  { task:"—", node:"baseline", e:["b1"], out:"ok → dispatch", title:"Baseline",
+    say:"lint, typecheck and test run once in a clean baseline worktree. All exit 0, so no baseline-failing gate is raised. The worktree is removed.",
+    files:["logs/baseline-<hook-id>.log"], c:{}, ev:["hook ×3 exit 0","stage-exit ok"] },
   { task:"T-001", node:"dispatch", e:["e3"], out:"ok → implement", title:"Dispatch T-001",
     say:"T-001 is the only task with no dependencies. orch-worktree create makes a worktree on orch-task/<run>/T-001 and runs checks.setup (pnpm install --frozen-lockfile).",
     files:["<worktree.dir>/api/<run>/T-001/"], c:{}, ev:["hook setup exit 0","stage-exit ok"] },

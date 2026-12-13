@@ -17,6 +17,7 @@ user branch ──(HEAD at start = run-base)──┐
  orch/<run>  integration branch, created by `orch-state new implementation` (not checked out)
    ├─ orch-task/<run>/T-001  worktree <worktree.dir>/<project>/<run>/T-001   ← dispatch: orch-worktree create
    ├─ orch-task/<run>/T-002  worktree <worktree.dir>/<project>/<run>/T-002
+   ├─ baseline               worktree <worktree.dir>/<project>/<run>/baseline ← once, before dispatch; removed after the run
    └─ final                  worktree <worktree.dir>/<project>/<run>/final   ← epic review / checks / final-fix
 ```
 
@@ -36,6 +37,11 @@ path: they use `tasks.<T>.worktree` / `orch-worktree path <run> <T>`.
   ask-user `setup-failed` (retry / skip / abort). Setup is skipped on an idempotent re-create. If the worktree is a retry of
   a branch that already holds committed work (e.g. after a merge conflict), `base-ref` is the merge-base of `orch/<run>` and
   that branch.
+- **Baseline.** Once per run, before the first `dispatch`, stage `baseline` creates the pseudo-task worktree `baseline`
+  from `orch/<run>`, runs the `post-task` hooks on that clean tree (`orch-baseline run`, which logs their `hook` events)
+  and removes it. A recorded result is reused on resume; `checks.baseline: false` gives `disabled`. Failing hook ids stop
+  at the user gate `baseline-failing`: `continue` ignores them for this run, `fix-first` has one named task fix them,
+  `abort` ends the run (status `aborted`).
 - Agents **never commit**. At stage `merge` the script `orch-worktree merge <run> <T>` commits `<T>: <title>` in the
   worktree and merges it `--no-ff` into `orch/<run>`: exit 0 merged · **exit 3 conflict** (merge aborted → ask-user
   `merge-conflict`) · 1 other error (`merge-failed`). It is idempotent; `task-done` then runs `orch-worktree remove`.
@@ -51,7 +57,7 @@ path: they use `tasks.<T>.worktree` / `orch-worktree path <run> <T>`.
 - Worktrees contain only committed files, but this no longer matters for agents: `orch-spawn` passes the **effective**
   agent (system + project patches) inline with `--agents`, so project overrides apply in any worktree and without a
   project render.
-- The orchestrator is the **single logger of `hook` events** for post-task / post-epic checks (one event per hook:
+- The orchestrator is the **single logger of `hook` events** for post-task / post-epic checks (except the baseline run) (one event per hook:
   `{id, exit, blocking, log}`); `run-project-check.sh` never logs.
 
 ## Stage graph
@@ -59,6 +65,8 @@ path: they use `tasks.<T>.worktree` / `orch-worktree path <run> <T>`.
 ```mermaid
 flowchart TD
     start["start<br/>implementation-orchestrator (inline)"]
+    baseline{{"baseline (once per run)<br/>gate: script, hooks: post-task<br/>orch-baseline run"}}
+    baseline_failing{{"baseline-failing<br/>gate: user<br/>continue, fix-first, abort"}}
     dispatch["dispatch<br/>inline: next ready task<br/>orch-worktree create"]
     implement["implement (per task, cwd worktree)<br/>task-implementer<br/>hooks: pre-task"]
     review["review (per task)<br/>skill-reviewer per review.task step/round<br/>(inline loop, pointer tasks.T.review)"]
@@ -83,9 +91,17 @@ flowchart TD
     memory_update["memory-update<br/>memory-manager"]
     end_([end])
 
-    start -->|ok| dispatch
-    start -->|resumed| dispatch
+    start -->|ok| baseline
+    start -->|resumed| baseline
     start -->|fail| ask_user
+
+    baseline -->|ok| dispatch
+    baseline -->|disabled| dispatch
+    baseline -->|failing| baseline_failing
+    baseline -->|fail| ask_user
+    baseline_failing -->|continue| dispatch
+    baseline_failing -->|fix-first| dispatch
+    baseline_failing -->|"abort (status aborted)"| end_
 
     dispatch -->|ok| implement
     dispatch -->|none-left| final_review
@@ -191,6 +207,7 @@ entry; `review-fix` does not count), `review` = `{step, round}` pointer (also `f
 | `final-ask-user` / `setup-failed` | edited, abort |
 | `final-ask-user` / `review-unresolved` | continue, edited, abort |
 | `approve-final` | approved, rejected |
+| `baseline-failing` | continue, fix-first, abort |
 
 Semantics: `retry` re-implements in a **fresh worktree** (`failures` stays; the orchestrator may step up the tier);
 `extra-fix` adds exactly 1 to `fix-limit` (or `cycles.final-limit`), logged as an `approval` event; `continue` (at `review-unresolved`) = accept the unresolved finding and advance to the next review step; `edited` = the user
@@ -205,7 +222,9 @@ Paths relative to `.orchiestra/runs/<run>/` unless starting with `.orchiestra/`.
 
 | Stage | Agent / gate | Inputs | Outputs | Outcomes → next |
 |---|---|---|---|---|
-| `start` | orchestrator (inline) | `plans/<epic>/epic.md`, `tasks/*.md` | task table in state | ok/resumed→dispatch · fail→ask-user `start-failed` (unapproved epic, dependency cycle, unknown depends-on, missing `orch/<run>` or `run-base`) |
+| `start` | orchestrator (inline) | `plans/<epic>/epic.md`, `tasks/*.md` | task table in state | ok/resumed→baseline · fail→ask-user `start-failed` (unapproved epic, dependency cycle, unknown depends-on, missing `orch/<run>` or `run-base`) |
+| `baseline` | script gate `orch-baseline run`, hooks `post-task`, once per run | clean tree of `orch/<run>` (worktree `baseline`) | state `baseline`, `logs/baseline-<hook-id>.log` | ok/disabled→dispatch · failing→baseline-failing · fail→ask-user `start-failed` |
+| `baseline-failing` | gate: user | `orch-baseline note <run>` | `baseline.decision` (`orch-baseline decide`) | continue/fix-first→dispatch · abort→end |
 | `dispatch` | orchestrator (inline) | state (next ready task, lowest id) | worktree created (+ `checks.setup`, `worktree.link`), task launched | setup-failed→ask-user `setup-failed` · ok→implement · none-left→final-review · stuck→ask-user `run-paused` · fail→ask-user `worktree` |
 | `implement` (per task) | task-implementer; hook `pre-task` | `packs/task-implementer-{task}.md` | `results/{task}.json` | ok→review · fail→triage · setup-failed→ask-user |
 | `review` (per task) | skill-reviewer, one spawn per `review.task` step and round (inline loop; empty list → straight to `checks`) | task file, results, task diff in worktree, `tasks.<T>.review` pointer | `reviews/{task}-s<i>-<skill>.md` (round n>1: `-r<n>`) | fail→review-fix · next→review · done→checks |
@@ -253,7 +272,9 @@ sequenceDiagram
     IO->>ST: orch-state new implementation e-001 --epic E-001 --tasks T-001,T-002
     Note over ST,G: creates branch orch/run and records run-base
     IO->>H: hc label t1 orch.workflow=implementation orch.role=implementation-orchestrator
-    IO->>ST: stage start, then dispatch: next task T-001 (one at a time)
+    IO->>ST: stage start, then baseline
+    IO->>HK: orch-baseline run: post-task hooks in the baseline worktree, all exit 0 (worktree removed)
+    IO->>ST: dispatch: next task T-001 (one at a time)
     IO->>G: orch-worktree create run T-001
     G-->>IO: worktree under worktree.dir on orch-task/run/T-001, checks.setup run (hook event setup), links made, base-ref recorded
     IO->>H: orch-spawn task-implementer --task T-001 --output results/T-001.json
