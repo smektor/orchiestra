@@ -67,7 +67,8 @@ mkname() { # $1 = attempt suffix ("" or "-N")
   local suffix="-$agent"; [[ -n "$TASK" ]] && suffix+="-$TASK"; suffix+="$1"
   suffix="$(tr 'A-Z' 'a-z' <<<"$suffix" | tr -c 'a-z0-9_\n-' '-')"
   local runp room; runp="$(tr 'A-Z' 'a-z' <<<"$RUN" | tr -c 'a-z0-9_\n-' '-')"; runp="${runp#?-????????-}"; room=$(( 32 - 5 - ${#suffix} ))   # drop "<wf>-YYYYMMDD-": HHMM-slug is distinctive; full id is in orch.run
-  if (( room < 4 )); then cut -c1-32 <<<"orch$suffix"; else echo "orch-${runp:0:room}$suffix"; fi
+  if (( room < 4 )); then local base="orch${suffix%"$1"}"; echo "${base:0:$(( 32 - ${#1} ))}$1"   # long agent id: cut the base, keep the "-N" collision suffix
+  else echo "orch-${runp:0:room}$suffix"; fi
 }
 if [[ -z "$NAME" ]]; then
   n="$ATT"; while :; do
@@ -138,6 +139,6 @@ for att in 1 2; do
   (( att < 2 )) || die "child $NAME never started (no-start twice)"
   echo "child $NAME ($term) never started; respawning once" >&2
 done
-[[ -z "$term" || -z "$TASK" ]] || "$ST" set "$RUN" "tasks.$TASK.agent-terminal" "\"$term\"" >/dev/null 2>&1 || true
+[[ -z "$term" || -z "$TASK" || "$TASK" == epic || "$TASK" == final ]] || "$ST" set "$RUN" "tasks.$TASK.agent-terminal" "\"$term\"" >/dev/null 2>&1 || true   # epic/final are pseudo-tasks: no tasks.<id> entry
 "$ST" event "$RUN" spawn --stage "$STAGE" --task "$TASK" --agent "$agent" --terminal "$term" --data "$(jq -nc --arg n "$NAME" --arg m "$model" --arg t "$TIER" --arg o "$OUTPUT" --arg c "$CWD" '{name:$n,model:$m,tier:$t,output:$o,cwd:$c}')" >/dev/null 2>&1 || true
 echo "spawned $NAME${term:+ ($term)}; collect with hc wait, then: orch-reap $RUN --terminal ${term:-<addr>}"
