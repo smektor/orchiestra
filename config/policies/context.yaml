@@ -77,6 +77,35 @@ packs:
     include: ["plans/{epic}/epic.md", "decision + approval events (jq filter on events.jsonl)", "planning: results/plan.md + results/research.md", "implementation: results/*.json + reviews/*.md frontmatter (verdict/counts) + analysis/*.json"]
     memory: { query: "existing notes for the epic's modules (to update, not duplicate)", max: 10 }
     never: ["raw diffs", "logs"]
+  quick-scout:
+    include: ["input/*", "run id and the T-001 target path (<run dir>/plan/T-001.md)", "templates/task.md", "policies/decomposition.yaml", "on re-spawn: the failed validation items"]
+    memory: { query: "module names + request keywords", max: 10 }
+    never: ["previous run transcripts"]
+  quick-reviewer:
+    include: ["<run dir>/plan/T-001.md", "task diff in the worktree: git diff <base-ref> + untracked files", "results/T-001.json (files + tests)", "round and prior finding ids to re-check"]
+    memory: none
+    never: ["implementer reasoning"]
   orchestrator:                   # what an orchestrator re-reads after a respawn
     include: ["latest handoffs/<orchestrator id>-<n>.md", "orch-state resume <run>", "workflows/<workflow>.yaml"]
     never: ["agent outputs it has already summarized in state"]
+
+# Quick-run overrides: each entry under `quick:` replaces the `packs` entry of the same agent in a
+# quick run (run id q-*, one task T-001, nothing under .orchiestra/plans/). The quick task file is
+# <run dir>/plan/T-001.md; its absolute path is the first include of every pack that names a task file.
+quick:
+  task-implementer:
+    include: ["absolute path of <run dir>/plan/T-001.md (first line; replaces .orchiestra/plans/{epic}/tasks/{task}.md; epic = run id; no epic.md)", "Context: the findings/patterns excerpt of results/research.md", "orchiestra.json .checks commands", "latest handoffs/task-implementer-T-001-<n>.md"]
+    memory: { query: "conventions + decisions for task files' modules", max: 5 }
+    never: ["orchestrator conversation", "other tasks' files or diffs", "review reports of other tasks"]
+  fix-agent:
+    include: ["absolute path of <run dir>/plan/T-001.md (replaces .orchiestra/plans/{epic}/tasks/{task}.md; epic = run id; no epic.md)", "one review report reviews/T-001-ac[-r<n>].md: blocker+major findings only, or analysis/T-001-*.json with owner fix|implementer", "task diff in the worktree: git diff <base-ref> + untracked files"]
+    memory: none
+    never: ["minor/nit findings", "other steps' reports"]
+  log-analyzer:
+    include: ["absolute path of <run dir>/plan/T-001.md (replaces .orchiestra/plans/{epic}/tasks/{task}.md; epic = run id; no epic.md)", "per failing log: first error block + last 200 lines", "results/T-001.json files changed", "orchiestra.json .checks command for that hook"]
+    memory: none
+    never: ["passing logs", "source beyond files named in the error"]
+  memory-manager:
+    include: ["absolute path of <run dir>/plan/T-001.md (replaces .orchiestra/plans/{epic}/tasks/{task}.md; epic = run id; no epic.md)", "results/research.md", "results/T-001.json", "reviews/T-001-*.md frontmatter (review verdicts)", "decision + approval events (jq filter on events.jsonl)"]
+    memory: { query: "existing notes for the quick run's modules (to update, not duplicate)", max: 10 }
+    never: ["raw diffs", "logs"]
