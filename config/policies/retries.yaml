@@ -157,6 +157,8 @@ ask-user:
         setup-failed: [retry, skip, abort]            # checks.setup failed in a new worktree (exit 4); fix env/lockfile, then retry
         start-failed: [replan, abort]
         review-unresolved: [continue, edited, skip, abort]   # fix-agent left a review finding not-fixed (needs-user); continue = accept it and advance to the next review step
+      baseline-failing:
+        default: [continue, fix-first, abort]   # the baseline stage failed on the clean tree; see workflows/implementation.yaml baseline-failing
       final-ask-user:
         environment: [edited, accept, abort]
         cycles-exhausted: [extra-fix, edited, accept, replan, abort]

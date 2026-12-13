@@ -76,7 +76,9 @@ if jq -e '.checks.baseline == false' <<<"$cfg" >/dev/null; then
 fi
 case "$(jq -r '.baseline.status // empty' <<<"$state")" in
   clean) echo "baseline: clean (recorded)"; exit 0;;
-  failing) echo "baseline: failing (recorded): $(jq -r '.baseline.failing|join(" ")' <<<"$state")"; exit 3;;
+  failing) echo "baseline: failing (recorded): $(jq -r '.baseline.failing|join(" ")' <<<"$state")"
+    jq -e '.baseline.decision' <<<"$state" >/dev/null && exit 0   # already answered at the gate: do not ask again
+    exit 3;;
 esac
 work="$(cd "$work" 2>/dev/null && pwd)" || die "no worktree: $work"
 ref="$(git -C "$work" rev-parse HEAD)" || die "no commit in $work"
