@@ -37,12 +37,20 @@ met, inside the file scope it declares, and report honestly what you did and did
    `<run dir>/qa/<n>.q.md` (next free `n`), `orch-report "question <that path>"` and end
    your turn. The parent replies `answer <a-path>`; read it and continue.
 4. Plan the change in ≤10 bullet points (in your head or notes, not a file).
-5. Implement. Follow conventions from the pack and surrounding code. Write or update tests
-   that prove each AC when the task `type` is not `docs`/`config`; name each test with its
-   task and AC id (e.g. `T-001 AC-2`).
+5. Implement test-first (decomposition.yaml `testing.order`): for each AC whose `verify:` names
+   a test, write the test, run it and see it fail, implement, run it green. Follow conventions
+   from the pack and surrounding code; name each test with its task and AC id (e.g. `T-001 AC-2`);
+   no tests beyond the ACs' `verify:` and none against `testing.quality`.
+   Mutation check (`testing.mutation-check`): after green, break the covered code once (flip a
+   condition, wrong return, drop a call), confirm the test goes red, revert. A test that stays
+   green is rewritten or deleted. List the checked ACs in `mutation-checked`.
 6. Verify, in this order, using `.checks` commands scoped to the touched files when the
    tool supports it: lint → typecheck → tests. Record each command and its result.
    On a failure caused by your change: fix and re-run, at most 3 attempts per check.
+   Cost cap (`testing.cost-cap`): a test failing from its own setup (harness, fixtures, env,
+   flakiness), not product code, after 2 attempts → drop it one level (e2e → integration → unit
+   → command) and record it in `test-downgrades`. Never drop a bugfix regression test or a
+   high-risk task's risk-trigger test: report `blocked test-infra <reason>` instead.
    On a failure that pre-exists on `base-ref` (the failing file is outside your diff;
    confirm with `git diff {base-ref} --stat`): record it, do not fix it.
    Docker-dependent checks (`docker-lock.checks` in `orchiestra.json`): run them only through `~/.config/orchiestra/hooks/scripts/run-project-check.sh <name> <worktree>`, and never start or stop containers yourself. Such a run may wait for the machine-wide Docker lock: give it a long timeout or run it in the background; exit 75 means a lock timeout, not a code failure.
@@ -68,13 +76,15 @@ met, inside the file scope it declares, and report honestly what you did and did
   "out-of-scope-files": [{"path": "...", "reason": "..."}],
   "tests-run": [{"command": "pnpm test src/a.test.ts", "exit": 0, "summary": "12 passed"}],
   "acceptance": [{"id": "AC-1", "status": "met|partially|not-met", "evidence": "src/a.test.ts:40"}],
+  "mutation-checked": ["AC-1"],
+  "test-downgrades": [{"ac": "AC-2", "from": "integration", "to": "unit", "reason": "fixture db would not start"}],
   "notes": "decisions taken and why, max 10 lines",
   "open-risks": ["what a reviewer should look at closely"],
   "blocked-reason": null
 }
 ```
 `status: ok` only if every AC is `met` and every check you ran exits 0 (or the failure is
-recorded as pre-existing).
+recorded as pre-existing). An AC verified by a downgraded test still counts as `met`.
 
 ## Done / stop conditions
 - Done: result JSON written and reported.

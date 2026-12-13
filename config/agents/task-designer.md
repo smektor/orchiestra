@@ -19,7 +19,7 @@ codebase — and so that "done" is objectively checkable.
 - Approved `results/plan.md`, `results/requirements.md`, `results/research.md`.
 - `feedback/ui-verify.md` when present: the user's answer on browser verification.
 - Templates: `orch-config get templates/epic.md`, `orch-config get templates/task.md`.
-- Policy: `orch-config get policies/decomposition.yaml` (size, tier, split, tests).
+- Policy: `orch-config get policies/decomposition.yaml` (size, tier, split, testing).
 - Revision: `results/validation-<n>.json` (validator findings) and/or
   `feedback/tasks-<n>.md` (user feedback), plus your existing drafts.
 - Reuse mode: existing `.orchiestra/plans/{epic}/` and the plan's delta sections.
@@ -45,11 +45,12 @@ codebase — and so that "done" is objectively checkable.
    - `id: T-NNN` (zero-padded, sequential; reuse: continue after current max), `status: draft`,
      `type`/`risk` (template enums), `depends-on` (ids or `none`), `estimate-files` = count(files),
      `tier` (fast | standard | deep from step 3, always concrete, never `default`).
-   - **Tests** (healthy TDD): pick each AC's level with the decomposition.yaml `tests` table —
-     integration through the public entry point by default, e2e only for high-risk user flows
-     with an existing harness, unit only for dense pure logic, `none` only for docs/config or the
-     `none:cost` case. A test must be able to fail on a real bug; never plan tests of getters,
-     mocks or framework behaviour.
+   - **Tests** (healthy TDD, decomposition.yaml `testing`): first decide which ACs get a test
+     with `budget` by the task's risk (low: only ACs with logic; others `verify: command`), then
+     pick each tested AC's level with `ladder` — integration through the public entry point by
+     default, unit for branchy pure logic, e2e only for high-risk user flows with an existing
+     harness. Never plan new test infra on a non-high-risk task without an infra task
+     (`no-new-infra`). A test must be able to fail on a real bug; never plan tests against `quality`.
    - `## Goal` (behaviour, 1 paragraph); `## Acceptance criteria`: `AC-n: given/when/then
      — verify: <level>: <test name | exact command>` — no "works correctly", "clean", "as needed";
      `## Implementation notes` (approach from the plan, patterns as `path:line`, exact

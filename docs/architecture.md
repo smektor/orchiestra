@@ -254,7 +254,7 @@ Exception — `routing.yaml` is **guidance**, not rules: it describes what `fast
 the signals to weigh, a default (`standard`) and examples. The task-designer sets each task's `tier`; the
 orchestrator reads it only when `routing.judgement` is `on` (then judges every spawn, ignores task/agent tier, passes `--tier` and logs the why); when `off` the chain is `--tier` > task tier > agent tier.
 Variants: `retries.yaml` groups rules as `rule-sets.<name>.{rules,default}`;
-`decomposition.yaml` is guidance (`tiers, split, merge, tests`), not rules;
+`decomposition.yaml` is guidance (`tiers, split, merge, testing`), not rules;
 The `when` expression language is defined once in the
 `retries.yaml` header (comparisons, and/or/not, `in [..]`, `paths any-match|all-match [globs]`;
 an unknown input makes a comparison false).

@@ -81,10 +81,12 @@ change in ≤ 2 modules (≈ ≤ 100k) · `deep` — only when no cut below work
 (data→service→api→ui) → tests|implementation (failing-test task, then the task that makes them pass) → AC clusters (≤ 4).
 **Merge**: a one-file task with its single same-module dependency folds into it when the result stays standard.
 
-**Tests** (per AC, first match; `verify: <level>: <test|command>`): docs/config → `none` · refactor → `existing`
-· bugfix → regression test first (integration) · user-visible cross-layer flow + risk high + e2e harness exists →
-`e2e` (≤ 1 per flow per epic) · pure logic with ≥ 4 input classes → `unit` · new test infra needed, 1 file, risk low →
-`none:cost` · otherwise `integration` through the public entry point. Tests assert behaviour, never mocks or getters.
+**Testing** (healthy TDD, `testing`; each AC ends `verify: <level>: <test|command>`). **Budget** by risk: low → test only
+ACs with logic, the rest `command` · medium → one test per behaviour-changing AC · high → plus a risk-trigger failure-path test.
+**Ladder** (first match): docs/config → `none` · refactor → `existing` · bugfix → regression test · high-risk cross-layer
+flow with an e2e harness → `e2e` (≤ 1 per flow) · branchy pure logic → `unit` · otherwise `integration`. No new test infra
+unless risk high or an infra task. **Implementer**: test red → implement → green; mutation check (break the code once, see
+red); a test failing from its own setup after 2 attempts drops one level (`test-downgrades`), except bugfix/high-risk tests.
 
 **Order** (at `dispatch`): tasks run one at a time. The next task is the lowest-id `pending` task whose `depends-on`
 are all done. Each task has its own worktree, created from the current `orch/<run>` tip, and is merged into

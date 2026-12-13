@@ -19,21 +19,36 @@ risk-triggers: [auth/permissions, money, data delete or migration, public API/CL
 split:                       # bigger than standard or > 2 modules: try in order, keep the first cut that fits
   - "module: a shared contract (types/schema/interface) goes in its own first task; the others depend on it"
   - "layer: data -> service -> api -> ui; each task depends on the previous one and states the interface it exposes"
-  - "tests|implementation (only when >= 2 test files): task A `type: test` copies B's ACs and writes their failing tests (each A AC verifies `<level>: <test> fails`); task B makes them pass, depends on A, its files exclude the tests"
+  - "tests|implementation (only when >= 2 test files or the tests need fixtures): task A `type: test` copies B's ACs and writes their failing tests (each A AC verifies `<level>: <test> fails`); task B makes them pass, depends on A, its files exclude the tests"
   - "acceptance clusters: <= 4 ACs per task"
 merge: "a one-file task with its single dependency in the same module folds into it when the result stays standard"
 
-# Test level per AC. Each AC ends `— verify: <level>: <test name | command>`. First match wins.
-# Test-first for every level except none/existing.
-tests:
-  - { when: "type in [docs, config] and no behaviour change", level: none, verify: "a command that shows the result" }
-  - { when: "type == refactor", level: existing, verify: "the current suite command; touched code without tests -> one integration characterization test" }
-  - { when: "type == bugfix", level: "integration (or where the bug reproduces)", verify: "regression test, written first, fails before the fix" }
-  - { when: "AC crosses >= 2 user-visible processes/layers (UI->API->DB, CLI->daemon) and risk == high and research ## Checks names an e2e harness", level: e2e, verify: "max 1 per user flow per epic, in the last task of that flow" }
-  - { when: "AC is a pure function/parser/state machine with >= 4 input classes", level: unit, verify: "one table-driven test" }
-  - { when: "test needs new infrastructure (harness, container, fake service), one changed file and risk == low", level: "none:cost", verify: "command or manual step" }
-  - { otherwise: integration, verify: "through the module's public entry point; real fs/sqlite/in-process server; mock only network, clock, third parties" }
-test-quality:                # checked on the task by the validator, on the code by reviewers
-  - "each test names its task and AC id (e.g. T-001 AC-2)"
-  - "asserts on output or state, not on calls to a mock"
-  - "no tests of getters, framework behaviour or private helpers"
+# Testing: healthy TDD — a test must earn its cost. Each AC ends `— verify: <level>: <test name | command>`.
+# Rules 1-2 are applied by the task-designer and checked by the validator (T9); rules 3-5 by the implementer
+# and fix-agent; rule 6 by everyone, reviewers included.
+testing:
+  # 1. Budget: HOW MANY tests a task gets, by risk. Rule 2 picks the kind.
+  budget:
+    low: "test only ACs with logic (branch, computation, parsing); wiring, renames, copy, config -> `verify: command`"
+    medium: "one test per AC that changes behaviour"
+    high: "as medium, plus one test of the failure/edge path of the named risk-trigger"
+  # 2. Level ladder per tested AC. First match wins.
+  ladder:
+    - { when: "type in [docs, config] and no behaviour change", level: none, verify: "a command that shows the result" }
+    - { when: "type == refactor", level: existing, verify: "the current suite command; touched code without tests -> one integration characterization test" }
+    - { when: "type == bugfix", level: "integration (or where the bug reproduces)", verify: "regression test that fails before the fix" }
+    - { when: "AC crosses >= 2 user-visible processes/layers (UI->API->DB, CLI->daemon) and risk == high and research ## Checks names an e2e harness", level: e2e, verify: "max 1 per user flow per epic, in the last task of that flow" }
+    - { when: "AC is pure logic with branches (function, parser, state machine)", level: unit, verify: "one test, table-driven when >= 3 input classes" }
+    - { otherwise: integration, verify: "through the module's public entry point; real fs/sqlite/in-process server; mock only network, clock, third parties" }
+  no-new-infra: "no new test infrastructure (harness, container, fake service) unless risk == high or the plan has its own infra task; else take the next level down (e2e -> integration -> unit -> command)"
+  # 3. Every test must be able to fail.
+  mutation-check: "after green, break the covered code once (flip a condition, wrong return, drop a call), see the test go red, revert; a test that stays green is rewritten or deleted. If `.checks` already has a mutation tool, run it on touched files for risk == high only; never add one"
+  # 4. Order: the normal way of working, not a gate (nothing is recorded to prove it).
+  order: "per AC: write the test, run it red, implement, run it green. Across tasks: the `tests|implementation` split above"
+  # 5. Cost cap: when the test's own setup is the problem.
+  cost-cap: "a test failing from its setup (harness, fixtures, env, flakiness), not product code, after 2 attempts -> drop it one level (e2e -> integration -> unit -> command) and record `test-downgrades` in the result. Never drop a bugfix regression test or the risk-trigger test of a high-risk task: report `blocked test-infra <reason>`"
+  # 6. Never tests that check nothing.
+  quality:
+    - "each test names its task and AC id (e.g. T-001 AC-2)"
+    - "asserts on output or state, not on calls to a mock"
+    - "no tests of getters, constructors, framework/library behaviour or private helpers"

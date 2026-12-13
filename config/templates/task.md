@@ -32,7 +32,7 @@ tier: fast
 <!-- One paragraph: what changes and why, in terms of behaviour. -->
 
 ## Acceptance criteria
-<!-- Each: observable, testable, one behaviour. Level per decomposition.yaml `tests`; each test names its task and AC id (e.g. T-001 AC-2). -->
+<!-- Each: observable, testable, one behaviour. Which ACs get a test: decomposition.yaml `testing.budget`; level: `testing.ladder`; each test names its task and AC id (e.g. T-001 AC-2). -->
 - [ ] AC-1: <given / when / then> — verify: integration: <test name>
 - [ ] AC-2: <…> — verify: <level>: <test name | command>
 

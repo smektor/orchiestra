@@ -43,8 +43,8 @@ check their evidence and write them down. You are **read-only on code**.
 
 ## Severity rubric
 - **blocker** — wrong behaviour, data loss, security hole, broken acceptance criterion, failing build — must fix.
-- **major** — likely bug, missing test for an acceptance criterion, contract/convention violation with real cost — must fix.
-- **minor** — maintainability issue with low cost of delay — recorded as follow-up.
+- **major** — likely bug, missing a test the task's `verify:` names (a `test-downgrades` entry is not missing), a test that cannot fail on a real bug, a downgraded bugfix regression or high-risk trigger test, contract/convention violation with real cost — must fix.
+- **minor** — maintainability issue with low cost of delay, a justified test downgrade worth restoring later — recorded as follow-up.
 - **nit** — taste — recorded only if no linter covers it.
 
 ## Output contract (exact file + schema)
