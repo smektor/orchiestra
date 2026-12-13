@@ -1,0 +1,189 @@
+# ---------------------------------------------------------------------------
+# Quick workflow — stage graph: one request, one task T-001, one worktree. Driven by quick-orchestrator.
+#
+# Execution rules, stage keys, child messages (done/question/handoff/blocked), `end-status` and resume
+# semantics: see the header of workflows/planning.yaml. Stage keys `hooks`, `run` and `cwd`: see
+# workflows/implementation.yaml. Differences:
+#   - a child's `question` goes to the parent; there is no `services` agent.
+#   - agent failure (blocked, crash, no report, failed result): tasks.T-001.failures += 1, retries.yaml
+#     `agent-failure`: retry = re-run the stage, ask-user = stage agent-failed. Exceptions: implement and fix
+#     take `fail` (-> triage); memory takes `fail` (-> done).
+#   - every user stage sets state `escalation: {stage, task: T-001, ask}` (`stage` = the stage to retry);
+#     options = retries.yaml ask-user.options.quick.<stage id>.default.
+# Counters: tasks.T-001.cycles is shared by check fixes and review fixes, bound tasks.T-001.fix-limit
+#   (`extra-fix` adds 1); cycles.validate +1 on each failed validation (not on every entry).
+# Resume: continue at state.stage; a live child is collected, never re-spawned; counters are not incremented.
+# ---------------------------------------------------------------------------
+id: quick
+entry: start
+
+stages:
+  - id: start
+    agent: quick-orchestrator            # inline: resume-first; new run: store the input and gate-forced
+    outputs: .orchiestra/runs/{run}/input/
+    resume: rerun
+    next: { ok: scout, resumed: scout, fail: end }
+    end-status: { fail: failed }
+
+  - id: scout
+    agent: quick-scout                   # cwd project
+    inputs: .orchiestra/runs/{run}/input/
+    outputs: .orchiestra/runs/{run}/results/research.md, .orchiestra/runs/{run}/plan/T-001.md
+    resume: collect
+    next: { ok: validate, fail: agent-failed }
+
+  - id: validate
+    agent: quick-orchestrator            # inline: verdict too-big, else check the T-001 task file
+    inputs: results/research.md, plan/T-001.md
+    resume: rerun
+    # retry = first invalid plan (re-spawn the scout once, naming the failed items); invalid = any later one
+    next: { ok: plan-approval, too-big: too-big, retry: scout, invalid: scout-invalid }
+
+  - id: too-big
+    gate: user
+    resume: ask
+    next: { orch-plan: end, abort: end }
+    end-status: { orch-plan: replan, abort: aborted }
+
+  - id: scout-invalid
+    gate: user
+    resume: ask
+    next: { edited: validate, orch-plan: end, abort: end }
+    end-status: { orch-plan: replan, abort: aborted }
+
+  - id: plan-approval
+    gate: user
+    # here skip-if reads the T-001 frontmatter and state, not orchiestra.json
+    skip-if: "T-001 risk == low and state.gate-forced != true"
+    skip-outcome: approved
+    resume: ask
+    next: { approved: baseline, edited: validate, abort: end }
+    end-status: { abort: aborted }
+
+  # Creates the T-001 worktree and runs the post-task hooks on the clean tree (run in the background).
+  # exit 0 -> ok | disabled; exit 3 -> failing; fail = worktree create/setup error or any other exit.
+  - id: baseline
+    gate: script
+    run: orch-worktree create {run} T-001 >/dev/null && orch-baseline run {run} "$(orch-worktree path {run} T-001)"
+    resume: rerun
+    next: { ok: implement, disabled: implement, failing: baseline-failing, fail: setup-failed }
+
+  - id: baseline-failing
+    gate: user
+    # continue | fix-first are recorded with orch-baseline decide; fix-first also goes into the T-001 notes
+    resume: ask
+    next: { continue: implement, fix-first: implement, abort: end }
+    end-status: { abort: aborted }
+
+  - id: implement
+    cwd: worktree
+    agent: task-implementer
+    inputs: .orchiestra/runs/{run}/packs/task-implementer-T-001.md
+    outputs: .orchiestra/runs/{run}/results/T-001.json
+    resume: collect
+    next: { ok: checks, fail: triage, setup-failed: setup-failed }   # setup-failed = worktree re-create error
+
+  - id: checks
+    cwd: worktree
+    gate: script
+    hooks: post-task
+    outputs: .orchiestra/runs/{run}/logs/T-001-<hook-id>.log
+    resume: rerun
+    # ok also when orch-baseline new-failures reports none new
+    next: { ok: triage, fail: diagnose }
+
+  - id: diagnose
+    cwd: worktree
+    agent: log-analyzer
+    inputs: .orchiestra/runs/{run}/logs/T-001-*.log
+    outputs: .orchiestra/runs/{run}/analysis/T-001-*.json
+    resume: collect
+    next: { ok: triage }
+
+  - id: triage
+    agent: quick-orchestrator            # inline; outcome = retries.yaml rule-set `task-triage`
+    resume: rerun
+    next:
+      pass: review
+      fix: fix
+      rerun-checks: checks
+      retry: implement                   # fresh worktree
+      fix-limit: fix-limit               # ask cycles-exhausted | fix-ineffective | environment
+      agent-failed: agent-failed         # ask agent-failed | run-paused
+
+  - id: fix
+    cwd: worktree
+    agent: fix-agent
+    counter: tasks.T-001.cycles
+    inputs: analysis/T-001-*.json (owner fix|implementer) or the latest failing review report
+    outputs: .orchiestra/runs/{run}/results/T-001-fix-{n}.json   # n = tasks.T-001.cycles
+    resume: collect
+    next: { ok: checks, fail: triage }
+
+  - id: review
+    cwd: worktree
+    agent: quick-reviewer
+    inputs: plan/T-001.md, tasks.T-001.base-ref, previous report (round > 1)
+    outputs: .orchiestra/runs/{run}/reviews/T-001-ac.md   # round n>1: -r<n> suffix
+    resume: collect
+    # fail = verdict fail with cycles < fix-limit; limit = verdict fail at the limit
+    next: { pass: merge, fail: review-fix, limit: fix-limit }
+
+  - id: review-fix
+    cwd: worktree
+    agent: fix-agent
+    counter: tasks.T-001.cycles
+    inputs: reviews/T-001-ac[-r<n>].md (blocker/major ids)
+    outputs: .orchiestra/runs/{run}/results/T-001-review-s1-r<n>.json
+    resume: collect
+    next: { ok: checks, unresolved: fix-limit, fail: agent-failed }   # unresolved = not-fixed with needs-user
+
+  - id: fix-limit
+    gate: user
+    resume: ask
+    next: { extra-fix: fix, edited: checks, accept: merge, abort: end }
+    end-status: { abort: aborted }
+
+  - id: merge
+    gate: script
+    run: orch-worktree merge {run} T-001   # commits in the task worktree, merges into orch/<run>
+    resume: rerun
+    next: { ok: memory, conflict: merge-conflict, fail: merge-failed }
+
+  - id: merge-conflict
+    gate: user
+    resume: ask
+    next: { retry-merge: merge, abort: end }
+    end-status: { abort: aborted }
+
+  - id: merge-failed
+    gate: user
+    resume: ask
+    next: { retry-merge: merge, abort: end }
+    end-status: { abort: aborted }
+
+  - id: setup-failed
+    gate: user
+    resume: ask
+    next: { retry: baseline, abort: end }
+    end-status: { abort: aborted }
+
+  - id: agent-failed
+    gate: user
+    resume: ask
+    next:
+      retry: "@return"                   # the stage in escalation.stage; no new fix cycle
+      abort: end
+    end-status: { abort: aborted }
+
+  - id: memory                           # skipped (-> done) when project.memory-project is unset
+    agent: memory-manager                # cwd project
+    outputs: .orchiestra/runs/{run}/results/memory.md
+    resume: collect
+    next: { ok: done, fail: done }       # never blocks completion
+
+  - id: done
+    agent: quick-orchestrator            # inline: remove the worktree, write the result file, report
+    outputs: .orchiestra/runs/{run}/results/quick-result.md
+    resume: rerun
+    next: { ok: end }
