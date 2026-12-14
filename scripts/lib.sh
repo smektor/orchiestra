@@ -48,7 +48,46 @@ project_name() {
   valid_project_name "$n" || die "project.name is missing or invalid ('$n'; no '/', '.' or '..'); set it with: orch-config set orchiestra.json project.name '\"<name>\"' --layer project   (or run /orch-project-setup)"
   echo "$n"
 }
-store_runs_dir() { echo "${XDG_STATE_HOME:-$HOME/.local/state}/orchiestra/projects/$1/runs"; }
+store_projects_dir() { echo "${XDG_STATE_HOME:-$HOME/.local/state}/orchiestra/projects"; }
+store_project_dir() { echo "$(store_projects_dir)/$1"; }
+store_runs_dir() { echo "$(store_project_dir "$1")/runs"; }
+# project registry: <store>/projects/<name>/project.json lists the checkouts of a project on this machine
+registry_valid() { [[ -f "$1" && -r "$1" ]] && jq -es 'length == 1 and (.[0].checkouts | type) == "array"' "$1" >/dev/null 2>&1; }
+# lock the existing store folder of project $1 on fd 9; call inside a subshell so the lock is released
+registry_lock() {
+  valid_project_name "$1" || { echo "error: invalid project name '$1'" >&2; return 1; }
+  command -v flock >/dev/null 2>&1 || { echo "warning: flock not found; writing the project record without a lock" >&2; return 0; }
+  local d; d="$(store_project_dir "$1")"
+  [[ -d "$d" ]] && exec 9<"$d" || { echo "error: cannot open $d" >&2; return 1; }
+  flock -w 10 9 || { echo "error: timed out waiting for the lock on $d" >&2; return 1; }
+}
+# atomically replace the record of project $1 with the JSON on stdin
+registry_write() {
+  valid_project_name "$1" || { echo "error: invalid project name '$1'" >&2; return 1; }
+  local d t; d="$(store_project_dir "$1")"
+  t="$(mktemp "$d/project.json.XXXX")" || return 1
+  cat > "$t" && chmod 644 "$t" && mv -f "$t" "$d/project.json" || { rm -f "$t"; echo "error: cannot write $d/project.json" >&2; return 1; }
+}
+# record the main tree of checkout $1 in its project's record. Call in a subshell (exits on a bad project.name, holds fd 9).
+register_checkout() {
+  local path name d f cur='{"checkouts":[]}' new ts
+  path="$(find_project "$1")" && [[ -n "$path" ]] || { echo "error: no .orchiestra/ found above $1" >&2; return 1; }
+  path="$(cd "$path" && pwd -P)" || return 1
+  name="$(project_name "$path")" || exit 1
+  d="$(store_project_dir "$name")"; f="$d/project.json"
+  mkdir -p "$d" || return 1
+  registry_lock "$name" || return 1
+  if [[ -e "$f" || -L "$f" ]]; then
+    registry_valid "$f" || { echo "error: $f is not a readable project record; left unchanged" >&2; return 1; }
+    cur="$(cat "$f")" || return 1
+  fi
+  ts="$(date -u +%Y-%m-%dT%H:%M:%SZ)" || return 1
+  new="$(jq --arg n "$name" --arg p "$path" --arg t "$ts" '
+    {version: 1, name: $n, checkouts: (.checkouts
+      | if any(.[]; .path == $p) then map(if .path == $p then ."last-seen" = $t else . end)
+        else . + [{path: $p, "last-seen": $t}] end)}' <<<"$cur")" || { echo "error: cannot update $f; left unchanged" >&2; return 1; }
+  registry_write "$name" <<<"$new"
+}
 # $1 project, $2 paths.state (link location inside the project)
 ensure_run_link() {
   local link="$1/${2%/}" name target ex pre
