@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
-# orch-projects — overview of the registered projects of this machine (read-only)
+# orch-projects — overview of the registered projects of this machine; prune stale checkouts
 set -euo pipefail
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
 usage() { cat <<U
 usage: orch-projects list          registered projects: newest run and checkouts
        orch-projects show <name>   one project: checkouts, runs (newest first), config layers
-Reads \${XDG_STATE_HOME:-~/.local/state}/orchiestra/projects; creates and changes nothing.
+       orch-projects prune [--dry-run]
+                                   drop checkouts whose path is gone; --dry-run only reports them
+Works on \${XDG_STATE_HOME:-~/.local/state}/orchiestra/projects. list and show change nothing;
+prune edits only project.json (removed when no checkout is left), never runs.
 U
 }
 
@@ -39,14 +42,24 @@ run_state() {
   echo "${s:-$'unknown\t-'}"
 }
 
+# names of the store folders that hold a project.json, into the array `projects`
+find_projects() {
+  local d name
+  projects=()
+  shopt -s nullglob dotglob
+  for d in "$(store_projects_dir)"/*/; do
+    d="${d%/}"; name="${d##*/}"
+    valid_project_name "$name" && [[ -e "$d/project.json" || -L "$d/project.json" ]] || continue
+    projects+=("$name")
+  done
+  shopt -u nullglob dotglob
+}
+
 list() {
   local f d name lines ids newest status found=0
-  shopt -s nullglob dotglob
-  local dirs=("$(store_projects_dir)"/*/)
-  shopt -u dotglob
-  for d in "${dirs[@]}"; do
-    d="${d%/}"; name="${d##*/}"; f="$d/project.json"
-    valid_project_name "$name" && [[ -e "$f" || -L "$f" ]] || continue
+  find_projects
+  for name in "${projects[@]}"; do
+    d="$(store_project_dir "$name")"; f="$d/project.json"
     found=1
     lines="$(checkouts "$f")" || { bad_record "$name"; continue; }
     ids="$(run_ids "$d")"; newest="${ids%%$'\n'*}"
@@ -88,9 +101,50 @@ show() {
   done <<<"$lines"
 }
 
+# drop the missing checkouts of project $1 ($2 = 1: report only). Call in a subshell (holds fd 9).
+# status: 0 nothing stale, 3 stale checkouts handled, 1 skipped
+prune_one() {
+  local name="$1" dry="$2" f path new left stale=()
+  f="$(store_project_dir "$name")/project.json"
+  if (( ! dry )); then
+    registry_lock "$name" || { echo "warning: $name: cannot lock the project, skipped" >&2; return 1; }
+    # another writer may have removed the record while we waited
+    [[ -e "$f" || -L "$f" ]] || return 0
+  fi
+  registry_valid "$f" && jq -e 'all(.checkouts[]; (.path? | type) == "string")' "$f" >/dev/null 2>&1 || { bad_record "$name"; return 1; }
+  while IFS= read -r -d '' path; do
+    [[ -d "$path" ]] || stale+=("$path")
+  done < <(jq -j '.checkouts[] | .path + "\u0000"' "$f")
+  (( ${#stale[@]} )) || return 0
+  if (( dry )); then printf "would remove: $name %s\n" "${stale[@]}"; return 3; fi
+  new="$(jq '.checkouts |= map(select(.path as $p | $ARGS.positional | index($p) | not))' "$f" --args "${stale[@]}")" &&
+    left="$(jq '.checkouts | length' <<<"$new")" || { echo "warning: $name: cannot update project.json, left unchanged" >&2; return 1; }
+  if [[ "$left" == 0 ]]; then
+    rm -f -- "$f" || { echo "warning: $name: cannot remove project.json" >&2; return 1; }
+  else
+    registry_write "$name" <<<"$new" || { echo "warning: $name: cannot write project.json, left unchanged" >&2; return 1; }
+  fi
+  for path in "${stale[@]}"; do echo "removed: $name $path"; done
+  return 3
+}
+
+prune() {
+  local dry="$1" name rc quiet=1
+  find_projects
+  for name in "${projects[@]}"; do
+    rc=0; ( prune_one "$name" "$dry" ) || rc=$?
+    (( rc == 0 )) || quiet=0
+  done
+  (( ! quiet )) || echo "nothing to prune"
+}
+
 case "${1:-}" in
   -h|--help) usage;;
   list) (( $# == 1 )) || { usage >&2; exit 2; }; list;;
   show) (( $# == 2 )) || { usage >&2; exit 2; }; show "$2";;
+  prune)
+    if (( $# == 1 )); then prune 0
+    elif (( $# == 2 )) && [[ "$2" == --dry-run ]]; then prune 1
+    else usage >&2; exit 2; fi;;
   *) usage >&2; exit 2;;
 esac
