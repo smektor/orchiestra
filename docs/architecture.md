@@ -331,16 +331,6 @@ the link points elsewhere, or if `.orchiestra/runs` is still a real directory (`
 same `project.name` share one run history. The session grant (`.claude/settings.local.json`, `additionalDirectories`) covers
 `runs/` only; nothing else in the store is granted.
 
-**Project registry.** `${XDG_STATE_HOME:-~/.local/state}/orchiestra/projects/<project.name>/project.json` lists the
-checkouts of a project on this machine:
-`{"version":1,"name":"<name>","checkouts":[{"path":"/abs/canonical","last-seen":"YYYY-MM-DDTHH:MM:SSZ"}]}`.
-- Identity: `path` is the canonical absolute path of the **main tree** (a linked worktree resolves to its main tree, `find_project`), so all worktrees of one checkout map to one entry.
-- Registration is best-effort: `project-init.sh` and `orch-state new` call `register_checkout` and only warn on failure; the run or init still succeeds. Checkouts that were set up before the registry appear after their next `project-init.sh` or new run.
-- Writers take an `flock` on the project's store folder (no lock file) and replace `project.json` atomically (temp file, then `mv`). Readers (`orch-projects list|show`) take no lock and create nothing.
-- A `project.json` that cannot be parsed or read is never overwritten or deleted; the writer leaves it unchanged and reports an error.
-- `orch-projects prune [--dry-run]` removes checkouts whose path no longer exists, and deletes `project.json` when none is left. It edits only the registry, never `runs/`.
-- Nothing under `runs/` is created, changed or removed by registry code.
-
 - `run.json` — written by `orch-state new`: `{project-path, start, end, repos: [{path, remotes, branch, commit}]}`.
   `repos` is the repo containing the project, else each direct child repo. Launchers and `orch-findings` auto-pick only
   runs whose `project-path` is the current project; a run the user names is used regardless.
@@ -373,6 +363,17 @@ checkouts of a project on this machine:
 - Run subdirs: `input/` (request), `draft/` (planning drafts until publish), `results/`, `reviews/`,
   `packs/` (`<role>-<task>.md` or `<role>.md`; Q&A `code-researcher-qa-<n>.md`), `handoffs/` (`<role>[-<task>]-<n>.md`), `qa/` (`<n>.q.md`/`<n>.a.md`),
   `feedback/` (gate feedback), `logs/` (hook output), `analysis/` (log-analyzer), `prompts/` (effective agent prompts).
+
+**Project registry.** `${XDG_STATE_HOME:-~/.local/state}/orchiestra/projects/<project.name>/project.json` lists the
+checkouts of a project on this machine:
+`{"version":1,"name":"<name>","checkouts":[{"path":"/abs/canonical","last-seen":"YYYY-MM-DDTHH:MM:SSZ"}]}`.
+- Identity: `path` is the canonical absolute path of the **main tree** (a linked worktree resolves to its main tree, even when only the worktree has `.orchiestra/`), so all worktrees of one checkout map to one entry.
+- Registration is best-effort: `project-init.sh` and `orch-state new` call `register_checkout` and only warn on failure; the run or init still succeeds. Checkouts that were set up before the registry appear after their next `project-init.sh` or new run.
+- Writers take an `flock` on the project's store folder (no lock file) and replace `project.json` atomically (temp file, then `mv`). Readers (`orch-projects list|show`) take no lock and create nothing.
+- A `project.json` that cannot be parsed or read is never overwritten or deleted; the writer leaves it unchanged and reports an error.
+- `orch-projects prune [--dry-run]` removes checkouts whose path no longer exists, and deletes `project.json` when none is left. It edits only the registry, never `runs/`.
+- Nothing under `runs/` is created, changed or removed by registry code.
+
 Source of truth for resume: `orch-state resume <run>` prints the next stage + pending tasks.
 Run id: `<workflow-initial>-<YYYYMMDD>-<HHMM>-<slug>`, e.g. `i-20261126-1810-auth`; quick runs start with `q-`.
 Quick runs: state `epic` = the run id and the only task is `T-001`; the task file is `plan/T-001.md` in the run dir
