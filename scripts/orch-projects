@@ -111,12 +111,12 @@ prune_one() {
     # another writer may have removed the record while we waited
     [[ -e "$f" || -L "$f" ]] || return 0
   fi
-  registry_valid "$f" && jq -e 'all(.checkouts[]; (.path? | type) == "string")' "$f" >/dev/null 2>&1 || { bad_record "$name"; return 1; }
+  registry_valid "$f" && jq -e 'all(.checkouts[]; type == "object" and (.path | type) == "string")' "$f" >/dev/null 2>&1 || { bad_record "$name"; return 1; }
   while IFS= read -r -d '' path; do
     [[ -d "$path" ]] || stale+=("$path")
   done < <(jq -j '.checkouts[] | .path + "\u0000"' "$f")
   (( ${#stale[@]} )) || return 0
-  if (( dry )); then printf "would remove: $name %s\n" "${stale[@]}"; return 3; fi
+  if (( dry )); then for path in "${stale[@]}"; do printf 'would remove: %s %s\n' "$name" "$path"; done; return 3; fi
   new="$(jq '.checkouts |= map(select(.path as $p | $ARGS.positional | index($p) | not))' "$f" --args "${stale[@]}")" &&
     left="$(jq '.checkouts | length' <<<"$new")" || { echo "warning: $name: cannot update project.json, left unchanged" >&2; return 1; }
   if [[ "$left" == 0 ]]; then
