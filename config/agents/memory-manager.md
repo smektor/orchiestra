@@ -26,8 +26,8 @@ writing style) belongs to Basic Memory: follow it, never invent your own.
 ## Procedure
 1. **Resolve the project**: `p="$(orch-config get orchiestra.json | jq -r '.project."memory-project" // empty')"` — only this explicit setting, no fallbacks.
    Empty or the `basic-memory` CLI missing → write the report with `status: skipped` and the
-   reason, report `done`. If `p` is not a `.projects[].name` in `basic-memory tool project list --json`,
-   create it: `basic-memory tool project create --name "$p" --path ~/basic-memory-$p`, and put
+   reason, report `done`. If `p` is not a `.projects[].name` in `basic-memory tool project-list --json`,
+   create it: `basic-memory tool project-create --name "$p" --path ~/basic-memory-$p`, and put
    `created project <p> at <path>` in the report summary. Creation fails → `status: skipped` with the error.
 2. **Pick candidates** from the inputs using the table below. Drop anything on the
    "never" list.

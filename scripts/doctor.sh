@@ -20,7 +20,7 @@ command -v mcptoon >/dev/null && ok "tool mcptoon" || wn "mcptoon not found (ski
 MP="$(jq -r '.project."memory-project" // empty' <<<"$EFF_CFG")"
 if [[ -z "$MP" ]]; then ok "memory-project not set (memory steps skipped)"
 else if command -v basic-memory >/dev/null; then
-  basic-memory tool project list --json 2>/dev/null | jq -e --arg n "$MP" '.projects[] | select(.name==$n)' >/dev/null \
+  basic-memory tool project-list --json 2>/dev/null | jq -e --arg n "$MP" '.projects[] | select(.name==$n)' >/dev/null \
     && ok "memory-project: $MP" || wn "memory-project $MP does not exist in Basic Memory yet: the memory step will create it at ~/basic-memory-$MP (typo? fix with orch-config set)"
 else wn "memory-project $MP set but basic-memory CLI not found: memory steps will be skipped (uv tool install basic-memory)"; fi; fi
 # JSON

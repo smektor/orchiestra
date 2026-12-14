@@ -83,6 +83,6 @@ R
 echo "done: $O"
 if [[ "$("$ORCH_REPO/scripts/orch-config" get orchiestra.json --project "$DIR" 2>/dev/null | jq -r '.project."memory-project"')" == null ]]; then
   echo "memory: off. To use Basic Memory: orch-config set orchiestra.json project.memory-project '\"<name>\"' --layer local  (false = opt out)"
-  bm="$(basic-memory tool project list --json 2>/dev/null | jq -r '[.projects[].name] | join(", ")' 2>/dev/null)" || bm=""
+  bm="$(basic-memory tool project-list --json 2>/dev/null | jq -r '[.projects[].name] | join(", ")' 2>/dev/null)" || bm=""
   [[ -z "$bm" ]] || echo "  existing Basic Memory projects: $bm"
 fi
