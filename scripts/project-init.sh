@@ -40,7 +40,7 @@ for f in compose.yaml compose.yml docker-compose.yaml docker-compose.yml; do
 done
 [[ -n "$ui" ]] || ! jq -e '.scripts.dev // .scripts.start' "$DIR/package.json" >/dev/null 2>&1 || ui="package.json has a dev/start script"
 [[ -z "$ui" ]] || echo "optional ui-verify: None (recommended) / agent-browser — detected: $ui; enable with /orch-project-setup checks"
-if (( DRY )); then echo "would create $O/{orchiestra.json,local/,README.md} and add .orchiestra/{local/,runs} to $DIR/.gitignore and the run store to .claude/settings.local.json"; exit 0; fi
+if (( DRY )); then echo "would create $O/{orchiestra.json,local/,README.md} and add .orchiestra/{local/,runs} to $DIR/.gitignore and the run store to .claude/settings.local.json, and register the checkout in the project registry"; exit 0; fi
 mkdir -p "$O/local" "$O/plans" "$O/agents"
 if [[ ! -f "$O/orchiestra.json" ]]; then echo "$cfg" > "$O/orchiestra.json"; echo "wrote $O/orchiestra.json"
 else
@@ -61,6 +61,7 @@ if valid_project_name "$pn"; then
   [[ -f "$sl" ]] || { mkdir -p "$DIR/.claude"; echo '{}' > "$sl"; }
   new="$(jq --arg d "$sd" '.permissions.additionalDirectories = ((.permissions.additionalDirectories // []) - [$d] + [$d])' "$sl")" || die "invalid json $sl"
   echo "$new" > "$sl"; echo "allowed run store $sd in $sl"
+  ( register_checkout "$DIR" ) >&2 || echo "warning: could not register $DIR in the project registry" >&2
 fi
 gi="$DIR/.gitignore"
 for l in ".orchiestra/local/" ".orchiestra/runs"; do grep -qxF "$l" "$gi" 2>/dev/null || echo "$l" >> "$gi"; done

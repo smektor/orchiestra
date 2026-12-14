@@ -102,6 +102,7 @@ case "$cmd" in
     copy_plans "$d" "$epic"
     : > "$d/events.jsonl"
     "$0" event "$run" stage-enter --stage "${entry:-}" >/dev/null
+    ( register_checkout "$proj" ) >&2 || echo "warning: could not register $proj in the project registry" >&2
     echo "$run";;
   show)
     run="${1:?run}"; shift; need "$run"; jq . "$(rdir "$run")/state.json"
