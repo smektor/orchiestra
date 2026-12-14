@@ -1,0 +1,150 @@
+#!/usr/bin/env bash
+# orch-projects — overview of the registered projects of this machine; prune stale checkouts
+set -euo pipefail
+. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/lib.sh"
+usage() { cat <<U
+usage: orch-projects list          registered projects: newest run and checkouts
+       orch-projects show <name>   one project: checkouts, runs (newest first), config layers
+       orch-projects prune [--dry-run]
+                                   drop checkouts whose path is gone; --dry-run only reports them
+Works on \${XDG_STATE_HOME:-~/.local/state}/orchiestra/projects. list and show change nothing;
+prune edits only project.json (removed when no checkout is left), never runs.
+U
+}
+
+# "  <path>  <last-seen>  exists|missing" per checkout of record $1; fails if the record cannot be read
+checkouts() {
+  local rows seen path state
+  registry_valid "$1" || return 1
+  rows="$(jq -r '.checkouts[] | if (.path | type) == "string" then "\(."last-seen" // "-")\t\(.path)" else error("no path") end' "$1" 2>/dev/null)" || return 1
+  [[ -n "$rows" ]] || return 0
+  while IFS=$'\t' read -r seen path; do
+    if [[ -d "$path" ]]; then state=exists; else state=missing; fi
+    echo "  $path  $seen  $state"
+  done <<<"$rows"
+}
+bad_record() { echo "warning: $1: cannot read project.json" >&2; }
+
+# run ids of project folder $1, newest first by the YYYYMMDD-HHMM fields of the id
+run_ids() {
+  local d id key
+  for d in "$1"/runs/*/; do
+    [[ -d "$d" ]] || continue
+    id="${d%/}"; id="${id##*/}"; key=0
+    [[ "$id" =~ -([0-9]{8})-([0-9]{4}) ]] && key="${BASH_REMATCH[1]}${BASH_REMATCH[2]}"
+    printf '%s\t%s\n' "$key" "$id"
+  done | LC_ALL=C sort -r | cut -f2-
+}
+# "<status>\t<updated>" of run folder $1
+run_state() {
+  local s=""
+  [[ ! -f "$1/state.json" ]] || s="$(jq -r '"\(.status // "unknown")\t\(.updated // "-")"' "$1/state.json" 2>/dev/null)" || s=""
+  echo "${s:-$'unknown\t-'}"
+}
+
+# names of the store folders that hold a project.json, into the array `projects`
+find_projects() {
+  local d name
+  projects=()
+  shopt -s nullglob dotglob
+  for d in "$(store_projects_dir)"/*/; do
+    d="${d%/}"; name="${d##*/}"
+    valid_project_name "$name" && [[ -e "$d/project.json" || -L "$d/project.json" ]] || continue
+    projects+=("$name")
+  done
+  shopt -u nullglob dotglob
+}
+
+list() {
+  local f d name lines ids newest status found=0
+  find_projects
+  for name in "${projects[@]}"; do
+    d="$(store_project_dir "$name")"; f="$d/project.json"
+    found=1
+    lines="$(checkouts "$f")" || { bad_record "$name"; continue; }
+    ids="$(run_ids "$d")"; newest="${ids%%$'\n'*}"
+    if [[ -n "$newest" ]]; then
+      status="$(run_state "$d/runs/$newest")"
+      echo "$name  last run: $newest ${status%%$'\t'*}"
+    else echo "$name  no runs"; fi
+    [[ -z "$lines" ]] || echo "$lines"
+  done
+  (( found )) || echo "no projects registered"
+}
+
+show() {
+  local name="$1" d f lines="" ids id status updated path rest
+  valid_project_name "$name" || die "invalid project name '$name'"
+  d="$(store_project_dir "$name")"; f="$d/project.json"
+  [[ -e "$f" || -L "$f" ]] || die "no such project: $name"
+  lines="$(checkouts "$f")" || { bad_record "$name"; lines=""; }
+  echo "project: $name"
+  echo "checkouts:"
+  [[ -z "$lines" ]] || echo "$lines"
+  echo "runs:"
+  shopt -s nullglob
+  ids="$(run_ids "$d")"
+  if [[ -z "$ids" ]]; then echo "  no runs"
+  else
+    while IFS= read -r id; do
+      IFS=$'\t' read -r status updated < <(run_state "$d/runs/$id")
+      echo "  $id  $status  $updated"
+    done <<<"$ids"
+  fi
+  [[ -n "$lines" ]] || return 0
+  # explain succeeds silently on a missing path, so only existing checkouts get one
+  while IFS= read -r rest; do
+    [[ "$rest" == *"  exists" ]] || continue
+    path="${rest#  }"; path="${path%  *}"; path="${path%  *}"
+    echo "config: $path"
+    "$ORCH_REPO/scripts/orch-config" explain orchiestra.json --project "$path" || echo "warning: $name: cannot explain the config of $path" >&2
+  done <<<"$lines"
+}
+
+# drop the missing checkouts of project $1 ($2 = 1: report only). Call in a subshell (holds fd 9).
+# status: 0 nothing stale, 3 stale checkouts handled, 1 skipped
+prune_one() {
+  local name="$1" dry="$2" f path new left stale=()
+  f="$(store_project_dir "$name")/project.json"
+  if (( ! dry )); then
+    registry_lock "$name" || { echo "warning: $name: cannot lock the project, skipped" >&2; return 1; }
+    # another writer may have removed the record while we waited
+    [[ -e "$f" || -L "$f" ]] || return 0
+  fi
+  registry_valid "$f" && jq -e 'all(.checkouts[]; (.path? | type) == "string")' "$f" >/dev/null 2>&1 || { bad_record "$name"; return 1; }
+  while IFS= read -r -d '' path; do
+    [[ -d "$path" ]] || stale+=("$path")
+  done < <(jq -j '.checkouts[] | .path + "\u0000"' "$f")
+  (( ${#stale[@]} )) || return 0
+  if (( dry )); then printf "would remove: $name %s\n" "${stale[@]}"; return 3; fi
+  new="$(jq '.checkouts |= map(select(.path as $p | $ARGS.positional | index($p) | not))' "$f" --args "${stale[@]}")" &&
+    left="$(jq '.checkouts | length' <<<"$new")" || { echo "warning: $name: cannot update project.json, left unchanged" >&2; return 1; }
+  if [[ "$left" == 0 ]]; then
+    rm -f -- "$f" || { echo "warning: $name: cannot remove project.json" >&2; return 1; }
+  else
+    registry_write "$name" <<<"$new" || { echo "warning: $name: cannot write project.json, left unchanged" >&2; return 1; }
+  fi
+  for path in "${stale[@]}"; do echo "removed: $name $path"; done
+  return 3
+}
+
+prune() {
+  local dry="$1" name rc quiet=1
+  find_projects
+  for name in "${projects[@]}"; do
+    rc=0; ( prune_one "$name" "$dry" ) || rc=$?
+    (( rc == 0 )) || quiet=0
+  done
+  (( ! quiet )) || echo "nothing to prune"
+}
+
+case "${1:-}" in
+  -h|--help) usage;;
+  list) (( $# == 1 )) || { usage >&2; exit 2; }; list;;
+  show) (( $# == 2 )) || { usage >&2; exit 2; }; show "$2";;
+  prune)
+    if (( $# == 1 )); then prune 0
+    elif (( $# == 2 )) && [[ "$2" == --dry-run ]]; then prune 1
+    else usage >&2; exit 2; fi;;
+  *) usage >&2; exit 2;;
+esac
