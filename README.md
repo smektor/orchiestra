@@ -199,6 +199,7 @@ scripts/                      install.sh  apply-system.sh  project-init.sh  proj
                               orch-config  orch-spawn  orch-reap  orch-report  orch-state  orch-worktree  orch-metrics
                               orch-baseline
                               orch-migrate-runs
+                              orch-projects  (list, show, prune the project registry)
                               render-agents.sh  lib.sh
 ```
 
@@ -219,6 +220,20 @@ Preview a layered write:
 
 ```bash
 orch-config set orchiestra.json limits.fix-cycles-per-task 2 --layer project --dry-run
+```
+
+Projects registered on this machine, with their checkouts and newest run:
+
+```bash
+orch-projects list
+orch-projects show <name>
+```
+
+Drop checkouts whose folder is gone (`--dry-run` only reports them; `orch-projects prune` never touches runs):
+
+```bash
+orch-projects prune --dry-run
+orch-projects prune
 ```
 
 State and recent events of a run:

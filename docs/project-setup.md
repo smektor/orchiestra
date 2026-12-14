@@ -100,6 +100,14 @@ Claude Code denies writes through the link unless the store is allowed. `project
 to `permissions.additionalDirectories` in `<repo>/.claude/settings.local.json`, and spawned Claude Code agents get it with
 `--add-dir`. **If the repo was initialised before the run store, run `project-init.sh .` again**.
 
+### The project registry
+
+`project-init.sh` and `orch-state new` also record this checkout in
+`${XDG_STATE_HOME:-~/.local/state}/orchiestra/projects/<project.name>/project.json`: the canonical path of the main tree and
+the time it was last seen. Registration is best-effort: if it fails, the command prints a warning and carries on.
+`orch-projects list` shows the registered projects, `orch-projects show <name>` one project, and
+`orch-projects prune [--dry-run]` drops checkouts whose folder is gone. Details: [architecture §10](architecture.md#10-workflow-state-projectorchiestrarunsrun-id).
+
 ### Moving existing runs
 
 Runs created before the run store sit in a real `.orchiestra/runs` directory, and no new run starts until they are moved:
