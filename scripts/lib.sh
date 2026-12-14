@@ -73,9 +73,11 @@ register_checkout() {
   local path name d f cur='{"checkouts":[]}' new ts
   path="$(find_project "$1")" && [[ -n "$path" ]] || { echo "error: no .orchiestra/ found above $1" >&2; return 1; }
   name="$(project_name "$path")" || exit 1
-  # a linked worktree is never registered: record its main tree, even when that has no .orchiestra/ yet
+  # a linked worktree is never registered: record its main tree, even when that has no .orchiestra/ yet.
+  # A bare repo has no main tree, so each of its worktrees is a checkout of its own.
   if [[ -f "$path/.git" ]]; then
-    local c; c="$(git -C "$path" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" && path="$(dirname "$c")"
+    local c; c="$(git -C "$path" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" &&
+      [[ "$(git --git-dir="$c" config --bool core.bare 2>/dev/null)" != true ]] && path="$(dirname "$c")"
   fi
   path="$(cd "$path" && pwd -P)" || return 1
   d="$(store_project_dir "$name")"; f="$d/project.json"
